@@ -1,114 +1,84 @@
-# Agency 1.0.0-alpha8 — draft release-prep notes
+# Agency 1.0.0-alpha8 — release preparation
 
-Status: **prep only**. This is not a tag, not a Drupal.org publish, and
-not a webcms pin bump. The maintainer chooses the tag name; 1.0.0-alpha8
-is the next identifier after 1.0.0-alpha7. Do not tag, merge, or deploy
-from this document.
+Status: **prepared, not tagged**. This commit compiles the post-alpha7
+changelog and describes the candidate package. It does not establish a
+published release, an installed host version or authority cutover.
 
-Inventory date: 2026-11-23. Head of `1.x` at that time:
-`a08a6d1` (merged #127). webcms remains on
-`drupal/agency: 1.0.0-alpha7`.
+Inventory date: 2026-11-30. Source baseline: `origin/1.x` at
+`19db018bf388c5fd93db0012f82d26cab2f37e8a`, 186 commits after
+`1.0.0-alpha7` (`37e051dbc96252262860f04fd46f544d92798c6a`).
+All pull requests listed below are incorporated in that baseline.
+There is no remaining merge stack in this inventory.
 
-Tracking: DEV-807. Slice stories DEV-988 / WL-918 (S3), DEV-989 / WL-919
-(S4), DEV-990 / WL-920 (S5). Ontology DEV-1000 / WL-930. Residual scan
-DEV-991 / WL-921. Vault: *Agency — Enterprise extraction and public
-release plan* and Decision `2026-10-17 Agency extraction is
-ontology-first with per-domain authority cutover`.
+## Included changes since alpha7
 
-## Already on `1.x` after 1.0.0-alpha7
+Pull numbers refer to the Agency GitHub repository. The complete release
+archive is [CHANGELOG.md](../CHANGELOG.md). Its 44 consumed fragments
+retain their implementation-time wording; references there to open pull
+requests, unregistered commercial types or an unchanged host pin describe
+those earlier changes. The package inventory below describes this candidate.
 
-These merged after #79 (alpha7 prep). They ship in the next tag even if
-no other stack merges. Links are GitHub pull numbers on
-Wilkes-Liberty/agency.
+### Foundation and Discovery
 
-Foundation:
+- #80: compatible missing-name requirement reporting.
+- #81: sampled UUID and revision identity-drift detection.
+- #82: Discovery permission and assignment denial proofs.
+- #125: retain the original closed summary deadline after owner recovery.
 
-- #80: drop REQUIREMENT_ERROR from the agency-name report
-- #81: sampled identity drift for UUID and revision mismatches
-- #82: Discovery deny paths for permission and assignment
+### Commercial and intake (Slice 3)
 
-Slice 5 (DEV-990):
+- #89 and #121: denial, replay, timeout, instruction-release,
+  pipeline-stage, intake-draft and inquiry-review contracts.
+- #93: conservative contact-email keys and mailbox classification.
+- #97: opportunity, activity and intake-submission entity storage,
+  denied by default.
+- #98 and #99: civil-time operating schedules and bounded draft receipts.
+- #100: body-bound, time-limited intake proxy-signal verification.
+- #101–#103: refusing commercial record, contact match, intake outbox,
+  policy, queued-delivery and governed-tools ports.
+- #107–#109: commercial vocabulary, tool payloads, private-search
+  projections, inquiry validation and public submission mapping.
+- #114–#119: bounded operating seats and lifecycle inputs, commercial
+  route eligibility, ticket mapping, contact lookup, private search,
+  seat isolation and account-issuance contracts.
+- #128: reject non-text inquiry/submission values, constrain ticket
+  summaries, hide search criteria from exception backtraces, and
+  validate operating-seat owner lists.
 
-- #83: `agency_campaign`, `launchCampaign`
-- #84: `agency_expense`, `recordExpense`
-- #87: `agency_agreement` storage, no write action
-- #88: credential, availability, roster placement questions
-- #112: fail-closed unimplemented Slice 5 transitions
-- #113: Slice 5 transfer inventory; pin unchanged
-- #122: credential, availability and roster stay unregistered
-- #123: those types stay unregistered at runtime with workforce enabled
-- #124: uninstalling campaign, expense or agreement leaves other domains intact
-- #127: production surfaces omit unregistered Slice 5 ids
+### Engagement and time (Slice 4)
 
-Slice 4 (DEV-989):
+- #86: engagement denial, replay and timeout proofs.
+- #95: time input, commercial-account projection and client-membership
+  policy.
+- #110: storage-free deliverable and invoice listings.
+- #111: instruction-source policy, membership audit, time-command
+  boundaries, public statement projection and engagement lineage map.
 
-- #86: engagement deny, replay, timeout proofs
-- #95: time input, commercial projection, membership policy
-- #105: S2 GraphQL / client-access host ceremony cuts
-- #106: S4 GraphQL feed / CRM / time host ceremony cuts
-- #110: client deliverable and invoice listings
-- #111: remaining Slice 4 host tests as storage-free policies
+The package now contains the eight classes needed by downstream caller
+adapters under `modules/agency_engagement/src/`:
+`CommercialAccountProjection`, `InstructionSourcePolicy`,
+`EngagementLineageMap`, `ClientDocumentListing`, `ClientMembershipPolicy`,
+`PublicStatementProjection`, `TimeCommandPolicy` and `TimeInput`.
+These classes are absent from alpha7. Their presence does not register
+engagement entity types or transfer host storage authority.
 
-Slice 3 (DEV-988) already on `1.x`:
+### Additional domains (Slice 5)
 
-- #89: S3 deny, replay, timeout contracts
-- #121: remaining S3 CRM kernel deny proofs
-- #93: conservative contact-email keys
-- #97: opportunity, activity, intake-submission types
-- #98: civil-time operating schedule
-- #99: bounded operating-draft receipts
-- #100: intake proxy-signal verifier
-- #125: keep a closed discovery summary window after later owner recovery
+- #83, #84 and #87: campaign, expense and agreement storage; campaign
+  launch and expense recording actions. Agreement has no write action.
+- #88 and #113: unresolved placement questions and transfer inventory.
+- #112: unimplemented transitions remain closed.
+- #122, #123 and #127: credential, availability and roster remain
+  unregistered in definitions, runtime and production surfaces.
+- #124: uninstalling one of these new modules preserves the other domains.
 
-Test-port (generic host proofs):
+### Test ownership and release documentation
 
-- #90: staff-invitation deny proofs
-- #91: signed-document terminate and envelope proofs
-- #104: typed contact field proofs
-
-## Ready-for-review pull requests that would be in the tag
-
-Not merged. They sit on the remaining Slice 3 stack. Merge bottom-up
-onto `1.x`. Do not flatten the stack or merge a child onto `1.x` before
-its parent.
-
-### Slice 3 (9b0a) — commercial and intake remainder
-
-Merge order: **#101 → #102 → #103 → #107 → #108 →
-#109 → #114 → #115 → #116 → #117 → #118 → #119**.
-
-#101 is the remaining stack parent on `1.x` after #100.
-
-- #101 ready: deny-closed commercial record and match ports
-- #102 ready: deny-closed intake outbox and policy ports
-- #103 ready: deny-closed delivery and intake-tools hatches
-- #107 ready: vocabulary, tool payload, private-search projection
-- #108 ready: inquiry validation and business submission mapping
-- #109 ready: fail-closed intake policy without a live catalog
-- #114 ready: deny-closed operating seats and typed lifecycle actions
-- #115 ready: commercial route eligibility without host CRM breadcrumbs
-- #116 ready: ticket submission mapping without JSM custom fields
-- #117 ready: deny-closed contact match lookup
-- #118 ready: deny-closed private search lookup
-- #119 ready: deny-closed seat isolation and account issuance
-
-Slice 5 proofs #122, #123, #124 and #127 are on `1.x`. Credential,
-availability and roster stay unregistered. This notes change targets
-`1.x` directly.
-
-## Remaining ready pull requests outside the Slice 3 stack
-
-- #120 this file: ready release-prep notes. Not a tag.
-
-## Merge order the remaining stack needs
-
-1. `1.x` already has the foundation, Slice 5, Slice 4, test-port, and
-   Slice 3 through #100.
-2. S3 remainder: #101, #102, #103, #107, #108, #109, #114, #115, #116,
-   #117, #118, #119.
-3. After those merges, compile changelog fragments on a dedicated prep
-   commit (same pattern as #79). Then the maintainer tags. This file is
-   not that compile.
+- #90, #91 and #104: portable staff-invitation, signed-document and
+  contact-field proofs.
+- #105 and #106: documented host ceremony boundaries for GraphQL,
+  client access and commercial/time feeds.
+- #120: initial release inventory, refreshed by this preparation.
 
 ## New and expanded submodules and types
 
@@ -157,86 +127,53 @@ Schema that appears when a module is **enabled**:
 Enabling a module creates no business rows. Entity access stays denied
 by default, including for user 1.
 
-## Upgrade path from 1.0.0-alpha7
+## Upgrade and host adoption
 
-1. Maintainer merges the remaining Slice 3 stack in the order above,
-   compiles changelog fragments, and tags. This document does not do
-   those steps.
-2. Hosts replace `drupal/agency: 1.0.0-alpha7` with the new tag.
-   Constraint `^1.0.0-alpha8` also resolves it once the tag exists.
-3. Run database updates. No new numbered updates are required for the
-   Slice 3/4/5 modules listed here.
-4. Enable only the modules the host intends to use. They do not enable
-   themselves. `agency_campaign`, `agency_expense` and
-   `agency_agreement` are new; they are absent on alpha7 sites until
-   enabled.
-5. `agency_commercial`, `agency_intake` and `agency_engagement` were
-   already present as scaffolds. Enabling them after the tag installs
-   any newly registered entity types.
-6. Do not treat enablement as authority cutover. No copiers or host
-   adapters ship in Slice 5. Slice 3/4 host leftovers stay until the
-   host swaps callers (below).
-7. This prep change does not edit webcms `composer.json`. The pin stays
-   `1.0.0-alpha7` until the maintainer bumps it after the tag is
-   installable.
+1. After the candidate is tagged and available to the host's Composer
+   repository, require the exact `drupal/agency:1.0.0-alpha8` version and
+   confirm the lock's source reference matches the tag.
+2. Replace the package and run normal database updates. This range adds
+   no numbered updates in the Slice 3/4/5 modules listed above.
+3. Enable only modules included in a reviewed host adoption. Installing
+   a previously disabled module installs its entity definitions. An
+   already-enabled alpha7 scaffold needs a separately qualified entity
+   definition update path; `updatedb` alone is not proof that new entity
+   tables were installed. Do not uninstall a data-owning module to update it.
+4. Verify caller autoloading, access refusals and retained host integration
+   on the released lock. Installing the package alone does not replace
+   callers or transfer authority.
 
-Drupal 10.6 still skips campaign, expense and agreement kernel tests
-that use PHPUnit 10 attributes. Named unit proofs run on every lane.
+Host adoption must preserve shared File Gate, Field Guard and Audit Chain
+boundaries, identity/session handling, the payment engine, vendor delivery
+adapters and statement rendering. Public GraphQL contracts and transport
+remain host responsibilities. Storage-free policies can replace duplicate
+host rules after the package pin advances; refusing ports do not replace a
+working persistence or delivery adapter without its own qualified implementation.
 
-## webcms caller swaps that unblock after the tag
+Slice 5 activation, authority cutover and legacy-module retirement are
+separate work. Credential, availability and roster remain unregistered.
 
-These stay on the host until the pin moves. After the tag is
-installable, a separate webcms change can point at Agency instead of
-the leftover host class. This list is from merged and remaining PR
-bodies. It is not a pin bump.
+## Verification and limits
 
-Slice 5 has no Chronicle source and no leftover host callers in the
-ledger. The host swap is: enable `agency_campaign` / `agency_expense` /
-`agency_agreement` and call `launchCampaign` / `recordExpense`. There
-is no agreement write to call.
+The preparation compiles all 44 fragments into the dated
+`1.0.0-alpha8` archive using the shared changelog compiler, preserving
+older archives byte for byte. The compiler leaves an empty `Unreleased`
+section for future changes, as in alpha7 preparation; the post-alpha7
+work is in the alpha8 archive, not missing.
 
-Slice 3 leftovers named on the remaining PRs (host keeps them until the
-pin):
+The existing CI matrix covers Drupal 10.6 / PHP 8.2, Drupal 11.3 / PHP 8.3
+on MySQL and PostgreSQL 16, and Drupal 11.4 / PHP 8.4. Campaign, expense
+and agreement kernel suites are skipped on the Drupal 10.6 lane; the
+named unit proofs run there. The preparation PR's actual check results,
+not this matrix declaration, establish candidate verification.
 
-- Contact-email helpers and CRM contact field widgets
-- Commercial record/match, intake outbox/policy, delivery worker,
-  intake tools, vocabulary, tool operations, private-search metadata
-- Inquiry, FormProvenance, InquiryWebformHandler,
-  BusinessSubmissionMapper, ServiceRequestDeliveryWorker
-- Overlay form ids, Webform third-party settings, JSM field ids
+## Remaining product decisions
 
-Slice 4 leftovers named on the merged PRs:
+- Credential and availability placement: separate submodules, workforce,
+  or a combined readiness module.
+- Roster: new object, host projection, or deferred pending those choices.
+- Expense permission alignment with the engagement ontology.
+- Named actions for later expense and agreement transitions.
 
-- Time workspace UI and Drush time commands
-- Client deliverable / invoice GraphQL feeds
-- Statement presentation (snapshot qualification is already Agency
-  preflight)
-
-S2 GraphQL producers, `/invite` doors and client-access coordinator
-forms stay host ceremony (#105). They are not Slice 5 product.
-
-Editorial campaign constraint stays Chronicle (ledger S3). That is not
-the Agency Campaign type.
-
-## Operator questions (unchanged)
-
-Left for the operator. This prep does not pick an answer.
-
-1. Credential and Availability home: isolated submodules, workforce, or
-   a combined readiness module.
-2. Roster: new object, host projection, or defer until membership and
-   availability homes are chosen.
-3. `recordExpense` local `coordinate agency expenses` grant versus
-   ontology `agency_engagement.coordinate`.
-4. Whether expense submit/approve/reimburse and agreement
-   draft/sign/activate/terminate get named actions, or stay states
-   without transitions.
-
-## What this prep does not do
-
-- Tag `1.0.0-alpha8` or any other version.
-- Compile `changelog.d` into `CHANGELOG.md`.
-- Bump the webcms pin.
-- Push to Drupal.org or edit drupal.org issues.
-- Merge any of the remaining Slice 3 pull requests.
-- Register Credential, Availability or Roster.
+These decisions are not made by compiling a release. No tag, Drupal.org
+publication, host pin bump or deployment is performed by this preparation.

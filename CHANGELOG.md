@@ -6,6 +6,192 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha8] - 2026-11-30
+
+### Added
+- Port the conservative contact-email key, Gmail review hint, and
+  role-versus-person mailbox classifier into agency_commercial. Keys never
+  strip dots or plus-tags. mailbox_kind is a mailbox kind, not an
+  organization discriminator. Drupal.org issue 3637788.
+- Add deny-closed inquiry validation and business submission mapping.
+  Generic intent and platform choices fail closed without a required
+  product catalog. The mapper drops private fields and refuses staff
+  and hiring form ids. Overlay catalogs stay host. Drupal.org issue
+  3637788.
+- Add deny-closed intake outbox and policy ports. Missing tenant claims
+  use missing_tenant_claim. Missing and foreign intents share not_found
+  without a payload. Drupal.org issue 3637788.
+- Add fail-closed intake policy validation without a live catalog.
+  Injected catalogs and explicit declarations fail closed. Overlay
+  catalogs stay host. The deny-closed policy hatch is unchanged.
+  Drupal.org issue 3637788.
+- Port a generic intake proxy-signal verifier into agency_intake. Only a
+  fresh HMAC bound to the exact request body can add suspicion. Empty
+  secrets and stale timestamps never trust. Drupal.org issue 3637788.
+- Add deny-closed queued-delivery and governed-tools hatch ports.
+  Missing tenant claims use missing_tenant_claim. Missing, foreign
+  and consumed keys share not_found without a payload. Pending
+  occupancy reuses UncertainDelivery. Drupal.org issue 3637788.
+- Port bounded operating-draft receipts into agency_commercial. Unknown
+  fields, undisclosed evidence, markup and oversized text fail closed.
+  Equivalent property order produces the same receipt. Drupal.org issue
+  3637788.
+- Port the civil-time operating schedule into agency_commercial. Stable UTC
+  occurrence keys refuse unbounded catch-up and malformed configuration.
+  Missing DST hours invent no run; repeated hours keep distinct keys.
+  Drupal.org issue 3637788.
+- Add a ticket submission mapper that copies allowlisted public fields
+  and caps priority at Medium. Unexpected private fields are dropped.
+  JSM option ids and customfield keys stay host. Drupal.org issue
+  3637788.
+- Add deny-closed commercial record and contact-match ports. Missing
+  tenant claims use missing_tenant_claim. Missing and foreign records
+  share not_found without an entity payload. A claim never creates an
+  opportunity. Access-checked opportunity, activity and intake queries
+  stay empty while rows exist. Drupal.org issue 3637789.
+  The query denial uses procedural hooks so it also applies on Drupal
+  10.6.
+- Add route-name eligibility for commercial opportunity, activity and
+  agency_commercial prefixes. Host wl_crm, entity.crm and pipeline
+  view names stay host. Optional cache metadata records the route on
+  both a hit and a miss. Drupal.org issue 3637789.
+- Add ratified commercial vocabulary, a tool payload adapter and a private
+  search projection for opportunity and activity. Tool payload preserves
+  omissions and retry keys. Search metadata never reads notes or unrelated
+  types. Drupal.org issue 3637789.
+- Add unit proofs that the deny-closed contact-match hatch uses
+  missing_tenant_claim and not_found without a payload. A claim never
+  creates an opportunity. Live merge stays host. Drupal.org issue
+  3637789.
+- Register internal agency_opportunity, agency_activity (revisionable per
+  accepted D4) and agency_intake_submission with deny-all access and
+  identity-preserving storage. Opportunity amount is stored when supplied
+  and never invented. No routes or granting permissions. Drupal.org
+  issue 3637789.
+- Add bounded operating seats, typed lifecycle action inputs and a
+  deny-closed operating-run hatch. Steward, intake, delivery and
+  renewal are work-queue seats, not portal roles. Unknown seats and
+  unknown action keys fail closed without dumping payload. Live claim
+  storage, cron and MCP tool definitions stay host. Drupal.org issue
+  3637789.
+- Add a deny-closed private-search hatch. Lookup and filter require a
+  tenant claim, then share not_found without query text or client
+  account numbers. Typesense, Solr and live indexes stay host.
+  Drupal.org issue 3637789.
+- Add operating-seat isolation rules and deny-closed seat-provisioner
+  and account-issuance hatches. Steward, intake, delivery and renewal
+  are not portal roles. Unbounded owner scope and unknown seats fail
+  closed. Machine credentials never inherit human grants. Live user
+  provisioning stays host. Drupal.org issue 3637789.
+- Port storage-free client deliverable and invoice listings into Agency
+  Engagement. Pay rails, download URLs and foreign or expired records
+  stay off the listing. Host GraphQL, File Gate and flood stay on the
+  adapter. Record types stay unregistered.
+- Port remaining Slice 4 host tests as storage-free Agency policies:
+  instruction-source capability, membership audit minimization, private
+  time command boundaries, public statement lines, and a lineage map that
+  names identity-preserving copy and refuses persist while engagement
+  types stay unregistered.
+- Port storage-free time input, commercial-account projection and
+  client-membership policy into Agency Engagement. Tracker identifiers
+  stay off time input. The commercial allowlist stays three scalars.
+  Membership grants visitor roles only, refuses privileged accounts
+  without renaming the deny to not_found, and never revokes a visitor
+  role. Record types stay unregistered.
+- Add storage-free refuse and retry contracts for remaining Slice 3 CRM
+  kernel tests: instruction release, pipeline stage order, intake drafts
+  and inquiry review. Webform, Jira, HTTP and Views stay host. Drupal.org
+  issue 3637788. Host tracking DEV-988.
+- Record draft release-prep notes for the next Agency pre-release after
+  1.0.0-alpha7. The notes list merge order, new types, schema, the
+  upgrade path and host caller swaps. They do not tag or bump the pin.
+- Pin generic contact source fields to typed email, telephone and
+  address. Host CRM entity classes and mailbox-equivalence helpers stay
+  on the webcms host.
+- Port generic signed-document terminate and envelope-collision deny
+  proofs. Host Field Guard, Drupal roles, GraphQL and SQL mapping
+  storage stay on the webcms host.
+- Port generic staff-invitation deny proofs from the host test-parity
+  scan. Host catalogs, mail, onboard UI and tenant config stay on the
+  webcms host. Exact duplicates of existing Agency invitation tests are
+  not copied.
+- Prove uninstalling campaign, expense or agreement leaves the other
+  Slice 5 domains and workforce intact, and does not register
+  credential, availability or roster.
+- Prove unimplemented Slice 5 transitions stay closed: launch refuses an
+  already-active campaign, and pause, complete, later expense states and
+  agreement writes have no registered action.
+- Record the Slice 5 transfer and legacy inventory. Campaign, expense and
+  agreement storage need a newer Agency pre-release; the host pin stays
+  alpha7. Credential, availability and roster stay operator-blocked.
+- Prove credential, availability and roster stay unregistered: no
+  submodules, no service definitions and no roster action.
+- Prove credential, availability and roster stay unregistered at
+  runtime when campaign, expense, agreement and workforce are enabled.
+- Prove production routing, permissions, info, install and module
+  files omit credential, availability and roster ids. Ontology YAML
+  may still name those types as proposed.
+- Register deny-by-default agreement storage. Enabling the module creates
+  no agreements and grants no engagement or roster authority. Ontology
+  transitions remain empty; this registration does not invent a write
+  action.
+- Register deny-by-default campaign storage and the launchCampaign action,
+  with required audit, replay and timeout proofs. Enabling the module
+  creates no campaigns and grants no relationship or roster authority.
+- Register deny-by-default expense storage and the recordExpense action,
+  with required audit, replay and timeout proofs. Enabling the module
+  creates no expenses and grants no assignment or roster authority.
+- Document the unresolved Slice 5 placement questions for credentials,
+  availability and roster. The note is proposed design, not storage or
+  authority.
+
+### Changed
+- Record S2 GraphQL projection and client-access ceremony tests as
+  host-stays. Generic inspect, expiry, replay and own-profile denials
+  already live in Agency staff invitation and profile-reader proofs.
+- Record S4 GraphQL commercial-feed tests and host CRM/time ceremony as
+  staying on the webcms host. Generic time input, account projection and
+  membership policy already have open product pull requests.
+
+### Fixed
+- Sampled reconciliation reports `identity_drift` when source, target or
+  lineage UUIDs or current revision ids diverge, instead of skipping those
+  identity fields in the content digest loop and returning a clean comparison.
+- Report a missing agency name with `RequirementSeverity` on Drupal 11.2+ and
+  severity `2` on Drupal 10.6, avoiding the Drupal 12-removed
+  `REQUIREMENT_ERROR` constant. Associative database fetches keep a Drupal 10
+  PDO fallback on the same line as `FetchAs` so Upgrade Status does not treat
+  it as a Drupal 12 fetch-mode use.
+- Refuse or ignore non-text inquiry, business and ticket submission
+  values instead of casting them to text. Bound the ticket summary to
+  single-line text of 200 characters. Mark private-search query text and
+  filter criteria sensitive so they stay out of exception backtraces.
+  Require operating-seat owners to be a list of positive integer
+  identifiers. Drupal.org issues 3637788 and 3637789.
+- Keep a closed discovery summary viewing deadline when ownership is
+  reassigned. Later commands must not remeasure the window from a new
+  clock read.
+
+### Tests
+- Prove Discovery deny paths: missing and unrelated records share one refusal,
+  identity and entitlement are revalidated on every read, and coordinator
+  commands require both explicit permission and assignment. GitHub CI requires
+  those cases by name.
+- Prove slice 3 deny, replay and timeout: uncertain intake retries the
+  original dispatch key, a new key for a bound digest is not_found,
+  commercial and intake actions leave the other domain's authority
+  absent, foreign and missing records share Discovery not_found, hatch
+  tokens use missing_tenant_claim, and contact policy is allow or
+  not_found without an entity payload. Entity types stay unregistered.
+  GitHub CI requires those nine cases by name.
+- Prove Slice 4 engagement deny paths before expand: foreign-tenant
+  objects share the Discovery not_found body, hatch missing-tenant stays
+  distinct, engagement writes mint no Discovery or CRM authority, foreign
+  entry submit keeps the host time door, statements do not call the
+  payment engine, an administrator flag is not a bypass, and a consumed or
+  expired key issues no second financial claim. GitHub CI requires those
+  cases by name.
+
 ## [1.0.0-alpha7] - 2026-11-18
 
 ### Added
