@@ -85,10 +85,12 @@ connection are refused. Read-only preflights qualify contact, issued statement,
 personnel evidence file and signed-document histories without writing.
 
 The host supplies the reviewed copier compatibility and the writer fence. This
-release does not qualify a production cutover. Commercial, intake and engagement
-storage is registered, while the default container services remain refusing
-implementations. Explicitly constructed
-writers can operate through reviewed storage and policy adapters; see the
+release does not qualify a production cutover. Commercial and intake storage
+is registered, while the default container services remain refusing
+implementations. Engagement and time providers remain unregistered; their
+mapped helpers operate only over explicitly supplied installed host storage.
+Explicitly constructed writers can operate through reviewed storage and policy
+adapters; see the
 [commercial module](modules/agency_commercial/README.md),
 [intake module](modules/agency_intake/README.md) and
 [transfer status](docs/CRM_TRANSFER.md). These foundations do not establish
