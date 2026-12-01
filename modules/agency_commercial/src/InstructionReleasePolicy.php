@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Drupal\agency_commercial;
 
+use Drupal\agency_commercial\Payment\MonetaResponse;
+
 /**
- * Storage-free human release of one held billing instruction.
+ * Storage-free operator release of one held billing instruction.
  *
  * HTTP, OAuth tokens, CSRF forms, flood and audit stay on the host
  * adapter. This policy names the refuse/retry contract from
@@ -14,7 +16,7 @@ namespace Drupal\agency_commercial;
 final class InstructionReleasePolicy {
 
   /**
-   * States a human may release from. Accepted and refused are terminal.
+   * States an operator may release from. Accepted and refused are terminal.
    */
   public const RELEASABLE = ['held', 'uncertain', 'failed'];
 
@@ -22,11 +24,6 @@ final class InstructionReleasePolicy {
    * Seconds after which an unfinished sending claim may be retried.
    */
   public const STALE_AFTER = 300;
-
-  /**
-   * Conflict codes that refuse rather than retry.
-   */
-  private const CONFLICTS = ['ineligible', 'idempotency_conflict'];
 
   /**
    * Decides whether a release may proceed, or names the recorded outcome.
@@ -91,65 +88,31 @@ final class InstructionReleasePolicy {
   }
 
   /**
-   * Validates a bounded transport response against the exact sent instruction.
+   * Compatibility entry point for the original Moneta response contract.
    *
-   * No arbitrary remote body fields or error messages become stored outcomes.
+   * New adapters supply normalized outcomes directly. Moneta callers use the
+   * explicit Payment\MonetaResponse adapter.
    */
   public function response(int $status, array $body, array $claim): array {
-    $obligation = $body['obligationId'] ?? NULL;
-    $version = $body['version'] ?? NULL;
-    $valid = is_string($obligation)
-      && preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/D', $obligation)
-      && is_int($version) && $version >= 1 && $version <= 2147483647
-      && isset($claim['id'], $claim['version'])
-      && ($body['instructionId'] ?? NULL) === $claim['id']
-      && ($body['instructionVersion'] ?? NULL) === $claim['version'];
-    $outcome = $this->outcome([
-      'http_status' => $status,
-      'error' => $body['error'] ?? NULL,
-      'obligation_valid' => $valid,
-    ]);
-    $accepted = $outcome['state'] === 'accepted';
-    return $outcome + [
-      'obligation_id' => $accepted ? $obligation : NULL,
-      'obligation_version' => $accepted ? $version : NULL,
-    ];
+    return (new MonetaResponse())->response($status, $body, $claim);
   }
 
   /**
-   * Maps a scripted payment response onto a dispatch outcome.
-   *
-   * @param array<string, mixed> $facts
-   *   Host adapter facts after the claim.
+   * Uses a normalized engine outcome, preserving the original facts API.
    *
    * @return array{state: string, reason: ?string}
-   *   Recorded outcome. Retryable 404 stays failed, not refused.
+   *   Bounded dispatch decision.
    */
   private function outcome(array $facts): array {
-    $status = $facts['http_status'] ?? NULL;
-    $code = $facts['error'] ?? NULL;
-    if ($status === 200 && ($facts['obligation_valid'] ?? FALSE) === TRUE) {
-      return ['state' => 'accepted', 'reason' => NULL];
+    if (array_key_exists('outcome', $facts)) {
+      if (!is_array($facts['outcome'])) {
+        throw new \LogicException('invalid_outcome');
+      }
+      InstructionOutcome::validate($facts['outcome']);
+      return ['state' => $facts['outcome']['state'], 'reason' => $facts['outcome']['reason']];
     }
-    if ($status === 200) {
-      return ['state' => 'uncertain', 'reason' => 'unrecognized_response'];
-    }
-    if ($status === 400) {
-      return ['state' => 'refused', 'reason' => 'fault_invalid_request'];
-    }
-    if ($status === 401) {
-      return ['state' => 'failed', 'reason' => 'issuer_unauthorized'];
-    }
-    if ($status === 404) {
-      return ['state' => 'failed', 'reason' => 'not_found_or_denied'];
-    }
-    if ($status === 409 && is_string($code) && in_array($code, self::CONFLICTS, TRUE)) {
-      return ['state' => 'refused', 'reason' => $code];
-    }
-    if (is_int($status)) {
-      return ['state' => 'uncertain', 'reason' => 'http_' . $status];
-    }
-    return ['state' => 'uncertain', 'reason' => 'transport'];
+    // Compatibility only; new callers do not pass protocol facts to policy.
+    return (new MonetaResponse())->outcome($facts);
   }
 
   /**

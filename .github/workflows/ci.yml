@@ -1381,7 +1381,7 @@ jobs:
             $xml = simplexml_load_file("agency-dispatch-floor-junit.xml");
             if ($xml === false) { exit(1); }
             $cases = $xml->xpath("//testcase");
-            if (count($cases) !== 9) { exit(1); }
+            if (count($cases) !== 10) { exit(1); }
             foreach ($cases as $case) {
               if (isset($case->failure) || isset($case->error)) { exit(1); }
               if (isset($case->skipped) && (string) $case["name"] !== "testDeferredEvidenceCommitFailure") { exit(1); }
@@ -1429,6 +1429,7 @@ jobs:
             $required = [
               "testRetryPreservesPriorDeliveryUncertainty",
               "testCommittedClaimAndConcurrentRefusal",
+              "testNormalizedEngineAcceptanceWithoutHttpStatus",
               "testIndependentConnectionLockBlocksClaim",
               "testEvidenceFailureRollsBackClaimAndOutcome",
               "testLateOutcomeCannotOverwriteReplacementAttempt",
