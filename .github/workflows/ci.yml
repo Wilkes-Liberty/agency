@@ -811,8 +811,27 @@ jobs:
               "testFailedBatchIsAtomic with data set \"cursor before outbox\"",
               "testFailedBatchIsAtomic with data set \"outbox insert failure\"",
             ];
+            $allowedSkips = [];
+            if (!str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
+              $allowedSkips = [
+                "testContactUpgradeRollsBackFailedReplacement",
+                "testContactUpgradeWaitsForIndependentWriter",
+                "testContactUpgradeRefusesParentTransaction",
+                "testContactUpgradeDeferredCommitFailure",
+              ];
+            }
+            elseif (version_compare(getenv("CORE_MINOR"), "11.3", "<")) {
+              $allowedSkips[] = "testContactUpgradeDeferredCommitFailure";
+            }
             foreach ($xml->xpath("//testcase") as $case) {
-              if (isset($case->skipped)) { exit(1); }
+              if (isset($case->skipped)) {
+                if ((string) $case["class"] !== "Drupal\\Tests\\agency\\Kernel\\CommercialContactFieldsTest"
+                  || !in_array((string) $case["name"], $allowedSkips, true)) {
+                  fwrite(STDERR, "Unexpected skipped test: " . $case["class"] . "::" . $case["name"] . "\n");
+                  exit(1);
+                }
+                continue;
+              }
               $executed[] = (string) $case["name"];
             }
             $authorityRequired = [
