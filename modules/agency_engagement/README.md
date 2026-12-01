@@ -271,3 +271,17 @@ Caller-owned MySQL transactions and PostgreSQL repeatable snapshots are refused.
 Nested PostgreSQL results remain provisional until the caller commits. All
 positive writes and required evidence roll back together on failure. This helper
 registers no provider, installs no tables and changes no storage authority.
+
+
+### Invitation acceptance journal
+
+`ClientAccess\AcceptanceJournal` consumes an existing invitation, verifies its
+existing identity link and activates its pending grant in one shared transaction.
+The caller supplies explicit table mappings, current principal and approval
+checks, execution mode, clock and required evidence. GET, wrong identities or
+modes, expired/revoked/consumed generations and changed callback context refuse.
+Evidence failure rolls back every state change. PostgreSQL callers require
+READ COMMITTED; MySQL calls own a READ COMMITTED root transaction. Callbacks
+must supply compatible current-read policy and no external effects. Authentication,
+identity binding, routes, CSRF and provider configuration remain host concerns.
+The journal registers no provider and creates no tables.
