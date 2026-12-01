@@ -89,6 +89,9 @@ final class PipelineTransitions {
       $active = array_slice($keys, 0, $won);
       $from = array_search($before, $active, TRUE);
       $to = array_search($stage, $active, TRUE);
+      if ($before === $stage || ($from !== FALSE && $to !== FALSE && $to !== $from + 1)) {
+        throw new \InvalidArgumentException('Active stages must advance exactly one exit.');
+      }
       if ($from === FALSE) {
         $last = $this->database->select($history, 'r')->fields('r', ['stage'])
           ->condition($idKey, $id)->condition('stage', $active, 'IN')

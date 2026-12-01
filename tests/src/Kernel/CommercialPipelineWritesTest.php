@@ -57,6 +57,7 @@ final class CommercialPipelineWritesTest extends KernelTestBase {
     }
     $this->installConfig(['system', 'user']);
     $this->setCurrentUser($this->createUser([], 'writer', TRUE));
+    $this->container->get('database')->query('CREATE TABLE {pipeline_activity_requests} (request_key varchar(64) PRIMARY KEY, input_hash varchar(64) NOT NULL, activity_id integer NOT NULL)');
     $this->container->get('database')->query('CREATE TABLE {pipeline_evidence} (record_id integer, operation varchar(32))');
   }
 
@@ -91,6 +92,27 @@ final class CommercialPipelineWritesTest extends KernelTestBase {
     $resumed = $this->transitions()->move((int) $source->id(), (int) $parked->getRevisionId(), 'qualified', 'Resume');
     $this->assertSame('qualified', $resumed->get('stage')->value);
     $this->assertSame(2, $this->rows('entity_test'));
+  }
+
+  /**
+   * Active writes cannot repeat a stage or jump backward.
+   */
+  public function testPipelineActiveStagesRequireNextExit(): void {
+    $source = $this->opportunity('discovery');
+    foreach (['discovery', 'inbound', 'qualified', 'sow'] as $stage) {
+      try {
+        $this->transitions()->move((int) $source->id(), (int) $source->getRevisionId(), $stage, 'Invalid exit');
+        $this->fail('Active stages must advance exactly one exit.');
+      }
+      catch (\InvalidArgumentException) {
+        $this->assertSame(0, $this->rows('entity_test'));
+        $this->assertSame(0, $this->rows('pipeline_evidence'));
+      }
+    }
+    $next = $this->transitions()->move((int) $source->id(), (int) $source->getRevisionId(), 'proposal', 'Next exit');
+    $this->assertSame('proposal', $next->get('stage')->value);
+    $lost = $this->transitions()->move((int) $source->id(), (int) $next->getRevisionId(), 'lost', 'Lost');
+    $this->assertSame('inbound', $this->transitions()->move((int) $source->id(), (int) $lost->getRevisionId(), 'inbound', 'Reopened')->get('stage')->value);
   }
 
   /**
@@ -169,6 +191,66 @@ final class CommercialPipelineWritesTest extends KernelTestBase {
         $this->assertSame(1, $this->rows('entity_test'));
       }
     }
+  }
+
+  /**
+   * A retry must preserve all input fields and exact string values.
+   */
+  public function testActivityCompleteOriginalInputRequired(): void {
+    $values = ['summary' => '100', 'opportunity' => 17];
+    $first = $this->activities()->append($values, 'synthetic-request-004');
+    foreach ([[], ['summary' => '100'], ['summary' => '1e2', 'opportunity' => 17]] as $changed) {
+      try {
+        $this->activities()->append($changed, 'synthetic-request-004');
+        $this->fail('A replay must preserve the complete original input.');
+      }
+      catch (\InvalidArgumentException) {
+        $this->assertSame(1, $this->rows('entity_test'));
+        $this->assertSame(1, $this->rows('pipeline_evidence'));
+      }
+    }
+    $first->set('summary', 'Operator correction')->save();
+    $this->assertSame($first->id(), $this->activities()->append($values, 'synthetic-request-004')->id());
+  }
+
+  /**
+   * Unfingerprinted historical activities cannot manufacture retry receipts.
+   */
+  public function testActivityHistoricalReceiptRefusesWithoutMutation(): void {
+    $key = hash('sha256', $this->container->get('current_user')->id() . ':synthetic-request-005');
+    $record = $this->container->get('entity_type.manager')->getStorage('entity_test')->create([
+      'summary' => 'Historical',
+      'idempotency_key' => $key,
+    ]);
+    $record->save();
+    try {
+      $this->activities()->append(['summary' => 'Historical'], 'synthetic-request-005');
+      $this->fail('Historical input cannot be reconstructed from its current row.');
+    }
+    catch (\LogicException) {
+      $this->assertSame(1, $this->rows('entity_test'));
+      $this->assertSame(0, $this->rows('pipeline_evidence'));
+    }
+  }
+
+  /**
+   * A failed retry receipt rolls back its activity and required evidence.
+   */
+  public function testActivityReceiptFailureRollsBack(): void {
+    $db = $this->container->get('database');
+    $db->query('ALTER TABLE {pipeline_activity_requests} ADD CONSTRAINT reject_receipt CHECK (activity_id < 0)');
+    try {
+      $this->activities()->append(['summary' => 'Receipt failure'], 'synthetic-request-006');
+      $this->fail('The receipt must commit with the activity.');
+    }
+    catch (IntegrityConstraintViolationException) {
+      $this->assertSame(0, $this->rows('entity_test'));
+      $this->assertSame(0, $this->rows('pipeline_evidence'));
+      $this->assertSame(0, $this->rows('pipeline_activity_requests'));
+    }
+    $db->query('ALTER TABLE {pipeline_activity_requests} DROP CONSTRAINT reject_receipt');
+    $this->assertNotNull($this->activities()->append(['summary' => 'Receipt failure'], 'synthetic-request-006')->id());
+    $this->assertSame(1, $this->rows('pipeline_activity_requests'));
   }
 
   /**
@@ -262,7 +344,7 @@ final class CommercialPipelineWritesTest extends KernelTestBase {
     return new ActivityAppend(
       $this->container->get('database'), $this->container->get('entity_type.manager'),
       $this->container->get('current_user'), fn() => $this->allowed,
-      $this->persist(...), 'entity_test', 'synthetic.activity:',
+      $this->persist(...), 'entity_test', 'synthetic.activity:', 'pipeline_activity_requests',
     );
   }
 

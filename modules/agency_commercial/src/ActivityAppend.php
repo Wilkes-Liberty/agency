@@ -26,7 +26,12 @@ final class ActivityAppend {
     private readonly \Closure $persist,
     private readonly string $activityType,
     private readonly string $lockPrefix,
-  ) {}
+    private readonly string $receipts,
+  ) {
+    if (!preg_match('/^[a-z][a-z0-9_]{0,62}$/D', $receipts)) {
+      throw new \InvalidArgumentException('Invalid activity receipt table.');
+    }
+  }
 
   /**
    * Writes one bounded activity; a request cannot move to another parent.
@@ -50,6 +55,8 @@ final class ActivityAppend {
       || !preg_match('/^[A-Za-z0-9-]{16,100}$/D', $request)) {
       throw new \InvalidArgumentException('Invalid activity input or request key.');
     }
+    ksort($values);
+    $fingerprint = hash('sha256', json_encode($values, JSON_THROW_ON_ERROR));
     $key = hash('sha256', $this->account->id() . ':' . $request);
     $storage = $this->entities->getStorage($this->activityType);
     $transaction = $this->database->startTransaction();
@@ -63,12 +70,13 @@ final class ActivityAppend {
         if (!$record instanceof ContentEntityInterface) {
           throw new \LogicException('The activity receipt is unavailable.');
         }
-        foreach ($values as $field => $value) {
-          $candidate = clone $record;
-          $candidate->set($field, $value);
-          if ($candidate->get($field)->getValue() != $record->get($field)->getValue()) {
-            throw new \InvalidArgumentException('This activity request key was already used with different input.');
-          }
+        $receipt = $this->database->select($this->receipts, 'r')->fields('r')
+          ->condition('request_key', $key)->execute()->fetchAssoc();
+        if (!$receipt || (int) $receipt['activity_id'] !== (int) $record->id()) {
+          throw new \LogicException('The original activity input receipt is unavailable; inspect the existing activity before retrying.');
+        }
+        if (!hash_equals($receipt['input_hash'], $fingerprint)) {
+          throw new \InvalidArgumentException('This activity request key was already used with different input.');
         }
         if (!(($this->authorize)($record, $agent))) {
           throw new AccessDeniedHttpException();
@@ -80,6 +88,14 @@ final class ActivityAppend {
           throw new \LogicException('Activity storage must create content records.');
         }
         ($this->persist)($record, $agent ? 'agent_activity' : 'activity');
+        if ((int) $record->id() < 1) {
+          throw new \LogicException('Activity writer did not persist a record.');
+        }
+        $this->database->insert($this->receipts)->fields([
+          'request_key' => $key,
+          'input_hash' => $fingerprint,
+          'activity_id' => (int) $record->id(),
+        ])->execute();
       }
       IntakeTransaction::commit($transaction);
       return $record;
