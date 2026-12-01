@@ -250,9 +250,16 @@ final class TimeRecords {
         foreach ($entries as $pin) {
           $record = $this->ownEntry($pin['id'], $actor);
           $this->expected($record, $pin['revision'], 'drafted');
-          $day = new \DateTimeImmutable($record->get('entry_date')->value, new \DateTimeZone($record->get('timezone')->value));
-          if ($record->get('assignment_uuid')->value !== $work->uuid()
-            || $day->getTimestamp() < $start || $day->getTimestamp() >= $end) {
+          if ($record->get('input_mode')->value === 'interval') {
+            $entry_start = (new \DateTimeImmutable($record->get('started_at')->value))->getTimestamp();
+            $entry_end = (new \DateTimeImmutable($record->get('ended_at')->value))->getTimestamp();
+            $inside = $entry_start >= $start && $entry_end <= $end && $entry_end > $entry_start;
+          }
+          else {
+            $day = new \DateTimeImmutable($record->get('entry_date')->value, new \DateTimeZone($record->get('timezone')->value));
+            $inside = $day->getTimestamp() >= $start && $day->getTimestamp() < $end;
+          }
+          if ($record->get('assignment_uuid')->value !== $work->uuid() || !$inside) {
             throw new ConflictHttpException('Entry does not belong to the submitted assignment and period.');
           }
           $records[] = $record;
@@ -395,7 +402,7 @@ final class TimeRecords {
       $actor = $this->environment->actor($permission);
       $session = new TimeCommandSession($this->database, 'agency_time_command',
         fn() => $this->serialize(), fn() => $this->resetCaches());
-      return $session->run($operation, $key, $input,
+      return $session->run($operation, $key, ['tenant' => $actor->tenant, 'person' => $actor->person, 'input' => $input],
         function () use ($permission, $guard, $actor): int {
           $this->sameActor($actor, $permission);
           $guard($actor);
@@ -474,7 +481,7 @@ final class TimeRecords {
     $revision = (int) $record->getRevisionId();
     $this->history[$type . ':' . $id] ??= [$type, $id, $this->history($type, $id)];
     $this->written[$type . ':' . $id] ??= [$type, $id, $revision, $this->stored($type, $id, $revision)];
-    return $record;
+    return clone $record;
   }
 
   /**

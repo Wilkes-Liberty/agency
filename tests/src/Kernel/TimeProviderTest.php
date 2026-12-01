@@ -143,6 +143,15 @@ final class TimeProviderTest extends KernelTestBase {
     $environment->uid = (int) $people['manager']->id();
     $work = $commands->createEngagement('work-key-0001', 'Internal work');
     self::assertSame($work, $commands->createEngagement('work-key-0001', 'Internal work'));
+    $originalActor = $environment->identities[$environment->uid];
+    foreach ([
+      new TimeActor($originalActor->uid, '33333333-3333-4333-8333-333333333333', $originalActor->person),
+      new TimeActor($originalActor->uid, $originalActor->tenant, $people['other']->uuid()),
+    ] as $reboundActor) {
+      $environment->identities[$environment->uid] = $reboundActor;
+      $this->refuses(fn() => $commands->createEngagement('work-key-0001', 'Internal work'), ConflictHttpException::class);
+    }
+    $environment->identities[$environment->uid] = $originalActor;
     $offer = $commands->offerAssignment('offer-key-0001', $work['id'], $people['contributor']->uuid(), 'contributor');
     $environment->uid = (int) $people['contributor']->id();
     $input = [
@@ -185,6 +194,7 @@ final class TimeProviderTest extends KernelTestBase {
     $secondOffer = $commands->offerAssignment('offer-key-0002', $secondWork['id'], $people['contributor']->uuid(), 'contributor');
     $environment->uid = (int) $people['contributor']->id();
     $commands->acceptAssignment('accept-key-0002', $secondOffer['id'], $secondOffer['revision']);
+    $timerStart = $now;
     $timer = $commands->openTimer('timer-key-0001', $offer['id']);
     self::assertSame($timer, $commands->openTimer('timer-key-0001', $offer['id']));
     $this->refuses(fn() => $commands->openTimer('timer-key-0002', $secondOffer['id']), ConflictHttpException::class);
@@ -206,10 +216,19 @@ final class TimeProviderTest extends KernelTestBase {
       self::assertInstanceOf(TimeRecord::class, $record);
       self::assertSame($state, $record->get('status')->value);
     }
+    $timerPins = [['id' => $closed['entry']['id'], 'revision' => $closed['entry']['revision']]];
+    $this->refuses(fn() => $commands->submitTime('interval-cross-01', $offer['id'], intdiv($timerStart, 86400) * 86400, $timerStart + 40, $timerPins), ConflictHttpException::class);
+    $intervalSubmission = $commands->submitTime('interval-inside-01', $offer['id'], $timerStart - 1, $timerStart + 79, $timerPins);
+    self::assertGreaterThan(0, $intervalSubmission['id']);
+    $pending = $commands->createEntry('pending-entry-01', $offer['id'], array_replace($input, ['seconds' => 61]));
+    $environment->pendingEntry = $pending['id'];
     $start = (new \DateTimeImmutable('2026-09-30T00:00:00Z'))->getTimestamp();
     $submission = $commands->submitTime('submit-key-0001', $offer['id'], $start, $start + 86400, [
       ['id' => $entry['id'], 'revision' => $correction['revision']],
+      ['id' => $pending['id'], 'revision' => $pending['revision']],
     ]);
+    $environment->pendingEntry = 0;
+    self::assertSame(61, $commands->readEntry($pending['id'])['seconds']);
     $submissionStorage = $this->container->get('entity_type.manager')->getStorage('agency_time_submission');
     $submittedRecord = $submissionStorage->load($submission['id']);
     self::assertInstanceOf(TimeRecord::class, $submittedRecord);
@@ -226,7 +245,9 @@ final class TimeProviderTest extends KernelTestBase {
     $environment->failEvidence = TRUE;
     $this->refuses(fn() => $commands->reviewSubmission('review-key-0001', $submission['id'], $submission['revision'], TRUE), TimeProviderEvidenceFailure::class);
     $environment->failEvidence = FALSE;
+    $environment->pendingSubmission = $submission['id'];
     $reviewed = $commands->reviewSubmission('review-key-0001', $submission['id'], $submission['revision'], TRUE);
+    $environment->pendingSubmission = 0;
     self::assertSame($reviewed, $commands->reviewSubmission('review-key-0001', $submission['id'], $submission['revision'], TRUE));
     $this->refuses(fn() => $commands->reviewSubmission('review-key-0002', $submission['id'], $reviewed['revision'], FALSE), ConflictHttpException::class);
     $submissionStorage->resetCache();
@@ -242,7 +263,7 @@ final class TimeProviderTest extends KernelTestBase {
     $people['contributor']->block()->save();
     $this->refuses(fn() => $commands->createEntry('entry-key-0001', $offer['id'], $input), AccessDeniedHttpException::class);
     $evidence = $db->select('time_proof_evidence', 'e')->fields('e', ['metadata'])->execute()->fetchCol();
-    self::assertCount(19, $evidence);
+    self::assertCount(24, $evidence);
     self::assertStringNotContainsString('Private source prose', implode('', $evidence));
     self::assertStringNotContainsString('seconds', implode('', $evidence));
     self::assertNotEmpty($this->container->get('agency.recovery_uninstall_validator')->validate('agency_engagement'));
@@ -296,6 +317,16 @@ final class TimeProviderEnvironment implements TimeEnvironmentInterface {
    * Historical revision rewritten by a deliberately faulty evidence adapter.
    */
   public int $historyRevision = 0;
+
+  /**
+   * Pending command objects attacked through the entity static cache.
+   */
+  public int $pendingEntry = 0;
+
+  /**
+   * Pending submission attacked through the entity static cache.
+   */
+  public int $pendingSubmission = 0;
 
   public function __construct(
     private readonly Connection $database,
@@ -352,6 +383,18 @@ final class TimeProviderEnvironment implements TimeEnvironmentInterface {
     if ($this->historyRevision > 0 && $operation === 'entry_corrected') {
       $this->database->update('agency_time_entry_revision')->fields(['seconds' => 999])
         ->condition('revision_id', $this->historyRevision)->execute();
+    }
+    if ($this->pendingEntry > 0 && $operation === 'entry_submitted') {
+      $entry = $this->entities->getStorage('agency_time_entry')->load($this->pendingEntry);
+      if ($entry instanceof TimeRecord) {
+        $entry->set('seconds', 999);
+      }
+    }
+    if ($this->pendingSubmission > 0 && $operation === 'entry_reviewed') {
+      $submission = $this->entities->getStorage('agency_time_submission')->load($this->pendingSubmission);
+      if ($submission instanceof TimeRecord) {
+        $submission->set('entry_revisions', '[]');
+      }
     }
     if ($this->failEvidence) {
       throw new TimeProviderEvidenceFailure('Evidence is unavailable.');

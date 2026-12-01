@@ -27,15 +27,18 @@ called. The adapter must not commit, replace or escape the owned transaction.
 - A person may have one open timer across assignments. Closing records its exact
   elapsed seconds and entry in the same transaction. Voiding retains the timer.
 - Submission pins exact current own draft revisions within a bounded half-open
-  period. Review requires separate explicit permission and an accepted reviewer
+  period. Interval entries must fit by their actual UTC start/end; duration-only
+  entries use their display work date. Review requires separate explicit permission and an accepted reviewer
   assignment on that engagement. Self-review, stale pins and terminal changes
   refuse. Entries and the submission transition together. Bulk review across
   submissions and statement issuance are not implemented by this service.
 
 Every command owns its root transaction and a durable shared writer lock. Retry
-receipts are scoped to current account, operation and opaque key; changed input
+receipts are scoped to current account, operation and opaque key, with tenant
+and Person binding in the fingerprint; changed input
 refuses, and retry still checks current authority. Evidence failure or callback
 mutation of current or retained historical rows rolls back records and receipts.
+Pending command objects are detached from the shared entity cache.
 Results expose IDs, UUIDs and revision IDs; required evidence adds only the
 operation, entity type and accountable account ID. Private prose, seconds and
 billing values are excluded. Local persistence is not signed delivery evidence.
