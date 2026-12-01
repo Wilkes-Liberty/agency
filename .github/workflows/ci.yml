@@ -1044,6 +1044,14 @@ jobs:
               "testClientRequestInspection",
               "testClientRequestConcurrentRetry",
               "testClientRequestInvalidMapping",
+              "testSignedStateCas",
+              "testSignedStateExpiry",
+              "testSignedStateLease",
+              "testSignedStateReclaim",
+              "testSignedStateRollback",
+              "testSignedStateConcurrentLease",
+              "testSignedStateProtectedColumns",
+              "testSignedStateMapping",
             ]);
             $required = array_merge($required, [
               "testHygieneBoundedRecoveryAndPrivacy",
