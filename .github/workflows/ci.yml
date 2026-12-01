@@ -154,8 +154,8 @@ jobs:
           - { minor: '10.6', core: '~10.6.0', php: '8.2', driver: mysql, suffix: '' }
           - { minor: '10.6', core: '~10.6.0', php: '8.2', driver: pgsql, suffix: ' / PostgreSQL 16' }
           - { minor: '11.3', core: '~11.3.0', php: '8.3', driver: mysql, suffix: '' }
-          # Exercise destructor-based commits at the 10.x floor and explicit
-          # commit/recovery behavior on both supported 11.x minors.
+          # PostgreSQL runs on every supported core to exercise both legacy
+          # and explicit transaction completion and recovery APIs.
           - { minor: '11.3', core: '~11.3.0', php: '8.3', driver: pgsql, suffix: ' / PostgreSQL 16' }
           - { minor: '11.4', core: '~11.4.0', php: '8.4', driver: mysql, suffix: '' }
           - { minor: '11.4', core: '~11.4.0', php: '8.4', driver: pgsql, suffix: ' / PostgreSQL 16' }
@@ -659,6 +659,47 @@ jobs:
               "testRemovedInquiryChoicesAreRejected",
             ]);
             $required = array_merge($required, [
+              "testInquiryTokenUsesCurrentStoredValues",
+              "testInquirySourceRechecksCurrentAccount",
+              "testInquirySourceRejectsBlockedAccount",
+              "testInquirySourceRejectsUnreviewableSubmissions",
+              "testInquirySourceRejectsUncertainDelivery",
+            ]);
+            if (str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
+              $required = array_merge($required, [
+                "testPipelineMoveAndStaleRevision",
+                "testPipelineActiveStagesRequireNextExit",
+                "testActivityReceiptFailureRollsBack",
+                "testPipelineHoldingHistoryCannotSkipStages",
+                "testPipelineWinAndRevokedAccessRefuse",
+                "testPipelineEvidenceRollbackAndRetry",
+                "testActivityReplayAndRevokedAccess",
+                "testActivityChangedReplayAndSpoofRefuse",
+                "testActivityIndependentWriterExclusion",
+                "testActivityDeferredCommitFailureRecovers",
+                "testActivityCompleteOriginalInputRequired",
+                "testActivityHistoricalReceiptRefusesWithoutMutation",
+                "testIntakeDraftMissingClaimRollsBackAndRetries",
+              "testIntakeDraftStoredSourceAndReplay",
+                "testIntakeDraftExcludedSourceWritesNothing",
+                "testIntakeDraftClaimOnly",
+                "testIntakeDraftReusesExistingInbound",
+                "testIntakeDraftRestrictionsAndAmbiguity",
+                "testIntakeDraftOwnerRefusalAndRetry",
+                "testIntakeDraftAuditRollback",
+                "testIntakeDraftIndependentWriter",
+                "testOpportunityReceiptReplaysOriginalRecord",
+                "testOpportunityReplayRechecksCurrentPermission",
+                "testOpportunityIntakeRejectsContactAndOwnedFields",
+                "testOpportunityIntakeEvidenceFailureRollsBack",
+                "testOpportunityIntakeIndependentWriterLock",
+                "testReviewedInquiryRejectsChangedSourceAndLinkage",
+                "testReviewedInquiryEvidenceRollbackAndRetry",
+                "testReviewedInquiryUsesInspectedDeliveryReference",
+                "testOpportunityIntakeCommitFailureRecovers",
+              ]);
+            }
+            $required = array_merge($required, [
               "testInstalledContactFieldTypesAndWidgets",
               "testContactUpgradeIsIdempotent",
               "testContactUpgradePreservesCurrentAndHistoricalValues",
@@ -819,17 +860,48 @@ jobs:
             $allowedSkips = [];
             if (!str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
               $allowedSkips = [
-                "testContactUpgradeRollsBackFailedReplacement",
-                "testContactUpgradeWaitsForIndependentWriter",
-                "testContactUpgradeRefusesParentTransaction",
-                "testContactUpgradeDeferredCommitFailure",
+                "CommercialPipelineWritesTest::testPipelineMoveAndStaleRevision",
+                "CommercialPipelineWritesTest::testPipelineActiveStagesRequireNextExit",
+                "CommercialPipelineWritesTest::testActivityReceiptFailureRollsBack",
+                "CommercialPipelineWritesTest::testPipelineHoldingHistoryCannotSkipStages",
+                "CommercialPipelineWritesTest::testPipelineWinAndRevokedAccessRefuse",
+                "CommercialPipelineWritesTest::testPipelineEvidenceRollbackAndRetry",
+                "CommercialPipelineWritesTest::testActivityReplayAndRevokedAccess",
+                "CommercialPipelineWritesTest::testActivityChangedReplayAndSpoofRefuse",
+                "CommercialPipelineWritesTest::testActivityIndependentWriterExclusion",
+                "CommercialPipelineWritesTest::testActivityDeferredCommitFailureRecovers",
+                "CommercialPipelineWritesTest::testActivityCompleteOriginalInputRequired",
+                "CommercialPipelineWritesTest::testActivityHistoricalReceiptRefusesWithoutMutation",
+                "CommercialIntakeDraftTest::testIntakeDraftMissingClaimRollsBackAndRetries",
+                "CommercialIntakeDraftTest::testIntakeDraftStoredSourceAndReplay",
+                "CommercialIntakeDraftTest::testIntakeDraftExcludedSourceWritesNothing",
+                "CommercialIntakeDraftTest::testIntakeDraftClaimOnly",
+                "CommercialIntakeDraftTest::testIntakeDraftReusesExistingInbound",
+                "CommercialIntakeDraftTest::testIntakeDraftRestrictionsAndAmbiguity",
+                "CommercialIntakeDraftTest::testIntakeDraftOwnerRefusalAndRetry",
+                "CommercialIntakeDraftTest::testIntakeDraftAuditRollback",
+                "CommercialIntakeDraftTest::testIntakeDraftIndependentWriter",
+                "CommercialOpportunityRequestsTest::testOpportunityReceiptReplaysOriginalRecord",
+                "CommercialOpportunityRequestsTest::testOpportunityReplayRechecksCurrentPermission",
+                "CommercialOpportunityRequestsTest::testOpportunityIntakeRejectsContactAndOwnedFields",
+                "CommercialOpportunityRequestsTest::testOpportunityIntakeEvidenceFailureRollsBack",
+                "CommercialOpportunityRequestsTest::testOpportunityIntakeIndependentWriterLock",
+                "CommercialOpportunityRequestsTest::testOpportunityIntakeCommitFailureRecovers",
+                "CommercialInquirySourceTest::testReviewedInquiryRejectsChangedSourceAndLinkage",
+                "CommercialInquirySourceTest::testReviewedInquiryEvidenceRollbackAndRetry",
+                "CommercialInquirySourceTest::testReviewedInquiryUsesInspectedDeliveryReference",
+                "CommercialContactFieldsTest::testContactUpgradeRollsBackFailedReplacement",
+                "CommercialContactFieldsTest::testContactUpgradeWaitsForIndependentWriter",
+                "CommercialContactFieldsTest::testContactUpgradeRefusesParentTransaction",
+                "CommercialContactFieldsTest::testContactUpgradeDeferredCommitFailure",
               ];
             }
             foreach ($xml->xpath("//testcase") as $case) {
               if (isset($case->skipped)) {
-                if ((string) $case["class"] !== "Drupal\\Tests\\agency\\Kernel\\CommercialContactFieldsTest"
-                  || !in_array((string) $case["name"], $allowedSkips, true)) {
-                  fwrite(STDERR, "Unexpected skipped test: " . $case["class"] . "::" . $case["name"] . "\n");
+                $identity = (string) $case["class"] . "::" . (string) $case["name"];
+                $allowed = array_map(static fn($name) => "Drupal\\Tests\\agency\\Kernel\\" . $name, $allowedSkips);
+                if (!in_array($identity, $allowed, true)) {
+                  fwrite(STDERR, "Unexpected skipped test: " . $identity . "\n");
                   exit(1);
                 }
                 continue;

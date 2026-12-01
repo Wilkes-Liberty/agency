@@ -1,0 +1,8 @@
+name: Agency draft fixture
+type: module
+description: 'Synthetic fields for durable intake workflow tests.'
+package: Testing
+core_version_requirement: ^10.6 || ^11.3
+dependencies:
+  - drupal:entity_test
+  - webform:webform
