@@ -1052,6 +1052,14 @@ jobs:
               $required[] = "testToolSessionDeferredCommitFailure";
               $required[] = "testToolSessionIndependentCredentialLock";
             }
+            $required = array_merge($required, [
+              "testPersistedSearchMetadata",
+              "testPrivatePaginationAndDuplicateHits",
+              "testPrivateCandidateCeiling",
+              "testPrivateSearchBounds",
+              "testPrivateProviderFailure",
+              "testPrivateAuthorizationWithdrawal",
+            ]);
             $allowedSkips = [
               "CommercialOperatingRunQueueTest::testOperatingQueueCurrentClaimSnapshot",
               "CommercialOperatingRunQueueTest::testOperatingQueueCurrentOwnedSnapshot",

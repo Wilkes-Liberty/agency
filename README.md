@@ -221,3 +221,5 @@ The [durable scheduler](docs/OPERATING_RUN_SCHEDULER.md) advances an installed q
 The [commercial hygiene review](docs/COMMERCIAL_HYGIENE.md) provides bounded, resumable counts through explicit storage, lock and authorization adapters.
 
 [Commercial tool sessions](docs/COMMERCIAL_TOOL_SESSION.md) bind finite requests and disclosures to current credentials, explicit transactions and required evidence.
+
+Mapped commercial search adapters can use the [bounded private search owner](docs/PRIVATE_RECORD_SEARCH.md).
