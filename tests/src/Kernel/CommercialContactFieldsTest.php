@@ -275,16 +275,16 @@ final class CommercialContactFieldsTest extends KernelTestBase {
       'fields' => ['parent_id' => ['type' => 'int', 'not null' => TRUE]],
     ]);
     $database->query('ALTER TABLE {upgrade_child} ADD CONSTRAINT upgrade_deferred_fk FOREIGN KEY (parent_id) REFERENCES {upgrade_parent}(id) DEFERRABLE INITIALLY DEFERRED');
-    $callbacks = [];
+    $callbacks = new \ArrayObject();
     $manager = $this->container->get('entity.definition_update_manager');
     $fault = $this->createMock(EntityDefinitionUpdateManagerInterface::class);
     $fault->method('getEntityType')->willReturnCallback($manager->getEntityType(...));
     $fault->method('getFieldStorageDefinition')->willReturnCallback($manager->getFieldStorageDefinition(...));
     $fault->method('uninstallFieldStorageDefinition')->willReturnCallback($manager->uninstallFieldStorageDefinition(...));
-    $fault->method('installFieldStorageDefinition')->willReturnCallback(function (...$arguments) use ($manager, $database, &$callbacks): void {
+    $fault->method('installFieldStorageDefinition')->willReturnCallback(function (...$arguments) use ($manager, $database, $callbacks): void {
       $manager->installFieldStorageDefinition(...$arguments);
-      $database->transactionManager()->addPostTransactionCallback(static function (bool $success) use (&$callbacks): void {
-        $callbacks[] = $success;
+      $database->transactionManager()->addPostTransactionCallback(static function (bool $success) use ($callbacks): void {
+        $callbacks->append($success);
       });
       $database->insert('upgrade_child')->fields(['parent_id' => 1])->execute();
     });
@@ -297,12 +297,12 @@ final class CommercialContactFieldsTest extends KernelTestBase {
       $this->assertStringContainsString('upgrade_deferred_fk', $error->getMessage());
     }
     $this->assertFalse($database->inTransaction());
-    $this->assertSame([FALSE], $callbacks);
+    $this->assertSame([FALSE], $callbacks->getArrayCopy());
     $this->assertSame('string', $manager->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
     $database->insert('upgrade_parent')->fields(['id' => 1])->execute();
     $upgrade->apply('entity_test_rev', 'agency_contact_fields_test', ContactFieldDefinitions::build());
     $this->assertSame('telephone', $manager->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
-    $this->assertSame([FALSE, TRUE], $callbacks);
+    $this->assertSame([FALSE, TRUE], $callbacks->getArrayCopy());
     $database->query('ALTER TABLE {upgrade_child} DROP CONSTRAINT upgrade_deferred_fk');
   }
 
