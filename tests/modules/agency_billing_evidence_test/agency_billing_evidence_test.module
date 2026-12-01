@@ -1,0 +1,26 @@
+<?php
+
+/**
+ * @file
+ * Synthetic signed billing evidence fields.
+ */
+
+use Drupal\Core\Entity\EntityTypeInterface;
+use Drupal\Core\Field\BaseFieldDefinition;
+
+/**
+ * Implements hook_entity_base_field_info().
+ */
+function agency_billing_evidence_test_entity_base_field_info(EntityTypeInterface $type): array {
+  if ($type->id() !== 'entity_test_rev') {
+    return [];
+  }
+  $fields = [];
+  foreach (['account_number', 'legal_name', 'tax_id', 'po_number', 'document_kind'] as $name) {
+    $fields[$name] = BaseFieldDefinition::create('string')->setRevisionable(TRUE);
+  }
+  $fields['published'] = BaseFieldDefinition::create('boolean')->setRevisionable(TRUE);
+  $fields['document_file'] = BaseFieldDefinition::create('entity_reference')
+    ->setSetting('target_type', 'file')->setRevisionable(TRUE);
+  return $fields;
+}
