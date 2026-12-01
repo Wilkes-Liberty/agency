@@ -5,6 +5,10 @@ includes:
 
 parameters:
   level: 6
+  # Storage plugin PHPDoc is a documented contract, not a runtime guarantee.
+  # Keep the migration boundary checks and their runtime assertions; native
+  # types remain certain. PHPStan 2.3.7 otherwise rejects these guards (#131).
+  treatPhpDocTypesAsCertain: false
   reportUnmatchedIgnoredErrors: false
   paths:
     - .
