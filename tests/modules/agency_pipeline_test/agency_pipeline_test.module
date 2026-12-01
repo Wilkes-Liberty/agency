@@ -1,0 +1,27 @@
+<?php
+
+/**
+ * @file
+ * Synthetic record definitions for pipeline write qualification.
+ */
+
+use Drupal\Core\Entity\EntityTypeInterface;
+use Drupal\Core\Field\BaseFieldDefinition;
+
+/**
+ * Implements hook_entity_base_field_info().
+ */
+function agency_pipeline_test_entity_base_field_info(EntityTypeInterface $type): array {
+  if (!in_array($type->id(), ['entity_test', 'entity_test_rev'], TRUE)) {
+    return [];
+  }
+  $fields = [];
+  foreach ([
+    'stage', 'outcome_reason', 'summary', 'occurred_at', 'idempotency_key',
+    'external_reference', 'opportunity', 'client_user', 'created_by',
+  ] as $name) {
+    $fields[$name] = BaseFieldDefinition::create('string')
+      ->setSetting('max_length', 2048)->setRevisionable($type->isRevisionable());
+  }
+  return $fields;
+}

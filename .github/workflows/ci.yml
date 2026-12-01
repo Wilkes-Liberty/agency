@@ -662,6 +662,19 @@ jobs:
             ]);
             if (str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
               $required = array_merge($required, [
+                "testPipelineMoveAndStaleRevision",
+                "testPipelineActiveStagesRequireNextExit",
+                "testPipelineCommitFailureClearsObservedActivity",
+                "testActivityReceiptFailureRollsBack",
+                "testPipelineHoldingHistoryCannotSkipStages",
+                "testPipelineWinAndRevokedAccessRefuse",
+                "testPipelineEvidenceRollbackAndRetry",
+                "testActivityReplayAndRevokedAccess",
+                "testActivityChangedReplayAndSpoofRefuse",
+                "testActivityIndependentWriterExclusion",
+                "testActivityDeferredCommitFailureRecovers",
+                "testActivityCompleteOriginalInputRequired",
+                "testActivityHistoricalReceiptRefusesWithoutMutation",
                 "testIntakeDraftMissingClaimRollsBackAndRetries",
               "testIntakeDraftStoredSourceAndReplay",
                 "testIntakeDraftExcludedSourceWritesNothing",
@@ -843,6 +856,19 @@ jobs:
             $allowedSkips = [];
             if (!str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
               $allowedSkips = [
+                "CommercialPipelineWritesTest::testPipelineMoveAndStaleRevision",
+                "CommercialPipelineWritesTest::testPipelineActiveStagesRequireNextExit",
+                "CommercialPipelineWritesTest::testPipelineCommitFailureClearsObservedActivity",
+                "CommercialPipelineWritesTest::testActivityReceiptFailureRollsBack",
+                "CommercialPipelineWritesTest::testPipelineHoldingHistoryCannotSkipStages",
+                "CommercialPipelineWritesTest::testPipelineWinAndRevokedAccessRefuse",
+                "CommercialPipelineWritesTest::testPipelineEvidenceRollbackAndRetry",
+                "CommercialPipelineWritesTest::testActivityReplayAndRevokedAccess",
+                "CommercialPipelineWritesTest::testActivityChangedReplayAndSpoofRefuse",
+                "CommercialPipelineWritesTest::testActivityIndependentWriterExclusion",
+                "CommercialPipelineWritesTest::testActivityDeferredCommitFailureRecovers",
+                "CommercialPipelineWritesTest::testActivityCompleteOriginalInputRequired",
+                "CommercialPipelineWritesTest::testActivityHistoricalReceiptRefusesWithoutMutation",
                 "CommercialIntakeDraftTest::testIntakeDraftMissingClaimRollsBackAndRetries",
                 "CommercialIntakeDraftTest::testIntakeDraftStoredSourceAndReplay",
                 "CommercialIntakeDraftTest::testIntakeDraftExcludedSourceWritesNothing",
