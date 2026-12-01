@@ -115,4 +115,38 @@ final class InquiryTest extends TestCase {
     );
   }
 
+  /**
+   * Invalid configured entries cannot widen an otherwise valid allowlist.
+   */
+  public function testConfiguredChoicesBoundUnsafeLabels(): void {
+    $fallback = ['fallback' => 'Fallback'];
+    foreach ([[], ['bad-key' => 'Rejected'], ['choice' => ['nested']], ['choice' => "\r\n"]] as $invalid) {
+      $this->assertSame($fallback, Inquiry::options($invalid, $fallback));
+    }
+    $choices = Inquiry::options([
+      'valid' => "  Valid\r\nInjected\x00 label  ",
+      'bad-key' => 'Rejected',
+      12 => 'Numeric key',
+      'nested' => ['not a label'],
+      'limit' => str_repeat('é', 100),
+      'too_long' => str_repeat('é', 101),
+    ], $fallback);
+    $this->assertSame([
+      'valid' => 'ValidInjected label',
+      'limit' => str_repeat('é', 100),
+    ], $choices);
+    $this->assertArrayNotHasKey('fallback', $choices);
+    $this->assertArrayHasKey('intent', Inquiry::errors(
+      ['intent' => 'demo', 'platform' => 'not_sure'], [], ['custom' => 'Custom'],
+    ));
+    $this->assertArrayHasKey('platform', Inquiry::errors(
+      ['intent' => 'demo', 'platform' => 'not_sure'], [], NULL, ['custom' => 'Custom'],
+    ));
+    $normalized = Inquiry::normalize(
+      ['intent' => 'demo', 'platform' => 'valid', 'organization' => "Example\r\nInjected"],
+      [], NULL, $choices,
+    );
+    $this->assertSame('Demo request — ValidInjected label — ExampleInjected', $normalized['subject']);
+  }
+
 }

@@ -7,9 +7,9 @@ namespace Drupal\agency_intake;
 /**
  * Shared inquiry vocabulary for intent, platform and notification subject.
  *
- * Constants are the source of truth in unit tests. An optional catalog
- * may add product names; it never replaces the generic choices. Overlay
- * catalogs, webform option lists and FormProvenance stay host.
+ * Hosts supply source-language option lists and optional product catalogs.
+ * Built-in choices remain the fallback for absent or unreadable configuration.
+ * Configuration lookup, translation and historical-save decisions stay host.
  */
 final class Inquiry {
 
@@ -61,13 +61,17 @@ final class Inquiry {
   /**
    * Validates on Drupal's native and GraphQL form submission paths.
    *
-   * Works without a Drupal container. Constants plus the optional catalog
-   * are the allowed values; webform configuration is never loaded.
+   * Works without a Drupal container. The host may supply configured choices;
+   * this class never loads configuration or applies language overrides.
    *
    * @param array<string, mixed> $data
    *   Untrusted inquiry fields.
    * @param array<array-key, mixed> $catalog
    *   Optional product labels keyed by platform id. Default empty.
+   * @param array<array-key, mixed>|null $intent_options
+   *   Source-language choices supplied by the host form configuration.
+   * @param array<array-key, mixed>|null $platform_options
+   *   Source-language platform choices supplied by the host.
    *
    * @return array<string, string>
    *   Field errors keyed by element id. Empty when the payload is valid.
@@ -75,10 +79,16 @@ final class Inquiry {
    * @throws \InvalidArgumentException
    *   When a catalog key or label is invalid or replaces a generic choice.
    */
-  public static function errors(array $data, array $catalog = []): array {
+  public static function errors(
+    array $data,
+    array $catalog = [],
+    ?array $intent_options = NULL,
+    ?array $platform_options = NULL,
+  ): array {
     $errors = [];
-    $intents = self::intents();
-    $platforms = self::platforms($catalog);
+    $intents = self::options($intent_options ?? [], self::INTENTS);
+    $platforms = self::options($platform_options ?? [], self::PLATFORMS)
+      + self::catalog($catalog);
     $intent = $data['intent'] ?? 'general';
     if (!is_string($intent) || !isset($intents[$intent])) {
       $errors['intent'] = 'Choose how we can help.';
@@ -104,6 +114,10 @@ final class Inquiry {
    *   Inquiry fields after validation or from a historical record.
    * @param array<array-key, mixed> $catalog
    *   Optional product labels keyed by platform id. Default empty.
+   * @param array<array-key, mixed>|null $intent_options
+   *   Source-language choices supplied by the host form configuration.
+   * @param array<array-key, mixed>|null $platform_options
+   *   Source-language platform choices supplied by the host.
    *
    * @return array<string, mixed>
    *   The same keys with derived subject, intent, platform and consent.
@@ -111,9 +125,15 @@ final class Inquiry {
    * @throws \InvalidArgumentException
    *   When a catalog key or label is invalid or replaces a generic choice.
    */
-  public static function normalize(array $data, array $catalog = []): array {
-    $intents = self::intents();
-    $platforms = self::platforms($catalog);
+  public static function normalize(
+    array $data,
+    array $catalog = [],
+    ?array $intent_options = NULL,
+    ?array $platform_options = NULL,
+  ): array {
+    $intents = self::options($intent_options ?? [], self::INTENTS);
+    $platforms = self::options($platform_options ?? [], self::PLATFORMS)
+      + self::catalog($catalog);
     $intent = $data['intent'] ?? 'general';
     $platform = $data['platform'] ?? 'not_sure';
     $data['intent'] = is_string($intent) && isset($intents[$intent])
@@ -140,6 +160,34 @@ final class Inquiry {
       TRUE,
     ) ? 1 : 0;
     return $data;
+  }
+
+  /**
+   * Sanitizes configured labels used for validation and notification subjects.
+   *
+   * @param array<array-key, mixed> $options
+   *   Raw configured choices; invalid keys and labels are discarded.
+   * @param array<string, string> $fallback
+   *   Built-in choices if no valid configured choice remains.
+   *
+   * @return array<string, string>
+   *   Bounded header-safe labels keyed by valid choice ids.
+   */
+  public static function options(array $options, array $fallback): array {
+    $allowed = [];
+    foreach ($options as $id => $label) {
+      if (!is_string($id) || !preg_match('/^[a-z][a-z0-9_]{0,63}$/D', $id)
+        || !is_scalar($label)) {
+        continue;
+      }
+      $clean = trim((string) preg_replace(
+        '/[\r\n\x00-\x1f\x7f]/u', '', (string) $label,
+      ));
+      if ($clean !== '' && mb_strlen($clean) <= 100) {
+        $allowed[$id] = $clean;
+      }
+    }
+    return $allowed === [] ? $fallback : $allowed;
   }
 
   /**
