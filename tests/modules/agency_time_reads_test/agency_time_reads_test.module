@@ -1,0 +1,22 @@
+<?php
+
+/**
+ * @file
+ * Synthetic installed private-time read fields.
+ */
+
+use Drupal\Core\Entity\EntityTypeInterface;
+use Drupal\Core\Field\BaseFieldDefinition;
+
+/**
+ * Implements hook_entity_base_field_info().
+ */
+function agency_time_reads_test_entity_base_field_info(EntityTypeInterface $type): array {
+  if ($type->id() !== 'entity_test_rev') {
+    return [];
+  }
+  return [
+    'engagement' => BaseFieldDefinition::create('integer')->setRevisionable(TRUE),
+    'voided' => BaseFieldDefinition::create('boolean')->setRevisionable(TRUE)->setDefaultValue(FALSE),
+  ];
+}

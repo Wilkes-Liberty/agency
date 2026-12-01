@@ -1055,6 +1055,20 @@ jobs:
               $required[] = "testHygieneIndependentLock";
             }
             $required = array_merge($required, [
+              "testTimeReadHistory",
+              "testTimeReadHistoricalDrift",
+              "testTimeReadTransactionIsolationOverride",
+              "testTimeReadCurrentAuthority",
+              "testTimeReadListingBounds",
+              "testTimeReadPersistedOwner",
+              "testTimeReadProjectionDrift",
+              "testTimeReadScopeRollback",
+              "testTimeReadRejectsOldSnapshot",
+            ]);
+            if (str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
+              $required[] = "testTimeReadDeferredCommit";
+            }
+            $required = array_merge($required, [
               "testTimeSessionRetryScope",
               "testTimeSessionCurrentAuthorityBeforeRetry",
               "testTimeSessionEvidenceRollback",
@@ -1106,6 +1120,7 @@ jobs:
                 "testOperatingQueueCurrentOwnedSnapshot",
               ]);
               $allowedSkips = [
+                "EngagementEntryReadsTest::testTimeReadDeferredCommit",
                 "EngagementCommandSessionTest::testTimeSessionDeferredCommit",
                 "CommercialToolSessionTest::testToolSessionDeferredCommitFailure",
                 "CommercialToolSessionTest::testToolSessionIndependentCredentialLock",
