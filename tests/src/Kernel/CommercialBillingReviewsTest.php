@@ -178,11 +178,31 @@ final class CommercialBillingReviewsTest extends KernelTestBase {
     $this->approve();
     $review = $this->writer()->latest(11);
     $this->available = FALSE;
-    $this->writer()->review(11, 21, '', (int) $review['id'], 'revoke', FALSE, '', '');
+    $this->writer()->review(11, 0, '', (int) $review['id'], 'revoke', FALSE, '', '');
     $current = $this->writer()->latest(11);
     $this->assertSame('revoke', $current['decision']);
+    $this->assertSame(0, (int) $current['opportunity_id']);
+    $this->writer()->review(11, 0, '', (int) $review['id'], 'revoke', FALSE, '', '');
+    $this->assertSame((int) $current['id'], (int) $this->writer()->latest(11)['id']);
     $this->assertSame('', $current['evidence_hash']);
     $this->assertFalse($this->writer()->isCurrent($current, $this->facts));
+  }
+
+  /**
+   * Missing evidence never permits approval or bypasses current revoke access.
+   */
+  public function testBillingReviewZeroOpportunityScope(): void {
+    try {
+      $this->writer()->review(11, 0, '', 0, 'approve', TRUE, 'not_applicable', 'not_applicable');
+      $this->fail('Approval must still bind a positive opportunity.');
+    }
+    catch (\InvalidArgumentException) {
+      $this->assertSame(0, $this->rows('billing_reviews'));
+    }
+    $this->available = FALSE;
+    $this->writer()->review(11, 0, '', 0, 'revoke', FALSE, '', '');
+    $this->assertSame('revoke', $this->writer()->latest(11)['decision']);
+    $this->assertSame(1, $this->rows('billing_review_evidence'));
   }
 
   /**

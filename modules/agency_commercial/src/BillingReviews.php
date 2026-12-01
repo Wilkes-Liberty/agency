@@ -39,7 +39,7 @@ final class BillingReviews {
    * Commits an optimistic decision and its required evidence together.
    */
   public function review(int $profileId, int $opportunityId, string $token, int $expectedReview, string $decision, bool $signed, string $tax, string $po): void {
-    if ($profileId < 1 || $opportunityId < 1 || $expectedReview < 0
+    if ($profileId < 1 || $opportunityId < 0 || ($decision === 'approve' && $opportunityId < 1) || $expectedReview < 0
       || !in_array($decision, ['approve', 'revoke'], TRUE)) {
       throw new \InvalidArgumentException('Choose a valid subject and approval or revocation.');
     }
