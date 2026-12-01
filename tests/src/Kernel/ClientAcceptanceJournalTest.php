@@ -265,8 +265,8 @@ final class ClientAcceptanceJournalTest extends KernelTestBase {
     try {
       $operation();
     }
-    catch (\LogicException | \RuntimeException) {
-      $this->assertTrue(TRUE);
+    catch (\LogicException | \RuntimeException $error) {
+      $this->assertNotSame('', $error->getMessage());
       return;
     }
     $this->fail('Acceptance must refuse.');
