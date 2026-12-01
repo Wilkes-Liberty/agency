@@ -1,0 +1,16 @@
+<?php
+
+/**
+ * @file
+ * Synthetic revisioned contact field storage.
+ */
+
+use Drupal\agency_commercial\ContactMigration\ContactFieldDefinitions;
+use Drupal\Core\Entity\EntityTypeInterface;
+
+/**
+ * Implements hook_entity_base_field_info().
+ */
+function agency_contact_fields_test_entity_base_field_info(EntityTypeInterface $entity_type): array {
+  return $entity_type->id() === 'entity_test_rev' ? ContactFieldDefinitions::build() : [];
+}
