@@ -6,6 +6,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha17] - 2026-12-01
+
+### Added
+- Add a mapped client notification journal for authenticated capture events, operator transport observations and synchronous receipts, preserving replay identity, current authorization, definitive outcomes and atomic evidence without sending or granting access.
+
+### Changed
+- Own local client-access submission, approval revisions, terminal-grant reapproval and known pre-dispatch retry intent through installed-table and current host-policy adapters. Preserve atomic evidence, identity reservations, explicit expiry, delivery reconciliation and denied access until the separate acceptance ceremony.
+- Extend the mapped client request journal with suspension and bounded denial-evidence recovery. Preserve immutable denial attribution, isolate SQL audit failures through the qualified savepoint boundary, and drain only valid queued evidence without restoring access or sending notifications.
+
 ## [1.0.0-alpha16] - 2026-12-01
 
 ### Changed
