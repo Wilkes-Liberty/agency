@@ -285,3 +285,27 @@ READ COMMITTED; MySQL calls own a READ COMMITTED root transaction. Callbacks
 must supply compatible current-read policy and no external effects. Authentication,
 identity binding, routes, CSRF and provider configuration remain host concerns.
 The journal registers no provider and creates no tables.
+
+## Fenced client dispatch and resend journal
+
+`ClientAccess\DispatchJournal` owns the local phases around identity preparation
+and notification transport. `begin()` commits one worker fence and lease;
+`fail()` records a known pre-effect failure, conflict or unknown outcome;
+`complete()` preserves an existing issuer/subject binding and commits a new
+invitation with notification state `unknown` before returning. The worker then
+performs transport and records its result through `NotificationJournal` using
+the originating attempt captured inside that transaction. `resend()` supersedes
+a known delivery at most three times; unknown delivery never permits a resend.
+The existing opaque 32-character hexadecimal invitation format is preserved.
+
+Hosts supply current approval/context/recipient validation, executor identity,
+transactional required evidence and transport-reference calculation. Callbacks
+perform no external effects. The journal rechecks stored inputs and authority
+after callback boundaries; reference arguments cannot replace the generated ID.
+The notification journal must use the same connection and records. Installed
+identity storage must enforce unique user and issuer/subject bindings. The host
+keeps identity-provider calls, transport, execution-mode policy and authentication.
+A local unverified binding never activates a grant or creates an authenticated
+session. Each phase requires its own READ COMMITTED root transaction; effects
+must not escape an enclosing provisional transaction. MySQL composition with a
+host's separate approval journal requires independent qualification.
