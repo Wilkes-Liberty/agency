@@ -1,15 +1,27 @@
 # CRM transfer (Slice 3)
 
-Status: **proposed design**. Slice 3 G1 is accepted in the host vault
-(2026-11-18, D1–D8). This package still ships no CRM or intake entity
-types. This is not an implementation contract for expand, not a
-Slice 3 G-gate for cutover, and not operator approval. The source
-inventory and its verification receipts belong to the installing
-host's migration record.
-See the [draft ontology](ONTOLOGY.md) for proposed object and action names.
-ID-preserving transfer
-Option A (ID-preserving copy plus lineage) is recorded as decided; it
-does not approve expand. This package still ships no entity types.
+Status: **proposed transfer design with implemented package foundations**.
+The accepted Slice 3 design is not a completed expand, authority or retirement
+gate. The package registers revisioned `agency_opportunity`, `agency_activity`
+and `agency_intake_submission` storage. Direct entity access remains denied;
+installing these modules does not copy host records or transfer CRM authority.
+
+The commercial and intake modules also provide explicitly constructed writers
+and policies through mapped storage and host adapters. Their default container
+services remain refusing implementations until an installation supplies its
+qualified composition. See the [commercial module](../modules/agency_commercial/README.md),
+[intake module](../modules/agency_intake/README.md),
+[record edits](RECORD_EDITS.md), [conversion](OPPORTUNITY_CONVERSION.md),
+[storage guards](RECORD_SAVE_GUARD.md) and [quarantine receipts](QUARANTINE_RECEIPTS.md).
+These implemented boundaries do not establish contact splitting, installed
+consumer adoption, complete source-field coverage or real-data transfer.
+
+ID-preserving transfer Option A (copy plus lineage) remains the decided design.
+The transfer tables below describe target responsibilities and acceptance work;
+they are not proof that a generic registered schema preserves every host field.
+The source inventory and verification receipts belong to each installing host's
+migration record. The [ontology](ONTOLOGY.md) is design context, not a substitute
+for those receipts.
 
 The document distinguishes **observed** Agency Discovery and host-adapter
 behavior in this package from **proposed** Slice 3 transfer. Slice 3
@@ -23,7 +35,7 @@ No tenant name, policy period, operating record or credential belongs in
 this package. Host identity, File Gate, Field Guard and Audit Chain remain
 independent dependencies. Enabling `agency_staff` still creates no
 relationship, account, role or invitation, and sends no message. This
-change adds no entity type, service, schema or copier.
+transfer design does not itself install a copier or change authority.
 
 ## 1. Responsibilities in scope
 
@@ -66,9 +78,9 @@ commercial write paths.
 | --- | --- | --- |
 | Person | Internal `agency_person` is a thin Discovery resolver (display name and contact) | Shared within a tenant. A copied CRM person-contact may link to the same person; that link is not an entitlement and is not a Discovery workspace. |
 | Organization | none in this package | Proposed in Slice 2 for workforce; commercial reuse is the same type. A CRM organization-contact copies here, not into Person. |
-| Opportunity | none | Proposed `agency_opportunity` under proposed `agency_commercial`. Lifecycle `open` → `won` / `lost`. |
-| Activity | none | Proposed `agency_activity` under proposed `agency_commercial`. Lifecycle `recorded` (cancel is terminal). |
-| IntakeSubmission | none | Proposed `agency_intake_submission` under proposed `agency_intake`. Lifecycle `received` → `accepted` / `declined` / `withdrawn`. The ontology draft leaves IntakeSubmission `legacy_sources` empty. Career applications copy onto `agency_application`. Business intake sources remain a proposed addition (§10.6). |
+| Opportunity | Revisioned `agency_opportunity`; direct access denied | Registered by `agency_commercial`; full source transfer remains unqualified. Lifecycle `open` → `won` / `lost`. |
+| Activity | Revisioned `agency_activity`; direct access denied | Registered by `agency_commercial`; full source transfer remains unqualified. Lifecycle `recorded` (cancel is terminal). |
+| IntakeSubmission | Revisioned `agency_intake_submission`; direct access denied | Registered by `agency_intake`; full source transfer remains unqualified. Lifecycle `received` → `accepted` / `declined` / `withdrawn`. The ontology draft leaves IntakeSubmission `legacy_sources` empty. Career applications copy onto `agency_application`. Business intake sources remain a proposed addition (§10.6). |
 
 Proposed actions (ontology placeholders; no service in this change):
 
