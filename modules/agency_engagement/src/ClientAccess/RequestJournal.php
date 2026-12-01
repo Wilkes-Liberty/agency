@@ -167,51 +167,117 @@ final class RequestJournal {
         ], 'IN')->execute();
       $version = $this->database->select($this->tables['grant'], 'g')->fields('g', ['version'])
         ->condition('id', $id)->execute()->fetchField();
-      $now = ($this->now)();
-      if (!is_int($now)) {
-        throw new \UnexpectedValueException('Current client request time is unavailable.');
+      $this->denialEvidence('invite.revoked', $id, $actor, $version === FALSE ? $revision + 1 : (int) $version);
+    });
+  }
+
+  /**
+   * Commits local suspension and immutable denial intent despite audit outage.
+   */
+  public function suspend(string $id): void {
+    $this->transaction(function () use ($id): void {
+      $actor = $this->actor('suspend');
+      $this->row('request', $id, TRUE);
+      $grant = $this->row('grant', $id, TRUE);
+      $this->recheck('suspend', $actor);
+      if (in_array($grant['state'], ['suspended', 'revoked'], TRUE)) {
+        return;
       }
-      $metadata = [
-        'actor_uid' => $actor,
-        'revision_id' => $version === FALSE ? $revision + 1 : (int) $version,
-        'decision_at' => $now,
-      ];
-      $intent = bin2hex(random_bytes(16));
-      $this->insert('outbox', [
-        'id' => $intent,
-        'request_id' => $id,
-        'kind' => 'audit_intent',
-        'state' => 'queued',
-        'payload' => json_encode(['operation' => 'invite.revoked', 'metadata' => $metadata], JSON_THROW_ON_ERROR),
-      ]);
-      $this->update('grant', $id, ['audit_pending' => 1, 'denied_by' => $actor, 'denied_at' => $now]);
-      $this->database->update($this->tables['outbox'])->fields(['state' => 'cancelled'])
-        ->condition('request_id', $id)->condition('kind', 'prepare')->condition('state', 'queued')->execute();
-      // Suppress delivery errors only after SQL confirms rollback to this
-      // original savepoint. Best-effort Drupal scope cleanup can recover a
-      // connection after a deadlock but cannot prove the denial survived.
-      $savepoint = 'agency_client_audit_' . bin2hex(random_bytes(8));
-      $this->database->query('SAVEPOINT ' . $savepoint);
+      $version = (int) $grant['version'] + 1;
+      $this->update('grant', $id, ['state' => 'suspended', 'version' => $version]);
+      $this->denialEvidence('grant.suspended', $id, $actor, $version);
+    });
+  }
+
+  /**
+   * Drains bounded audit intent only; it cannot mail, retry or restore access.
+   */
+  public function drainDenialIntent(string $id): void {
+    $this->transaction(function () use ($id): void {
+      $actor = $this->actor('drain');
+      $this->row('request', $id, TRUE);
+      $this->recheck('drain', $actor);
+      $query = $this->database->select($this->tables['outbox'], 'o')->fields('o');
+      $query->condition('request_id', $id)->condition('kind', 'audit_intent')
+        ->condition('state', 'queued')->orderBy('id')->range(0, 100)->forUpdate();
+      $intents = $query->execute()->fetchAll();
+      foreach ($intents as $intent) {
+        $payload = json_decode($intent->payload, TRUE, 512, JSON_THROW_ON_ERROR);
+        $metadata = is_array($payload) ? ($payload['metadata'] ?? NULL) : NULL;
+        if (!is_array($payload) || !in_array($payload['operation'] ?? NULL, ['invite.revoked', 'grant.suspended'], TRUE)
+          || !is_array($metadata) || array_diff(array_keys($metadata), ['actor_uid', 'revision_id', 'decision_at'])
+          || !is_int($metadata['actor_uid'] ?? NULL) || $metadata['actor_uid'] < 1
+          || !is_int($metadata['revision_id'] ?? NULL) || $metadata['revision_id'] < 1
+          || !is_int($metadata['decision_at'] ?? NULL)) {
+          throw new \UnexpectedValueException('Retained denial intent is malformed.');
+        }
+        ($this->evidence)($payload['operation'], $id, $metadata);
+        $this->update('outbox', $intent->id, ['state' => 'observed']);
+      }
+      $this->recheck('drain', $actor);
+      $this->refreshAuditPending($id);
+    });
+  }
+
+  /**
+   * Isolates evidence delivery; connection recovery does not prove commit.
+   */
+  private function denialEvidence(string $operation, string $id, int $actor, int $version): void {
+    $now = ($this->now)();
+    if (!is_int($now)) {
+      throw new \UnexpectedValueException('Current client request time is unavailable.');
+    }
+    $metadata = [
+      'actor_uid' => $actor,
+      'revision_id' => $version,
+      'decision_at' => $now,
+    ];
+    $intent = bin2hex(random_bytes(16));
+    $this->insert('outbox', [
+      'id' => $intent,
+      'request_id' => $id,
+      'kind' => 'audit_intent',
+      'state' => 'queued',
+      'payload' => json_encode(['operation' => $operation, 'metadata' => $metadata], JSON_THROW_ON_ERROR),
+    ]);
+    $this->update('grant', $id, ['audit_pending' => 1, 'denied_by' => $actor, 'denied_at' => $now]);
+    $this->database->update($this->tables['outbox'])->fields(['state' => 'cancelled'])
+      ->condition('request_id', $id)->condition('kind', 'prepare')->condition('state', 'queued')->execute();
+    // Suppress delivery errors only after SQL confirms rollback to this
+    // original savepoint. Best-effort Drupal scope cleanup can recover a
+    // connection after a deadlock but cannot prove the denial survived.
+    $savepoint = 'agency_client_audit_' . bin2hex(random_bytes(8));
+    $this->database->query('SAVEPOINT ' . $savepoint);
+    try {
+      ($this->evidence)($operation, $id, $metadata);
+      $this->update('outbox', $intent, ['state' => 'observed']);
+      $this->database->query('RELEASE SAVEPOINT ' . $savepoint);
+    }
+    catch (\Throwable $error) {
       try {
-        ($this->evidence)('invite.revoked', $id, $metadata);
-        $this->update('outbox', $intent, ['state' => 'observed']);
+        $this->database->query('ROLLBACK TO SAVEPOINT ' . $savepoint);
         $this->database->query('RELEASE SAVEPOINT ' . $savepoint);
       }
-      catch (\Throwable $error) {
-        try {
-          $this->database->query('ROLLBACK TO SAVEPOINT ' . $savepoint);
-          $this->database->query('RELEASE SAVEPOINT ' . $savepoint);
-        }
-        catch (\Throwable) {
-          // The original transaction did not survive. Retry the whole command.
-          throw $error;
-        }
-        // The original transaction survived; denial and its intent may commit.
+      catch (\Throwable) {
+        // The original transaction did not survive. Retry the whole command.
+        throw $error;
       }
-      $pending = $this->database->select($this->tables['outbox'], 'o')->condition('request_id', $id)
-        ->condition('kind', 'audit_intent')->condition('state', 'queued')->countQuery()->execute()->fetchField();
-      $this->update('grant', $id, ['audit_pending' => (int) ((int) $pending > 0)]);
-    });
+      // The original transaction survived; denial and its intent may commit.
+    }
+    $this->refreshAuditPending($id);
+  }
+
+  /**
+   * New successful evidence cannot erase an older undelivered denial intent.
+   */
+  private function refreshAuditPending(string $id): void {
+    // A caller's MySQL snapshot can predate independently committed intents.
+    // Use a current locking existence read, not a snapshot aggregate.
+    $query = $this->database->select($this->tables['outbox'], 'o')->fields('o', ['id']);
+    $query->condition('request_id', $id)->condition('kind', 'audit_intent')
+      ->condition('state', 'queued')->range(0, 1)->forUpdate();
+    $pending = $query->execute()->fetchField() !== FALSE;
+    $this->update('grant', $id, ['audit_pending' => (int) $pending]);
   }
 
   /**
