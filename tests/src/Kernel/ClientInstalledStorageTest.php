@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\agency\Kernel;
 
+use Drupal\agency_engagement\TimeRecords;
 use Drupal\agency_engagement\ClientAccess\AcceptanceJournal;
 use Drupal\agency_engagement\ClientAccess\ApprovalJournal;
 use Drupal\agency_engagement\ClientAccess\DispatchJournal;
@@ -52,8 +53,13 @@ final class ClientInstalledStorageTest extends KernelTestBase {
     parent::setUp();
     $this->installSchema('user', ['users_data']);
     $this->container->get('module_handler')->loadInclude('agency_engagement', 'install');
-    $this->assertCount(10, agency_engagement_schema());
+    $this->assertCount(10, array_filter(agency_engagement_schema(), static fn(string $name): bool => str_starts_with($name, 'agency_client_access_'), ARRAY_FILTER_USE_KEY));
     $this->installSchema('agency_engagement', array_keys(agency_engagement_schema()));
+    $this->installEntitySchema('user');
+    foreach (TimeRecords::TYPES as $type) {
+      $this->installEntitySchema($type);
+    }
+    agency_engagement_install();
     $schema = $this->container->get('database')->schema();
     $this->assertTrue($schema->indexExists('agency_client_access_outbox', 'request_kind_state'));
     $this->assertTrue($schema->indexExists('agency_client_access_inbox', 'request_state'));
@@ -210,7 +216,7 @@ final class ClientInstalledStorageTest extends KernelTestBase {
     $db = $this->container->get('database');
     $schema = $db->schema();
     foreach (array_keys(agency_engagement_schema()) as $table) {
-      if ($table !== 'agency_client_access_outbox') {
+      if (str_starts_with($table, 'agency_client_access_') && $table !== 'agency_client_access_outbox') {
         $schema->dropTable($table);
       }
     }

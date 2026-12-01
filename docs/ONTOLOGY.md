@@ -47,8 +47,11 @@ CareerPosting and Application storage is registered in
 Opportunity, Activity and IntakeSubmission are
 proposed for slice 3. The proposed Slice 3 transfer design is
 [CRM transfer](CRM_TRANSFER.md). Engagement, assignment, time and
-statement types are proposed for slice 4. The proposed transfer design is
-[Time transfer](TIME_TRANSFER.md); it does not implement those types.
+statement transfer remains incomplete for slice 4. Five native engagement/time
+types and their explicit command service are implemented; Statement stays
+proposed. [Native time](NATIVE_TIME.md) defines the current adapter and storage
+contract. [Time transfer](TIME_TRANSFER.md) records the separate source mapping
+and authority qualification still required.
 Career applications are Slice 2 Application records, not Slice 3 intake.
 
 ## Model
@@ -115,7 +118,8 @@ Reads expose allowlisted projections, not entity objects. Current audiences
 are participant workspace, participant summary, coordinator queue and
 evidence metadata. Unknown fields are ignored. Evidence metadata is limited
 to opaque identifiers, operation, state, waiting side, timestamps and an
-actor hash. Contacts, notes, tokens, credentials and file data are
+actor hash in Discovery. Native time uses the accountable local account ID in
+its separate minimized evidence contract. Contacts, notes, tokens, credentials and file data are
 forbidden there.
 
 ### Actions

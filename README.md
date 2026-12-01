@@ -87,8 +87,9 @@ personnel evidence file and signed-document histories without writing.
 The host supplies the reviewed copier compatibility and the writer fence. This
 release does not qualify a production cutover. Commercial and intake storage
 is registered, while the default container services remain refusing
-implementations. Engagement and time providers remain unregistered; their
-mapped helpers operate only over explicitly supplied installed host storage.
+implementations. Engagement and time have empty private native providers with a refusing default
+authority adapter. Their mapped compatibility helpers still operate over explicitly
+supplied host storage; native registration transfers no source authority.
 Explicitly constructed writers can operate through reviewed storage and policy
 adapters; see the
 [commercial module](modules/agency_commercial/README.md),
@@ -204,7 +205,7 @@ Actual passing results, not the presence of a workflow, establish compatibility.
 - [Staff onboarding compatibility](docs/WORKFORCE_INVITATION_CONTRACT.md): anonymous invitation, transaction and migration requirements; implementation and host qualification remain separate.
 - [Test port](docs/TEST_PORT.md): generic proofs copied from the host scan; tenant values stay on the webcms host.
 - [CRM transfer](docs/CRM_TRANSFER.md): proposed Slice 3 CRM, intake and contact-lookup design.
-- [Time transfer](docs/TIME_TRANSFER.md): proposed Slice 4 engagement, time, client-membership and feed design. No record types.
+- [Time transfer](docs/TIME_TRANSFER.md): accepted Slice 4 design, native time storage and remaining migration qualification.
 - [Maintaining](docs/MAINTAINING.md): development line, remotes and release verification.
 - [Security](SECURITY.md): private vulnerability reporting and coverage status.
 
