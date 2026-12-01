@@ -205,6 +205,22 @@ final class ClientAccessReadsTest extends KernelTestBase {
     self::assertFalse($reads->protectedRead('https://issuer.example.invalid', 'SUBJECT', 9));
     self::assertFalse($reads->protectedRead('https://ISSUER.example.invalid', 'subject', 9));
     self::assertFalse($reads->readableSubject(7, 'SUBJECT', 'https://issuer.example.invalid'));
+    $generation = str_repeat('a', 32);
+    self::assertSame('DENY', $reads->invitationStatus($generation, 'subject '));
+    $this->change('identity', ['subject' => 'subject ']);
+    self::assertSame('ALREADY_BOUND', $reads->invitationStatus($generation, 'subject '));
+    self::assertSame('DENY', $reads->invitationStatus($generation, 'subject'));
+    $this->insert('identity', [
+      'id' => 'other',
+      'uid' => 8,
+      'issuer' => 'https://issuer.example.invalid',
+      'subject' => 'other',
+      'verified' => 1,
+      'simulation' => 0,
+    ]);
+    self::assertSame('DENY', $reads->invitationStatus($generation, 'OTHER'));
+    self::assertSame('DENY', $reads->invitationStatus($generation, 'other '));
+    self::assertSame('ALREADY_BOUND', $reads->invitationStatus($generation, 'other'));
   }
 
   /**

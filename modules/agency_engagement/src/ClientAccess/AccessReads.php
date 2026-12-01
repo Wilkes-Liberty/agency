@@ -62,7 +62,6 @@ final class AccessReads {
     try {
       $this->assertCurrentRead();
       $generation = trim($generation);
-      $subject = trim($subject);
       if ($generation === '' || $subject === '' || strlen($subject) > 255
         || !preg_match('/^[a-f0-9]{32}$/D', $generation)) {
         return self::STATUS_UNAVAILABLE;
@@ -85,7 +84,8 @@ final class AccessReads {
         ->fields('i')->condition('subject', $subject)->execute()->fetchAssoc();
       $matches = is_array($intended) && hash_equals((string) $intended['subject'], $subject);
       if (!$matches) {
-        if (is_array($claimed) && (int) $claimed['uid'] !== (int) $request['uid']) {
+        if (is_array($claimed) && hash_equals((string) $claimed['subject'], $subject)
+          && (int) $claimed['uid'] !== (int) $request['uid']) {
           return self::STATUS_ALREADY_BOUND;
         }
         return self::STATUS_DENY;
