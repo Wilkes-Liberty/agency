@@ -85,3 +85,26 @@ and both challenge keys. They refuse occupied invoice IDs and conflicting rows.
 Snapshots and challenge data require protected handling. The preflight has no
 registered entry point. Access to the statement reader continues to refuse until
 its client and reviewer authorization policies are qualified.
+
+## Private time command session
+
+`TimeCommandSession` owns the transaction, current-authority-before-retry
+ordering, scoped receipt lookup and changed-input refusal for installed private
+time commands. Supply the shared database connection, trusted receipt table,
+transaction-lifetime serialization lock and cache invalidation callback.
+
+Each operation supplies current actor, permission and assignment authorization
+under that lock, followed by its mutation and required local evidence on the
+same connection. A retry is scoped by actor, operation and opaque key; it does
+not confer access after current authority has been withdrawn. Failed mutations
+or root commits roll back the receipt, records and evidence before resetting
+mapped caches. A caller-owned outer transaction remains provisional: this
+owner releases its savepoint and the caller still owns final commit, rollback
+and associated cache cleanup.
+
+This owner does not register entity providers or migrate existing records.
+Installed record types, assignment reads, locks and signed evidence remain
+explicit adapters. The real-storage kernel cases cover replay, revoked access,
+changed input, actor separation, evidence rollback and recovery, nested rollback,
+invalid scope and PostgreSQL deferred root-commit failure. The database-specific
+case is explicitly skipped on MySQL; all other cases execute on both databases.
