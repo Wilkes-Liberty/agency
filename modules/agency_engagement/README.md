@@ -345,7 +345,10 @@ history refuse instead of adopting a later payload as the original retry.
 The submodule installs ten private `agency_client_access_*` tables for requests,
 context history, approvals, worker operations, invitation generations, notification
 receipts, grants, identity bindings, evidence outbox and authenticated inbox events.
-Opaque provider principals preserve case and Unicode; unique keys fence retries,
+Opaque provider principals preserve case, Unicode and trailing bytes; MySQL uses
+VARBINARY rather than padded text collations. Delivery references retain text
+without an identifier-length limit. Request/state indexes bound inbox and outbox
+lookups. Unique keys fence retries,
 approval revisions, generation numbers and user/Profile/principal bindings.
 These tables create no account, grant, provider service or public endpoint.
 Construct the journals with the explicit subset of table names each requires.
