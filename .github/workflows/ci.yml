@@ -762,6 +762,13 @@ jobs:
               "testInquirySourceRejectsUncertainDelivery",
             ]);
             $required = array_merge($required, [
+              "testConversionPreparationRejectsSnapshotIsolation",
+              "testConversionPreparationAtomicIssuance",
+              "testConversionPreparationCurrentIdentity",
+              "testConversionPreparationUniqueProfile",
+              "testConversionPreparationOwnedDocument",
+              "testConversionPreparationPrivateFile",
+              "testConversionPreparationRefreshesDocument",
               "testSignedEvidenceDigestAndBytes",
               "testSignedEvidenceTransactionPolicyAndIdentity",
               "testSignedEvidenceProfileAndAccount",
@@ -774,6 +781,7 @@ jobs:
               $required = array_merge($required, [
                 "testAccountDeferredCommitFailureRecovers",
                 "testInquiryRecordIndependentWriter",
+                "testConversionPreparationIndependentWriter",
                 "testSignedEvidenceIndependentWriter",
                 "testBillingStatusSubjectAccessEveryPath",
                 "testBillingInstructionEvidenceBinding",
@@ -1016,6 +1024,7 @@ jobs:
                 "IntakeQuarantineReceiptsTest::testQuarantineDeferredCommitFailureRecovers",
                 "CommercialPipelineWritesTest::testPipelineReasonedBackwardMove",
                 "CommercialInquiryRecordsTest::testInquiryRecordIndependentWriter",
+                "CommercialConversionPreparationTest::testConversionPreparationIndependentWriter",
                 "CommercialBillingEvidenceTest::testSignedEvidenceIndependentWriter",
                 "CommercialBillingReviewsTest::testBillingStatusSubjectAccessEveryPath",
                 "CommercialBillingReviewsTest::testBillingInstructionEvidenceBinding",
