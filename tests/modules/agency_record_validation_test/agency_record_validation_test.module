@@ -1,0 +1,34 @@
+<?php
+
+/**
+ * @file
+ * Synthetic installed commercial validation fields.
+ */
+
+use Drupal\Core\Entity\EntityTypeInterface;
+use Drupal\Core\Field\BaseFieldDefinition;
+
+/**
+ * Implements hook_entity_base_field_info().
+ */
+function agency_record_validation_test_entity_base_field_info(EntityTypeInterface $type): array {
+  if (!in_array($type->id(), ['entity_test', 'entity_test_rev'], TRUE)) {
+    return [];
+  }
+  $fields = [];
+  foreach (['stage', 'organization_name', 'next_action', 'next_action_at', 'outcome_reason'] as $name) {
+    $fields[$name] = BaseFieldDefinition::create('string');
+  }
+  $fields['sow_revision'] = BaseFieldDefinition::create('integer');
+  foreach ([
+    'owner' => 'user',
+    'won_client' => 'user',
+    'client_user' => 'user',
+    'contact' => 'entity_test',
+    'opportunity' => 'entity_test_rev',
+    'sow_document' => 'entity_test_rev',
+  ] as $name => $target) {
+    $fields[$name] = BaseFieldDefinition::create('entity_reference')->setSetting('target_type', $target);
+  }
+  return $fields;
+}

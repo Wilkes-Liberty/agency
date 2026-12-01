@@ -1,0 +1,7 @@
+name: Agency record validation test
+type: module
+description: Synthetic mapped commercial validation fields.
+package: Testing
+core_version_requirement: ^10.6 || ^11.3
+dependencies:
+  - drupal:entity_test

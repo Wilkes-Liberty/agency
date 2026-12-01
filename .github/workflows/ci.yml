@@ -675,6 +675,33 @@ jobs:
               "testAccountIndependentWriterAndRetry",
             ]);
             $required = array_merge($required, [
+              "testRecordValidationCurrentOwner",
+              "testRecordValidationStageRequirements",
+              "testRecordValidationWonEvidence",
+              "testRecordValidationAgentReferences",
+              "testRecordValidationConstraintBoundary",
+              "testRecordValidationActivityParent",
+              "testRecordValidationMetadataAdapter",
+              "testRecordValidationActivityMetadata",
+              "testRecordValidationVerifiedReferenceBoundary",
+              "testRecordValidationUnknownMapping",
+            ]);
+            $required = array_merge($required, [
+              "testConversionCommitsAndReplaysOnce",
+              "testConversionRechecksCurrentAuthority",
+              "testConversionRefusesStaleAndWrongStage",
+              "testConversionRefusesConflictingReplay",
+              "testConversionRefusesUnqualifiedDocument",
+              "testConversionContactConflictRollsBackAllWrites",
+              "testConversionEvidenceFailureRollsBack",
+              "testConversionIndependentWriterExclusion",
+              "testConversionCallerSavepointRollback",
+              "testConversionAuthorizesLockedRecord",
+            ]);
+            if (str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
+              $required[] = "testConversionDeferredCommitFailureRecovers";
+            }
+            $required = array_merge($required, [
               "testRecordEditPreservesHistoryAndRejectsStale",
               "testRecordEditRechecksBothActorModes",
               "testRecordEditRefreshesLockedSnapshot",
@@ -911,6 +938,7 @@ jobs:
             if (!str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
               $allowedSkips = [
                 "CommercialAccountNumbersTest::testAccountDeferredCommitFailureRecovers",
+                "CommercialConversionTest::testConversionDeferredCommitFailureRecovers",
                 "CommercialRecordEditsTest::testRecordEditDeferredCommitFailureRecovers",
                 "IntakeQuarantineReceiptsTest::testQuarantineDeferredCommitFailureRecovers",
                 "CommercialPipelineWritesTest::testPipelineReasonedBackwardMove",
