@@ -73,3 +73,9 @@ The registry retains historical first-key bindings; do not invent a request-key
 backfill. Both tables and required evidence share the issuance transaction.
 The writer installs no schema or service and does not replace the unavailable
 account-issuance hatch or grant business authority.
+
+OpportunityConversion owns atomic opportunity wins and contact linkage through
+explicit identity, signed-document, account and evidence adapters. It creates no
+users or payment instructions. Exact retries retain the original receipt;
+current access and client eligibility still apply. See
+[Opportunity conversion](../../docs/OPPORTUNITY_CONVERSION.md).

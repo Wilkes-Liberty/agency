@@ -675,6 +675,20 @@ jobs:
               "testAccountIndependentWriterAndRetry",
             ]);
             $required = array_merge($required, [
+              "testConversionCommitsAndReplaysOnce",
+              "testConversionRechecksCurrentAuthority",
+              "testConversionRefusesStaleAndWrongStage",
+              "testConversionRefusesConflictingReplay",
+              "testConversionRefusesUnqualifiedDocument",
+              "testConversionContactConflictRollsBackAllWrites",
+              "testConversionEvidenceFailureRollsBack",
+              "testConversionIndependentWriterExclusion",
+              "testConversionCallerSavepointRollback",
+            ]);
+            if (str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
+              $required[] = "testConversionDeferredCommitFailureRecovers";
+            }
+            $required = array_merge($required, [
               "testConfiguredInquiryChoicesAndStoredSubject",
               "testInquiryValidationAndHistoricalReceipt",
               "testRemovedInquiryChoicesAreRejected",
@@ -884,6 +898,7 @@ jobs:
             if (!str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
               $allowedSkips = [
                 "CommercialAccountNumbersTest::testAccountDeferredCommitFailureRecovers",
+                "CommercialConversionTest::testConversionDeferredCommitFailureRecovers",
                 "CommercialPipelineWritesTest::testPipelineReasonedBackwardMove",
                 "CommercialPipelineWritesTest::testPipelineMoveAndStaleRevision",
                 "CommercialPipelineWritesTest::testPipelineActiveStagesRequireNextExit",
