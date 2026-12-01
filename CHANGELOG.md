@@ -6,6 +6,27 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha11] - 2026-12-01
+
+### Added
+- Add an explicitly mapped account-number writer with immutable assignments, legacy reservation, durable request bindings and retirement, preserved revisions, save/issue exclusion and required transactional evidence. Host adapters retain current issuer permission, subject eligibility and configured prefix.
+- Added mapped opportunity conversion with atomic account and contact linkage,
+  current authorization on retries, required evidence rollback and independent
+  database writer exclusion. Identity and signed-document policy stay adapters.
+- Add mapped revision-checked commercial edits with current authorization, guarded persistence, required-evidence rollback, independent writer exclusion and cache recovery when an enclosing transaction fails.
+- Add a mapped commercial storage save guard for protected identity, attribution, stage and activity fields, with current locked authorization and transactional evidence.
+- Add mapped commercial record validation with current owner and reference adapters, enforced Drupal field constraints and stage and activity-parent invariants.
+- Add explicit outbox receipt persistence with original-input preservation, transaction-aware claims and state/attempt fencing that prevents late workers from replacing newer outcomes.
+- Add explicitly mapped quarantine receipt classification and atomic release, preserving stored state through edits and rolling back intent on evidence or commit failure.
+
+### Changed
+- Separate Moneta response translation from the normalized commercial dispatch outcome contract. Preserve the existing response API, claim identity, retry keys and bounded failure codes. Qualify a synthetic alternative engine response through durable dispatch, and clarify merchant invoice versus payment-engine ownership.
+
+### Fixed
+- Refresh serialized commercial reads before account eligibility and immutable-identity checks, pipeline stage changes and activity replay authorization so cached entities cannot override current storage.
+- Refresh locked conversion records and linked contacts before evaluating current authorization and identity, preventing stale cached snapshots from authorizing a win.
+- Refresh the locked record before ordinary edit authorization so a persistent cached snapshot cannot authorize a write after current access has changed.
+
 ## [1.0.0-alpha10] - 2026-11-30
 
 ### Fixed
