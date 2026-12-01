@@ -40,12 +40,13 @@ final class ReviewedInquiry {
       $query = $this->database->select('webform_submission', 's')->fields('s', ['sid'])->condition('sid', $id);
       $query->forUpdate();
       $query->execute();
-      $source = $this->source->source($id);
-      if (!$sales || !hash_equals($this->source->token($source), $token)
+      $inspection = $this->source->inspect($id);
+      $source = $inspection['source'];
+      if (!$sales || !hash_equals($inspection['token'], $token)
         || array_key_exists($this->externalField, $values) || array_key_exists('source', $values)) {
         throw new \InvalidArgumentException('Review the current source; linkage is server-owned.');
       }
-      $values += ['source' => 'inbound', $this->externalField => $this->source->reference($id)];
+      $values += ['source' => 'inbound', $this->externalField => $inspection['reference']];
       $record = ($this->persist)($values, hash('sha256', 'source:' . $source->uuid()), FALSE, $source->uuid());
       if (!$record instanceof ContentEntityInterface || (int) $record->id() < 1) {
         throw new \LogicException('Inquiry writer did not persist a record.');

@@ -44,6 +44,11 @@ final class CommercialInquirySourceTest extends KernelTestBase {
   private ?string $delivery = 'SYNTHETIC-1';
 
   /**
+   * Simulates a delivery store changing independently of the submission lock.
+   */
+  private bool $changeDeliveryAfterRead = FALSE;
+
+  /**
    * Whether the host still declares this as a reviewable inquiry.
    */
   private bool $declared = TRUE;
@@ -165,7 +170,13 @@ final class CommercialInquirySourceTest extends KernelTestBase {
       $this->container->get('current_user'),
       static fn($actor) => $actor->hasPermission('administer site configuration'),
       fn($form) => $this->declared && $form->id() === 'sales',
-      fn(int $id) => $this->delivery,
+      function (int $id): ?string {
+        $reference = $this->delivery;
+        if ($this->changeDeliveryAfterRead) {
+          $this->delivery = 'SYNTHETIC-2';
+        }
+        return $reference;
+      },
     );
   }
 
@@ -222,6 +233,21 @@ final class CommercialInquirySourceTest extends KernelTestBase {
     $record = $review->approve((int) $source->id(), $token, ['title' => 'Synthetic review'], TRUE);
     $this->assertNotNull($record->id());
     $this->assertSame(1, (int) $database->select('inquiry_review_evidence', 'e')->countQuery()->execute()->fetchField());
+  }
+
+  /**
+   * Persists the inspected reference when independent delivery state changes.
+   */
+  public function testReviewedInquiryUsesInspectedDeliveryReference(): void {
+    if ($this->container->get('database')->driver() !== 'pgsql') {
+      $this->markTestSkipped('Reviewed intake uses PostgreSQL writer exclusion.');
+    }
+    $source = $this->source();
+    $token = $this->reader()->token($source);
+    $this->changeDeliveryAfterRead = TRUE;
+    $record = $this->review()->approve((int) $source->id(), $token, ['title' => 'Synthetic review'], TRUE);
+    $this->assertNotNull($record->id());
+    $this->assertSame('SYNTHETIC-2', $this->delivery);
   }
 
   /**

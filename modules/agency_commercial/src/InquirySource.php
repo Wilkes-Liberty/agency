@@ -48,14 +48,29 @@ final class InquirySource {
    * Detects source or delivery changes without retaining another payload.
    */
   public function token(WebformSubmissionInterface $source): string {
-    $source = $this->source((int) $source->id());
+    return $this->inspect((int) $source->id())['token'];
+  }
+
+  /**
+   * Returns one authorized observation for both token and persisted linkage.
+   *
+   * @return array{source: WebformSubmissionInterface, token: string, reference: string}
+   *   Saved source and the exact delivery reference included in its token.
+   */
+  public function inspect(int $id): array {
+    $source = $this->source($id);
     // Stored rows exclude actor-dependent computed and unsaved values.
     $data = $this->database->select('webform_submission_data', 'd')
       ->fields('d', ['name', 'property', 'delta', 'value'])
       ->condition('sid', $source->id())
       ->orderBy('name')->orderBy('property')->orderBy('delta')
       ->execute()->fetchAll();
-    return hash('sha256', serialize([$source->uuid(), $data, $this->reference((int) $source->id())]));
+    $reference = $this->reference((int) $source->id());
+    return [
+      'source' => $source,
+      'reference' => $reference,
+      'token' => hash('sha256', serialize([$source->uuid(), $data, $reference])),
+    ];
   }
 
   /**

@@ -23,6 +23,13 @@ final class IntakeTransaction {
     if ($transaction !== NULL && version_compare(\Drupal::VERSION, '11.3.0', '>=')) {
       $transaction->commitOrRelease();
     }
+    elseif ($transaction !== NULL) {
+      // Before commitOrRelease(), this public lifecycle method releases the
+      // owned scope. Retain the wrapper so a failed COMMIT can still roll back
+      // through its original transaction ID and notify failure callbacks.
+      // The later destructor sees the already removed/voided stack item.
+      $transaction->__destruct();
+    }
     $transaction = NULL;
   }
 
@@ -39,9 +46,6 @@ final class IntakeTransaction {
     }
     catch (\Throwable) {
       // Deferred constraints can end the native transaction before Drupal's.
-    }
-    if (version_compare(\Drupal::VERSION, '11.3.0', '<')) {
-      return;
     }
     try {
       $manager = $database->transactionManager();

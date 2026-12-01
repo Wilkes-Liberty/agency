@@ -152,12 +152,13 @@ jobs:
       matrix:
         include:
           - { minor: '10.6', core: '~10.6.0', php: '8.2', driver: mysql, suffix: '' }
+          - { minor: '10.6', core: '~10.6.0', php: '8.2', driver: pgsql, suffix: ' / PostgreSQL 16' }
           - { minor: '11.3', core: '~11.3.0', php: '8.3', driver: mysql, suffix: '' }
-          # Lock, savepoint and transaction behaviour differ by database engine,
-          # not by core minor. Repeat the 11.x floor on PostgreSQL 16 so domain
-          # transaction tests execute on both engines.
+          # PostgreSQL runs on every supported core to exercise both legacy
+          # and explicit transaction completion and recovery APIs.
           - { minor: '11.3', core: '~11.3.0', php: '8.3', driver: pgsql, suffix: ' / PostgreSQL 16' }
           - { minor: '11.4', core: '~11.4.0', php: '8.4', driver: mysql, suffix: '' }
+          - { minor: '11.4', core: '~11.4.0', php: '8.4', driver: pgsql, suffix: ' / PostgreSQL 16' }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -666,10 +667,9 @@ jobs:
                 "testOpportunityIntakeIndependentWriterLock",
                 "testReviewedInquiryRejectsChangedSourceAndLinkage",
                 "testReviewedInquiryEvidenceRollbackAndRetry",
+                "testReviewedInquiryUsesInspectedDeliveryReference",
+                "testOpportunityIntakeCommitFailureRecovers",
               ]);
-              if (version_compare(getenv("CORE_MINOR"), "11.3", ">=")) {
-                $required[] = "testOpportunityIntakeCommitFailureRecovers";
-              }
             }
             $required = array_merge($required, [
               "testMultipleProtectedFieldsProduceOneRow",
@@ -828,10 +828,8 @@ jobs:
                 "CommercialOpportunityRequestsTest::testOpportunityIntakeCommitFailureRecovers",
                 "CommercialInquirySourceTest::testReviewedInquiryRejectsChangedSourceAndLinkage",
                 "CommercialInquirySourceTest::testReviewedInquiryEvidenceRollbackAndRetry",
+                "CommercialInquirySourceTest::testReviewedInquiryUsesInspectedDeliveryReference",
               ];
-            }
-            elseif (version_compare(getenv("CORE_MINOR"), "11.3", "<")) {
-              $allowedSkips[] = "CommercialOpportunityRequestsTest::testOpportunityIntakeCommitFailureRecovers";
             }
             foreach ($xml->xpath("//testcase") as $case) {
               if (isset($case->skipped)) {

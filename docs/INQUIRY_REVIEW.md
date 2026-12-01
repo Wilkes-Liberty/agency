@@ -6,8 +6,8 @@ binding. Webform is required only when the host uses saved inquiry review.
 
 - `InquirySource` reloads the active account and saved Webform submission on
   every read. The host supplies reviewer permission and declared-form policy.
-  Drafts and inaccessible sources refuse. Tokens hash ordered stored element
-  rows, source UUID and the current server-owned delivery reference; unsaved
+  Drafts and inaccessible sources refuse. One inspection supplies both the approved delivery reference and the token.
+  Tokens hash ordered stored element rows, source UUID and that reference; unsaved
   object values cannot change the inspected source.
 - `OpportunityRequests` serializes arrivals using a PostgreSQL transaction
   advisory lock, writes a bounded opportunity through the host Entity API port,
@@ -35,8 +35,10 @@ The receipt table contract is `request_key` (64-character primary/unique key),
 The host supplies the same existing table and lock prefix when adopting the
 adapter so old receipts and concurrent callers retain their identity.
 
-Write adapters require PostgreSQL. Drupal 11.3 and later explicitly complete
-the owned transaction scope before returning. Deferred COMMIT failure preserves
+Write adapters require PostgreSQL. Every supported core completes the owned
+transaction scope before returning. On cores before 11.3, the public transaction
+completion lifecycle is invoked while retaining the wrapper for failed-COMMIT
+recovery; newer cores use `commitOrRelease()`. Deferred COMMIT failure preserves
 the original error, rolls back entity/receipt writes and recovers connection
 state for retry. An enclosing transaction still owns its final commit; these
 adapters do not authorize external execution from an uncommitted result.

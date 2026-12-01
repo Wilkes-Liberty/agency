@@ -31,6 +31,11 @@ final class CommercialOpportunityRequestsTest extends KernelTestBase {
   use UserCreationTrait;
 
   /**
+   * Actual transaction completion notifications from the database manager.
+   */
+  private \ArrayObject $completion;
+
+  /**
    * {@inheritdoc}
    */
   protected static $modules = ['system', 'user', 'field', 'text', 'entity_test', 'agency', 'agency_commercial'];
@@ -40,6 +45,7 @@ final class CommercialOpportunityRequestsTest extends KernelTestBase {
    */
   protected function setUp(): void {
     parent::setUp();
+    $this->completion = new \ArrayObject();
     if ($this->container->get('database')->driver() !== 'pgsql') {
       $this->markTestSkipped('The existing intake writer contract uses PostgreSQL advisory locks.');
     }
@@ -169,9 +175,6 @@ final class CommercialOpportunityRequestsTest extends KernelTestBase {
    * Deferred COMMIT failure refuses success and leaves the connection reusable.
    */
   public function testOpportunityIntakeCommitFailureRecovers(): void {
-    if (version_compare(\Drupal::VERSION, '11.3.0', '<')) {
-      $this->markTestSkipped('Explicit transaction completion requires Drupal 11.3.');
-    }
     $database = $this->container->get('database');
     $database->query('CREATE TABLE {intake_parent} (id integer PRIMARY KEY)');
     $database->query('ALTER TABLE {intake_evidence} ADD CONSTRAINT deferred_intake FOREIGN KEY (record_id) REFERENCES {intake_parent} (id) DEFERRABLE INITIALLY DEFERRED');
@@ -184,6 +187,7 @@ final class CommercialOpportunityRequestsTest extends KernelTestBase {
       $this->assertFalse($database->inTransaction());
       $this->assertSame(0, $this->rowCount('entity_test'));
       $this->assertSame(0, $this->rowCount('intake_receipt'));
+      $this->assertSame([FALSE], $this->completion->getArrayCopy());
     }
     finally {
       $database->query('ALTER TABLE {intake_evidence} DROP CONSTRAINT deferred_intake');
@@ -191,6 +195,7 @@ final class CommercialOpportunityRequestsTest extends KernelTestBase {
     $record = $this->requests()->persist($this->values(), $this->key(), FALSE, 'synthetic-intake-request');
     $this->assertNotNull($record->id());
     $this->assertSame(1, $this->rowCount('intake_receipt'));
+    $this->assertSame([FALSE, TRUE], $this->completion->getArrayCopy());
   }
 
   /**
@@ -208,6 +213,9 @@ final class CommercialOpportunityRequestsTest extends KernelTestBase {
       fn() => $this->container->get('current_user')->hasPermission('administer site configuration'),
       static fn(int $id) => $storage->loadUnchanged($id) !== NULL,
       function (array $values) use ($storage) {
+        $this->container->get('database')->transactionManager()->addPostTransactionCallback(function (bool $success): void {
+          $this->completion[] = $success;
+        });
         $record = $storage->create(['name' => $values['title']]);
         $record->save();
         $this->container->get('database')->insert('intake_evidence')->fields(['record_id' => $record->id()])->execute();
