@@ -199,6 +199,23 @@ current grant after the original invitation expiry; expiry limits acceptance,
 not an already established grant. No table, route, identity provider or authority
 is installed or activated by constructing this reader.
 
+## Local verified-inbox association
+
+`ClientAccess\AssociationJournal` turns one verified pending inbox item into
+an associated draft on explicitly mapped request, inbox and identity tables.
+It verifies the expected request revision and configured origin, preserves exact
+issuer/subject bytes and refuses conflicting retained identity links. Ambiguous
+signals refuse. Current prepare authority is checked after locks and after the
+host context callback; current locking reads also see bindings beyond an older
+MySQL snapshot. Draft and inbox state commit with required evidence, while an
+enclosing transaction remains provisional.
+
+The host authenticates inbox signals, checks account/profile eligibility and
+external identity-map collisions, and supplies the validated complete payload.
+Association never matches by mailbox, creates an identity link, submits or
+approves a request, sends a notification or grants access. The journal installs
+no tables or providers.
+
 ## Local client notification journal
 
 `ClientAccess\NotificationJournal` persists authenticated capture events,
