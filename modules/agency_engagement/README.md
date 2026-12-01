@@ -189,3 +189,19 @@ reads propagate failures. A consumed invitation remains readable under its
 current grant after the original invitation expiry; expiry limits acceptance,
 not an already established grant. No table, route, identity provider or authority
 is installed or activated by constructing this reader.
+
+`ClientAccess\NotificationJournal` persists authenticated capture events,
+operator transport observations and synchronous send receipts over six explicitly
+mapped installed tables. It sends nothing, consumes no invitation and never
+activates a grant. Current host authorization is checked again after row locks;
+operator observations require a positive, stable actor. The host authenticates
+capture signatures and supplies its exact expected transport reference. Provider
+payloads do not supply authority.
+
+Event identities and receipt digests retain their existing capture/SMTP formats.
+Queued preparation completion, notification state and required evidence share
+one transaction. Late synchronous results preserve an already observed outcome;
+terminal failures and bounces cannot be overwritten by stale capture events.
+Operator evidence remains recordable after cancellation or a pilot window ends.
+Locking current reads preserve those decisions under MySQL repeatable-read
+snapshots. An enclosing transaction remains provisional until its owner commits.
