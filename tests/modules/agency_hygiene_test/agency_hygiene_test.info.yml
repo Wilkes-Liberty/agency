@@ -1,0 +1,8 @@
+name: Agency hygiene test
+type: module
+description: Synthetic revision timestamps for commercial review qualification.
+package: Testing
+core_version_requirement: ^10.6 || ^11.3
+dependencies:
+  - agency:agency_commercial
+  - agency:agency_record_validation_test
