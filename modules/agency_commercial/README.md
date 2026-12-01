@@ -49,3 +49,19 @@ InquiryDrafts treats a null claim as a completed no-op only for an unmatched
 activity-on-linked-only source. It commits a skipped receipt so a later contact
 or policy change cannot draft that source. Claim adapters return null for no
 match or hint and throw on operational failure; failures remain retryable.
+
+AccountNumbers is an explicitly constructed writer for existing revisioned
+content records. The caller supplies the entity type, bundle, number field and
+registry table, plus current issuer permission, subject eligibility, prefix,
+immutable identity and required evidence callbacks. Register `assertSave()`
+on the mapped record's presave and `retire()` on its deletion; both must use
+the same writer instance as `issue()`. Evidence must join the same database
+transaction. The host retains field read permissions and user-facing controls.
+
+The registry contract preserves `profile_uuid` as its historical subject UUID
+column. It also requires a serial primary `id`, unique nullable
+`canonical_number`, unique non-null `idempotency_key`, `issued_at`, `issued_by`
+and nullable `retired_at`. Subject UUIDs are unique. Registration preserves
+legacy display values while reserving their trimmed uppercase uniqueness key.
+The writer installs no schema or service and does not replace the unavailable
+account-issuance hatch or grant business authority.
