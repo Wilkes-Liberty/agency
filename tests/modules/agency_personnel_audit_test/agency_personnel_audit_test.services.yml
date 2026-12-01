@@ -1,0 +1,12 @@
+services:
+  agency_personnel_audit_test.auditor:
+    class: Drupal\agency_personnel_audit_test\SyntheticPersonnelAuditor
+    arguments:
+      - '@field_guard.field_map'
+      - '@field_guard.host_chain_walker'
+      - '@audit_chain.logger'
+      - '@request_stack'
+      - '@flood'
+      - '@logger.channel.default'
+      - '@field_guard.explicit_permission_checker'
+      - '@database'

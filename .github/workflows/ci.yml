@@ -666,6 +666,18 @@ jobs:
               }
             }
             $required = array_merge($required, [
+              "testMultipleProtectedFieldsProduceOneRow",
+              "testDeniedWritesOneRowAndUnprotectedWritesNone",
+              "testDeniedFieldsUnionPerActorAndSubject",
+              "testNonSqlFloodBackendLimitsDeniedRows",
+              "testKeyedFailureDoesNotBlockTheRead",
+              "testDefinitionLevelCheckProducesNoRow",
+              "testEditAccessLogsAsRead",
+              "testSubjectRootReadNamesTheSubject",
+              "testBaseFieldAccessDoesNotThrow",
+              "testGrantAndRevokeProduceRows",
+            ]);
+            $required = array_merge($required, [
               "testDiscoveredCommandsUseTypedOptions",
               "testRestoreFailureBoundaries",
               "testHistoryAndDefaultSelectionSurviveCopyAndReplay",

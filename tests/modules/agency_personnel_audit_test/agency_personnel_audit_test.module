@@ -1,0 +1,36 @@
+<?php
+
+/**
+ * @file
+ * Synthetic adapters preserve neutral field access and explicit role changes.
+ */
+
+use Drupal\Core\Access\AccessResult;
+use Drupal\Core\Field\FieldDefinitionInterface;
+use Drupal\Core\Field\FieldItemListInterface;
+use Drupal\Core\Session\AccountInterface;
+use Drupal\user\RoleInterface;
+
+/**
+ * Implements hook_entity_field_access().
+ */
+function agency_personnel_audit_test_entity_field_access(string $operation, FieldDefinitionInterface $definition, AccountInterface $account, ?FieldItemListInterface $items = NULL): AccessResult {
+  \Drupal::service('agency_personnel_audit_test.auditor')->onFieldAccess($operation, $definition, $account, $items);
+  return AccessResult::neutral();
+}
+
+/**
+ * Implements hook_ENTITY_TYPE_insert() for user_role.
+ */
+function agency_personnel_audit_test_user_role_insert(RoleInterface $role): void {
+  \Drupal::service('agency_personnel_audit_test.auditor')->onRolePermissionsChanged($role->id(), [], $role->getPermissions());
+}
+
+/**
+ * Implements hook_ENTITY_TYPE_update() for user_role.
+ */
+function agency_personnel_audit_test_user_role_update(RoleInterface $role): void {
+  $original = version_compare(\Drupal::VERSION, '11.3.0', '>=') ? $role->getOriginal() : ($role->original ?? NULL);
+  $before = $original instanceof RoleInterface ? $original->getPermissions() : [];
+  \Drupal::service('agency_personnel_audit_test.auditor')->onRolePermissionsChanged($role->id(), $before, $role->getPermissions());
+}
