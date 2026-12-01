@@ -14,12 +14,28 @@ Types must have SQL base storage and the document must be revisionable. The
 profile owner and document file fields are entity references. The published
 field is boolean; document kind must be `sow`. Existing identity-owned references
 must identify both document ID and its current revision. The file uses Drupal's
-file entity and must be permanent and private.
+file entity and must be permanent and private with readable signed bytes. A
+file entity alone is insufficient: hashing the actual bytes must succeed.
 
 Adapters supply current identity eligibility, existing document references,
 current file/identity access and account issuance with required evidence.
-Preparation locks and refreshes identity, the unique existing profile, document
-and file, in that order. It returns the exact signed revision after issuance.
+Preparation first fences all SQL tables (including dedicated field and revision
+tables) for the mapped identity, profile, document and file types. PostgreSQL
+requires READ COMMITTED and uses transaction-scoped SHARE ROW EXCLUSIVE table
+locks. MySQL requires SERIALIZABLE configured before the caller transaction;
+full-range locking reads exclude new profile/field rows, and subsequent entity
+reads are current locking reads. Other isolation levels are refused before
+qualification. No connection isolation is changed inside the caller transaction.
+
+This deliberately conservative, low-frequency operator boundary serializes
+writes to those mapped source tables until caller completion. Keep the enclosing
+transaction short; perform no remote work while holding the fence. This cost
+buys predicate stability even for ordinary inserts/reassignments that do not use
+a cooperative identity mutex. A future finer-grained protocol must prove the
+same protection before replacing it.
+
+Within the fence, preparation refreshes identity, unique profile, document and
+file in that order. It returns the exact signed revision after issuance.
 Missing/ambiguous profiles are refused without issuance. Account issuance must
 participate in the caller transaction and must not commit it. Exact conversion
 replay uses `eligible()` to lock and refresh the current identity; it preserves

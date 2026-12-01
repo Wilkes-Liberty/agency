@@ -79,6 +79,9 @@ final class CommercialConversionPreparationTest extends KernelTestBase {
    */
   protected function setUp(): void {
     parent::setUp();
+    if ($this->container->get('database')->driver() === 'mysql') {
+      $this->container->get('database')->query('SET SESSION TRANSACTION ISOLATION LEVEL SERIALIZABLE');
+    }
     foreach (['user', 'entity_test_rev', 'file'] as $type) {
       $this->installEntitySchema($type);
     }
@@ -193,6 +196,9 @@ final class CommercialConversionPreparationTest extends KernelTestBase {
     $this->file->save();
     $this->refused('private');
     $this->file->setPermanent();
+    unlink('private://signed.txt');
+    $this->file->save();
+    $this->refused('bytes');
     $this->file->setFileUri('public://signed.txt');
     $this->file->save();
     $this->refused('private');
@@ -236,12 +242,70 @@ final class CommercialConversionPreparationTest extends KernelTestBase {
           $this->assertStringContainsString('lock timeout', $error->getMessage());
         }
       }
+      $profileValues = $db->select('entity_test_rev', 'p')->fields('p')->condition('id', $this->profile->id())->execute()->fetchAssoc();
+      unset($profileValues['id'], $profileValues['revision_id']);
+      $profileValues['uuid'] = '11111111-2222-4333-8444-555555555555';
+      foreach ([
+        fn() => $other->insert('entity_test_rev')->fields($profileValues)->execute(),
+        fn() => $other->update('users_field_data')->fields(['status' => 0])->condition('uid', $this->client->id())->execute(),
+      ] as $write) {
+        try {
+          $write();
+          $this->fail('Field withdrawal and duplicate-profile insertion must wait.');
+        }
+        catch (DatabaseExceptionWrapper $error) {
+          $this->assertStringContainsString('lock timeout', $error->getMessage());
+        }
+      }
       IntakeTransaction::commit($tx);
       $this->assertSame(1, $other->update('users')->fields(['uid' => $this->client->id()])->condition('uid', $this->client->id())->execute());
+      $this->assertSame(1, $other->update('users_field_data')->fields(['status' => 0])->condition('uid', $this->client->id())->execute());
+      $other->insert('entity_test_rev')->fields($profileValues)->execute();
+      $this->assertSame(2, (int) $other->select('entity_test_rev', 'p')->condition('type', 'client')->condition('user_id', $this->client->id())->countQuery()->execute()->fetchField());
     }
     finally {
       Database::closeConnection('default', 'preparation_competitor');
       Database::removeConnection('preparation_competitor');
+    }
+  }
+
+  /**
+   * An existing stale snapshot is refused before it can authorize issuance.
+   */
+  public function testConversionPreparationRejectsSnapshotIsolation(): void {
+    $db = $this->container->get('database');
+    if ($db->driver() === 'mysql') {
+      $db->query('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    }
+    if ($db->driver() === 'pgsql') {
+      $db->query('SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    }
+    $tx = $db->startTransaction();
+    // Establish the caller snapshot before another connection withdraws access.
+    $this->assertSame(1, (int) $db->select('users_field_data', 'u')->fields('u', ['status'])->condition('uid', $this->client->id())->execute()->fetchField());
+    Database::addConnectionInfo('snapshot_writer', 'default', Database::getConnectionInfo()['default']);
+    $other = Database::getConnection('default', 'snapshot_writer');
+    try {
+      $other->update('users_field_data')->fields(['status' => 0])->condition('uid', $this->client->id())->execute();
+      try {
+        $this->preparer()->prepare((int) $this->client->id(), (int) $this->document->id(), 'stale-snapshot');
+        $this->fail('An earlier stale snapshot must not issue an account.');
+      }
+      catch (\LogicException $error) {
+        $this->assertStringContainsString('before starting conversion', $error->getMessage());
+      }
+      $this->assertSame(0, (int) $db->select('preparation_issues')->countQuery()->execute()->fetchField());
+    }
+    finally {
+      IntakeTransaction::rollBack($db, $tx);
+      Database::closeConnection('default', 'snapshot_writer');
+      Database::removeConnection('snapshot_writer');
+      if ($db->driver() === 'mysql') {
+        $db->query('SET SESSION TRANSACTION ISOLATION LEVEL SERIALIZABLE');
+      }
+      else {
+        $db->query('SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL READ COMMITTED');
+      }
     }
   }
 

@@ -7,6 +7,7 @@ namespace Drupal\agency_commercial;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\Core\Entity\Sql\SqlEntityStorageInterface;
 use Drupal\file\FileInterface;
 
 /**
@@ -59,6 +60,7 @@ final class ConversionPreparation {
    * Checks current identity on exact conversion replay under the caller lock.
    */
   public function eligible(int $identityId): bool {
+    $this->fence([$this->map['identity_type']]);
     return (bool) ($this->identityEligible)($this->locked($this->map['identity_type'], $identityId));
   }
 
@@ -66,6 +68,7 @@ final class ConversionPreparation {
    * Qualifies current sources, issues the account and returns signed revision.
    */
   public function prepare(int $identityId, int $documentId, string $request): int {
+    $this->fence([$this->map['identity_type'], $this->map['profile_type'], $this->map['document_type'], 'file']);
     $identity = $this->locked($this->map['identity_type'], $identityId);
     if (!(($this->identityEligible)($identity))) {
       throw new \InvalidArgumentException('Current commercial identity is not eligible.');
@@ -102,11 +105,62 @@ final class ConversionPreparation {
       || !(($this->reachable)($file, $identity))) {
       throw new \InvalidArgumentException('Current permanent private SOW access is required.');
     }
+    if (!is_string(@hash_file('sha256', $file->getFileUri()))) {
+      throw new \InvalidArgumentException('Current signed SOW bytes are unavailable.');
+    }
     if (!$profile) {
       throw new \LogicException('Assign exactly one existing commercial profile before conversion.');
     }
     ($this->issue)((int) $profile->id(), $request);
     return (int) $document->getRevisionId();
+  }
+
+  /**
+   * Freezes source predicates, including new profile and dedicated field rows.
+   *
+   * Entity row locks alone do not protect owner uniqueness or field insertions.
+   * This low-frequency operator command deliberately uses a conservative fence.
+   */
+  private function fence(array $types): void {
+    if (!$this->database->inTransaction()) {
+      throw new \LogicException('Conversion preparation requires a caller transaction.');
+    }
+    $driver = $this->database->driver();
+    $isolation = match ($driver) {
+      'pgsql' => $this->database->query('SHOW transaction_isolation')->fetchField(),
+      'mysql' => $this->database->query('SELECT @@transaction_isolation')->fetchField(),
+      default => '',
+    };
+    $isolation = strtolower(str_replace('-', ' ', (string) $isolation));
+    if (($driver === 'pgsql' && $isolation !== 'read committed')
+      || ($driver === 'mysql' && $isolation !== 'serializable')
+      || !in_array($driver, ['pgsql', 'mysql'], TRUE)) {
+      throw new \LogicException('Configure PostgreSQL READ COMMITTED or MySQL SERIALIZABLE before starting conversion.');
+    }
+    $tables = [];
+    foreach (array_unique($types) as $type) {
+      $storage = $this->entities->getStorage($type);
+      if (!$storage instanceof SqlEntityStorageInterface) {
+        throw new \LogicException('Conversion requires SQL source storage.');
+      }
+      foreach ($storage->getTableMapping()->getTableNames() as $table) {
+        $tables[$table] = $table;
+      }
+    }
+    ksort($tables, SORT_STRING);
+    if ($driver === 'pgsql') {
+      $names = array_map(static fn(string $table): string => '{' . $table . '}', array_values($tables));
+      $this->database->query('LOCK TABLE ' . implode(', ', $names) . ' IN SHARE ROW EXCLUSIVE MODE');
+      return;
+    }
+    // SERIALIZABLE makes subsequent entity reads current locking reads, and
+    // these full-range next-key locks also exclude inserts into empty ranges.
+    // Never use LOCK TABLES here: it implicitly commits a MySQL transaction.
+    foreach ($tables as $table) {
+      $query = $this->database->select($table, 's')->fields('s');
+      $query->forUpdate();
+      $query->execute();
+    }
   }
 
   /**
