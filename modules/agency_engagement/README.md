@@ -161,3 +161,31 @@ rechecks authority/source before returning. Failed projections
 or root commits roll back the owned scope and invalidate mapped caches. A
 PostgreSQL caller-owned outer transaction remains provisional. It registers no providers,
 grants no permissions and does not change installed record authority.
+
+## Current client access reads
+
+`ClientAccess\AccessReads` reads an explicit installed identity, grant, request,
+approval and invitation-generation table map. Protected reads require a verified
+binding, matching request revision/digest approval, an active grant and a consumed
+generation. The host supplies current account/profile eligibility and qualifies
+any simulation mode before calling. Production reads exclude simulation rows.
+Delegated reads additionally use the host's current configured issuer and UID.
+Each call re-reads current records; no permission result is cached. Queries
+bind the intended UID and evaluate qualifying active grants, so an old denied
+grant cannot mask another eligible profile. Issuer and subject matching is
+byte-exact even when the underlying SQL collation is case-insensitive.
+
+Use autocommit or PostgreSQL READ COMMITTED. Caller-owned repeatable snapshots
+are refused because they can hide an independently committed revocation.
+Nested MySQL reads are refused because session settings cannot establish a
+transaction-only isolation override. Refusal does not commit or roll back the
+caller's transaction.
+
+The minimized invitation display preserves its existing subject-only contract
+and closed status vocabulary. It does not authenticate a subject, consume a
+token, grant access or perform transport effects. Storage or policy failure
+returns unavailable/denied for status and delegated projections; direct protected
+reads propagate failures. A consumed invitation remains readable under its
+current grant after the original invitation expiry; expiry limits acceptance,
+not an already established grant. No table, route, identity provider or authority
+is installed or activated by constructing this reader.
