@@ -112,3 +112,6 @@ caller transaction and guarded host persistence. See [the intake record contract
 BillingReviews owns mapped append-only commercial approvals and revocations,
 with current evidence/reviewer checks and required transactional audit adapters.
 It executes no payment. See [commercial billing reviews](../../docs/BILLING_REVIEWS.md).
+
+Current signed-source qualification is available through explicitly constructed
+`SignedBillingEvidence`; see [its mapping and authority contract](../../docs/SIGNED_BILLING_EVIDENCE.md).
