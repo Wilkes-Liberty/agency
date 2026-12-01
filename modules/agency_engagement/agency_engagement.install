@@ -2,12 +2,156 @@
 
 /**
  * @file
- * Install hooks for Agency Engagement. Scaffolding ships no schema.
+ * Empty private client journals. No backfill, roles or provider activation.
  */
+
+use Drupal\Core\Utility\UpdateException;
 
 /**
  * Implements hook_schema().
  */
 function agency_engagement_schema(): array {
-  return [];
+  $id = ['type' => 'varchar_ascii', 'length' => 64, 'not null' => TRUE, 'binary' => TRUE];
+  $integer = ['type' => 'int', 'not null' => TRUE, 'default' => 0];
+  $text = ['type' => 'text', 'size' => 'big', 'not null' => TRUE];
+  $state = ['type' => 'varchar', 'length' => 32, 'not null' => TRUE];
+  $tables = [];
+  $tables['request'] = [
+    'fields' => [
+      'id' => $id,
+      'key_hash' => $id,
+      'digest' => $id,
+      'uid' => $integer,
+      'profile_id' => $integer,
+      'requester' => $integer,
+      'revision' => $integer,
+      'state' => $state,
+      'payload' => $text,
+    ],
+    'unique keys' => ['key_hash' => ['key_hash']],
+  ];
+
+  $tables['context_history'] = [
+    'fields' => [
+      'id' => $id,
+      'request_id' => $id,
+      'revision' => $integer,
+      'previous_request' => $text,
+      'previous_grant' => $text,
+      'new_digest' => $id,
+      'profile_id' => $integer,
+      'profile_revision' => $integer,
+      'actor' => $integer,
+      'created' => $integer,
+    ],
+    'unique keys' => ['request_revision' => ['request_id', 'revision']],
+  ];
+  $tables['approval'] = [
+    'fields' => [
+      'id' => $id,
+      'request_id' => $id,
+      'digest' => $id,
+      'revision' => $integer,
+      'approver' => $integer,
+      'expires' => $integer,
+      'policy' => $id,
+    ],
+    'unique keys' => ['request_revision' => ['request_id', 'revision']],
+  ];
+  $tables['operation'] = [
+    'fields' => [
+      'id' => $id,
+      'request_id' => $id,
+      'state' => $state,
+      'fence' => $integer,
+      'lease_until' => $integer,
+      'executor' => $integer,
+    ],
+    'unique keys' => ['request' => ['request_id']],
+  ];
+  $tables['generation'] = [
+    'fields' => ['id' => $id, 'request_id' => $id, 'number' => $integer, 'state' => $state, 'expires' => $integer],
+    'unique keys' => ['request_number' => ['request_id', 'number']],
+  ];
+  $tables['notification'] = [
+    'fields' => ['id' => $id, 'generation_id' => $id, 'state' => $state, 'provider_ref' => $id],
+    'unique keys' => ['generation' => ['generation_id']],
+  ];
+  $tables['grant'] = [
+    'fields' => [
+      'id' => $id,
+      'request_id' => $id,
+      'uid' => $integer,
+      'profile_id' => $integer,
+      'state' => $state,
+      'version' => $integer,
+      'simulation' => $integer,
+      'audit_pending' => $integer,
+      'denied_by' => $integer,
+      'denied_at' => $integer,
+    ],
+    'unique keys' => ['uid' => ['uid'], 'profile' => ['profile_id'], 'request' => ['request_id']],
+  ];
+  $tables['identity'] = [
+    'fields' => [
+      'id' => $id,
+      'issuer' => ['type' => 'varchar', 'length' => 255, 'not null' => TRUE, 'binary' => TRUE],
+      'subject' => [
+        'type' => 'varchar',
+        'length' => 255,
+        'not null' => TRUE,
+        'binary' => TRUE,
+      ],
+      'uid' => $integer,
+      'verified' => $integer,
+      'simulation' => $integer,
+    ],
+    'unique keys' => ['principal' => ['issuer', 'subject'], 'user' => ['uid']],
+  ];
+  $tables['outbox'] = [
+    'fields' => ['id' => $id, 'request_id' => $id, 'kind' => $state, 'state' => $state, 'payload' => $text],
+  ];
+  // Verified provider-origin signals. No token, credential or mailbox.
+  $tables['inbox'] = [
+    'fields' => [
+      'id' => $id,
+      'event_id' => ['type' => 'varchar', 'length' => 128, 'not null' => TRUE, 'binary' => TRUE],
+      'issuer' => ['type' => 'varchar', 'length' => 255, 'not null' => TRUE, 'binary' => TRUE],
+      'subject' => ['type' => 'varchar', 'length' => 255, 'not null' => TRUE, 'binary' => TRUE],
+      'source_time' => ['type' => 'int', 'size' => 'big', 'not null' => TRUE, 'default' => 0],
+      'digest' => $id,
+      'request_id' => $id,
+      'state' => $state,
+      'actor' => $integer,
+    ],
+    'unique keys' => ['event' => ['event_id']],
+    'indexes' => ['principal' => ['issuer', 'subject']],
+  ];
+  $schema = [];
+  foreach ($tables as $name => $table) {
+    $schema['agency_client_access_' . $name] = $table + [
+      'description' => 'Governed client access ' . $name . '.',
+      'primary key' => ['id'],
+    ];
+  }
+  return $schema;
+}
+
+/**
+ * Adds private client journals to installations predating their ownership.
+ *
+ * A pre-existing table is not proof of a compatible schema or safe custody.
+ * Preflight every name before DDL; preserve collisions for reviewed recovery.
+ */
+function agency_engagement_update_11001(): void {
+  $schema = \Drupal::database()->schema();
+  $tables = agency_engagement_schema();
+  foreach ($tables as $name => $definition) {
+    if ($schema->tableExists($name)) {
+      throw new UpdateException('Agency client journal storage already exists; verify ownership and recover the interrupted update before retrying.');
+    }
+  }
+  foreach ($tables as $name => $definition) {
+    $schema->createTable($name, $definition);
+  }
 }

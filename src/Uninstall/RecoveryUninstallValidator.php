@@ -32,6 +32,18 @@ final class RecoveryUninstallValidator implements ModuleUninstallValidatorInterf
       'agency_migrate_authority_event',
       'agency_migrate_authority_state',
     ],
+    'agency_engagement' => [
+      'agency_client_access_request',
+      'agency_client_access_context_history',
+      'agency_client_access_approval',
+      'agency_client_access_operation',
+      'agency_client_access_generation',
+      'agency_client_access_notification',
+      'agency_client_access_grant',
+      'agency_client_access_identity',
+      'agency_client_access_outbox',
+      'agency_client_access_inbox',
+    ],
     'agency_workforce' => [
       'agency_workforce_receipt',
       'agency_workforce_outbox',

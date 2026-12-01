@@ -1,12 +1,12 @@
 # Agency Engagement
 
-Agency Engagement provides refusing access ports, a storage-free review policy
-and an internal statement preservation preflight.
+Agency Engagement provides refusing access ports, a storage-free review policy,
+an internal statement preservation preflight and private client-access journals.
 
 This submodule owns the Slice 4 engagement and time boundary named by
 G-ONT. Enabling it registers refusing ports and a storage-free review-path
-policy. It does not register record types, grant permissions, copy host
-rows or transfer authority.
+policy plus empty private SQL journals. It does not register record types, grant
+permissions, copy host rows or transfer authority.
 
 The ports named from the proposed time-transfer reads are:
 
@@ -338,3 +338,31 @@ an immutable retry receipt before overwriting current context. Existing inbox
 association receipts stay unchanged. For earlier direct preparations, the first
 retained context history supplies the original identity; corrupt receipts or
 history refuse instead of adopting a later payload as the original retry.
+
+
+## Installed client journals
+
+The submodule installs ten private `agency_client_access_*` tables for requests,
+context history, approvals, worker operations, invitation generations, notification
+receipts, grants, identity bindings, evidence outbox and authenticated inbox events.
+Opaque provider principals preserve case and Unicode; unique keys fence retries,
+approval revisions, generation numbers and user/Profile/principal bindings.
+These tables create no account, grant, provider service or public endpoint.
+Construct the journals with the explicit subset of table names each requires.
+Existing host tables and data are untouched.
+
+Update 11001 adds the empty schema to earlier installations. It preflights every
+table name before DDL and refuses any collision without altering its records.
+An interrupted DDL update requires reviewed storage recovery before retrying;
+existing tables are never adopted on name alone. Routine module or parent removal
+refuses populated or missing journals. Retention and migration remain separate
+reviewed operations; installing empty storage proves neither historical transfer
+nor external identity or notification acceptance.
+
+Dispatch and acceptance own current-read scopes. Composed approval validation
+may use the same witnessed MySQL READ COMMITTED scope; arbitrary ambient MySQL
+transactions still refuse, and approval commands cannot nest through this seam.
+A live private savepoint witnesses the original scope so a completed or replaced
+transaction cannot inherit its permission. Required evidence shares the same
+connection and rolls back with acceptance; external delivery remains between
+committed dispatch phases.

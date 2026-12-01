@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Drupal\agency_engagement\ClientAccess;
 
-use Drupal\agency\Storage\TransactionScope;
 use Drupal\Core\Database\Connection;
 
 /**
@@ -365,25 +364,7 @@ final class DispatchJournal {
    * Effects can follow only committed owned READ COMMITTED root scopes.
    */
   private function transaction(\Closure $callback): mixed {
-    if ($this->database->inTransaction()) {
-      throw new \LogicException('Dispatch requires an owned root transaction.');
-    }
-    if ($this->database->driver() === 'mysql') {
-      $this->database->query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
-    }
-    $transaction = $this->database->startTransaction();
-    try {
-      if ($this->database->driver() === 'pgsql' && $this->database->query('SHOW transaction_isolation')->fetchField() !== 'read committed') {
-        throw new \LogicException('Dispatch requires READ COMMITTED.');
-      }
-      $result = $callback();
-      TransactionScope::commit($transaction);
-      return $result;
-    }
-    catch (\Throwable $error) {
-      TransactionScope::rollBack($this->database, $transaction);
-      throw $error;
-    }
+    return CurrentReadScope::run($this->database, $callback);
   }
 
   /**

@@ -171,7 +171,7 @@ final class ApprovalJournal {
         throw new \DomainException('Approval or local grant is no longer valid.');
       }
       $this->approved($request);
-    });
+    }, TRUE);
   }
 
   /**
@@ -254,12 +254,16 @@ final class ApprovalJournal {
   /**
    * Refuses stale snapshots and completes only the scope owned by this call.
    */
-  private function within(\Closure $callback): void {
+  private function within(\Closure $callback, bool $readOnly = FALSE): void {
     if ($this->database->driver() === 'mysql') {
       if ($this->database->inTransaction()) {
-        throw new \LogicException('Client approval requires an owned MySQL root transaction.');
+        if (!$readOnly || !CurrentReadScope::contains($this->database)) {
+          throw new \LogicException('Client approval requires an owned MySQL root transaction.');
+        }
       }
-      $this->database->query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+      else {
+        $this->database->query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+      }
     }
     $transaction = $this->database->startTransaction();
     try {

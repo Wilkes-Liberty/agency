@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Drupal\agency_engagement\ClientAccess;
 
-use Drupal\agency\Storage\TransactionScope;
 use Drupal\Core\Database\Connection;
 
 /**
@@ -65,18 +64,7 @@ final class AcceptanceJournal {
     if ($method !== 'POST') {
       throw new \DomainException('GET never consumes an invitation.');
     }
-    if ($this->database->driver() === 'mysql') {
-      if ($this->database->inTransaction()) {
-        throw new \LogicException('Acceptance requires an owned MySQL root transaction.');
-      }
-      $this->database->query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
-    }
-    $transaction = $this->database->startTransaction();
-    try {
-      if ($this->database->driver() === 'pgsql'
-        && $this->database->query('SHOW transaction_isolation')->fetchField() !== 'read committed') {
-        throw new \LogicException('Acceptance requires PostgreSQL READ COMMITTED.');
-      }
+    CurrentReadScope::run($this->database, function () use ($generation): void {
       // Discover the request, then use the shared request-first lock order.
       $hint = $this->row('generation', $generation, FALSE);
       $request = $this->row('request', $hint['request_id']);
@@ -127,12 +115,7 @@ final class AcceptanceJournal {
       $this->unchanged('generation', $invite, ['state' => 'consumed']);
       $this->unchanged('grant', $grant, ['state' => 'active', 'version' => (int) $grant['version'] + 1]);
       $this->unchanged('identity', $identity, ['verified' => 1]);
-      TransactionScope::commit($transaction);
-    }
-    catch (\Throwable $error) {
-      TransactionScope::rollBack($this->database, $transaction);
-      throw $error;
-    }
+    }, FALSE);
   }
 
   /**
