@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha10] - 2026-11-30
+
+### Fixed
+- Preserve reasoned backward pipeline corrections while rejecting skipped forward stages and stale revisions. Complete unmatched linked-only intake as a durable no-op; keep failed claim adapters retryable.
+
 ## [1.0.0-alpha9] - 2026-11-30
 
 ### Added
