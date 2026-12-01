@@ -342,6 +342,25 @@ association receipts stay unchanged. For earlier direct preparations, the first
 retained context history supplies the original identity; corrupt receipts or
 history refuse instead of adopting a later payload as the original retry.
 
+## Hourly invoice drafts
+
+`TimeInvoiceDraft` validates explicit merchant terms and builds immutable draft
+bodies from current approved public entry projections. It prices exact seconds
+in integer minor units, rounding half up independently per line. Initial drafts
+require unclaimed billable work and an explicit public summary. Revisions retain
+every previously claimed entry; work corrected to nonbillable remains as a zero
+line. Duplicate entries, missing or foreign claims, private/extra line fields,
+and unbounded rates or durations are refused. Output retains the established
+person/task/date/ID ordering and does not contain a payment instruction.
+
+The host must authorize the actor and engagement, lock and revalidate approved
+entry revisions and claims, and verify the superseded draft's engagement and
+bill-to identity. Pass the previous entry IDs from that stored draft, not from
+request input. Keep those reads, immutable document storage, claim updates and
+required evidence in the same serialized command transaction. Hosts also verify
+configured language and freeze localized presentation. A calculated body is not
+authority to bill, issue, send or settle it. This storage-free planner installs no
+provider, entity, table or payment dependency.
 
 ## Installed client journals
 
@@ -372,23 +391,3 @@ A live private savepoint witnesses the original scope so a completed or replaced
 transaction cannot inherit its permission. Required evidence shares the same
 connection and rolls back with acceptance; external delivery remains between
 committed dispatch phases.
-
-## Hourly invoice drafts
-
-`TimeInvoiceDraft` validates explicit merchant terms and builds immutable draft
-bodies from current approved public entry projections. It prices exact seconds
-in integer minor units, rounding half up independently per line. Initial drafts
-require unclaimed billable work and an explicit public summary. Revisions retain
-every previously claimed entry; work corrected to nonbillable remains as a zero
-line. Duplicate entries, missing or foreign claims, private/extra line fields,
-and unbounded rates or durations are refused. Output retains the established
-person/task/date/ID ordering and does not contain a payment instruction.
-
-The host must authorize the actor and engagement, lock and revalidate approved
-entry revisions and claims, and verify the superseded draft's engagement and
-bill-to identity. Pass the previous entry IDs from that stored draft, not from
-request input. Keep those reads, immutable document storage, claim updates and
-required evidence in the same serialized command transaction. Hosts also verify
-configured language and freeze localized presentation. A calculated body is not
-authority to bill, issue, send or settle it. This storage-free planner installs no
-provider, entity, table or payment dependency.
