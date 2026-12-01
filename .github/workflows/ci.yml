@@ -861,6 +861,7 @@ jobs:
             $allowedSkips = [];
             if (!str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
               $allowedSkips = [
+                "CommercialPipelineWritesTest::testPipelineReasonedBackwardMove",
                 "CommercialPipelineWritesTest::testPipelineMoveAndStaleRevision",
                 "CommercialPipelineWritesTest::testPipelineActiveStagesRequireNextExit",
                 "CommercialPipelineWritesTest::testPipelineCommitFailureClearsObservedActivity",
@@ -874,6 +875,8 @@ jobs:
                 "CommercialPipelineWritesTest::testActivityDeferredCommitFailureRecovers",
                 "CommercialPipelineWritesTest::testActivityCompleteOriginalInputRequired",
                 "CommercialPipelineWritesTest::testActivityHistoricalReceiptRefusesWithoutMutation",
+                "CommercialIntakeDraftTest::testLinkedOnlyUnmatchedCompletesAndReplays",
+                "CommercialIntakeDraftTest::testLinkedOnlyClaimFailureRemainsRetryable",
                 "CommercialIntakeDraftTest::testIntakeDraftMissingClaimRollsBackAndRetries",
                 "CommercialIntakeDraftTest::testIntakeDraftStoredSourceAndReplay",
                 "CommercialIntakeDraftTest::testIntakeDraftExcludedSourceWritesNothing",
