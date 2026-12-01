@@ -1031,6 +1031,16 @@ jobs:
               "testFailedBatchIsAtomic with data set \"cursor before outbox\"",
               "testFailedBatchIsAtomic with data set \"outbox insert failure\"",
             ];
+            $required = array_merge($required, [
+              "testHygieneBoundedRecoveryAndPrivacy",
+              "testHygieneDisableAndChangedThreshold",
+              "testHygieneBackoffCeiling",
+              "testHygieneRefreshesProfiles",
+              "testHygieneQueuePredicates",
+            ]);
+            if (str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
+              $required[] = "testHygieneIndependentLock";
+            }
             $allowedSkips = [
               "CommercialOperatingRunQueueTest::testOperatingQueueCurrentClaimSnapshot",
               "CommercialOperatingRunQueueTest::testOperatingQueueCurrentOwnedSnapshot",
@@ -1041,6 +1051,7 @@ jobs:
                 "testOperatingQueueCurrentOwnedSnapshot",
               ]);
               $allowedSkips = [
+                "CommercialHygieneReviewTest::testHygieneIndependentLock",
                 "CommercialBillingInstructionsTest::testInstructionReplayAndCurrentAuthority",
                 "CommercialBillingInstructionsTest::testInstructionExactMoneyAndRetokenedInput",
                 "CommercialBillingInstructionsTest::testInstructionChangedAndExpiredConfirmation",

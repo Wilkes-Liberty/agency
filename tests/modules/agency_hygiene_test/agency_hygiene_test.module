@@ -1,0 +1,21 @@
+<?php
+
+/**
+ * @file
+ * Supplies a real revisioned timestamp to the synthetic review record.
+ */
+
+use Drupal\Core\Entity\EntityTypeInterface;
+use Drupal\Core\Field\BaseFieldDefinition;
+
+/**
+ * Implements hook_entity_base_field_info().
+ */
+function agency_hygiene_test_entity_base_field_info(EntityTypeInterface $entity_type): array {
+  if ($entity_type->id() !== 'entity_test_rev') {
+    return [];
+  }
+  return [
+    'changed' => BaseFieldDefinition::create('timestamp')->setRevisionable(TRUE),
+  ];
+}
