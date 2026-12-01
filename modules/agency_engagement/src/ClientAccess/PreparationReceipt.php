@@ -38,6 +38,43 @@ final class PreparationReceipt {
     if ((int) $request['revision'] !== 1 || $request['state'] !== 'needs_context') {
       throw new \DomainException('The original preparation identity is unavailable.');
     }
+    $this->capture($request);
+  }
+
+  /**
+   * Preserves a direct preparation before replacing its retained context.
+   *
+   * Caller owns the request lock and history transaction. Earlier replacement
+   * history supplies the original direct identity on pre-receipt installations.
+   * An associated inbox request must already have its association receipt.
+   */
+  public function preserveBeforeReplacement(array $request, string $historyTable): void {
+    if ($this->stored($request) !== NULL) {
+      return;
+    }
+    if (!preg_match('/^[a-z][a-z0-9_]{0,62}$/D', $historyTable)) {
+      throw new \InvalidArgumentException('Invalid preparation history table.');
+    }
+    $history = $this->database->select($historyTable, 'h')->fields('h', ['previous_request'])
+      ->condition('request_id', $request['id'])->orderBy('revision')->range(0, 1)->forUpdate()->execute()->fetchField();
+    $original = $history === FALSE ? $request : json_decode($history, TRUE, 512, JSON_THROW_ON_ERROR);
+    if (!is_array($original) || ($original['id'] ?? NULL) !== $request['id']
+      || ($original['key_hash'] ?? NULL) !== $request['key_hash']
+      || !is_string($original['payload'] ?? NULL) || !is_string($original['digest'] ?? NULL)) {
+      throw new \DomainException('Original preparation history is unavailable.');
+    }
+    $payload = json_decode($original['payload'], TRUE, 512, JSON_THROW_ON_ERROR);
+    if (!is_array($payload) || !in_array($payload['origin'] ?? NULL, ['manual', 'crm_followup'], TRUE)
+      || !hash_equals($original['digest'], hash('sha256', $original['payload']))) {
+      throw new \DomainException('Original direct preparation identity is unavailable.');
+    }
+    $this->capture($original);
+  }
+
+  /**
+   * Writes only the validated original retry metadata, not private context.
+   */
+  private function capture(array $request): void {
     $identity = $this->identity($request);
     $this->database->insert($this->table)->fields([
       'id' => $this->id($request),

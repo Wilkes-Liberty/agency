@@ -332,3 +332,9 @@ Required evidence uses the same database connection. The journal locks the
 request before host context, checks immutable callback baselines and rolls back
 history and business changes together on failure. It neither creates a Profile
 nor reactivates access, and installation registers no new provider.
+
+Profile replacement preserves the original preparation digest and requester in
+an immutable retry receipt before overwriting current context. Existing inbox
+association receipts stay unchanged. For earlier direct preparations, the first
+retained context history supplies the original identity; corrupt receipts or
+history refuse instead of adopting a later payload as the original retry.

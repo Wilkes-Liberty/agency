@@ -20,7 +20,7 @@ final class ProfileReplacementJournal {
    * @param \Drupal\Core\Database\Connection $database
    *   Shared state and required evidence connection.
    * @param array $tables
-   *   Request, grant, identity, generation, notification and context_history.
+   *   Request, grant, identity, generation, notification, history and outbox.
    * @param string $policy
    *   Current invitation policy identifier.
    * @param bool $simulation
@@ -50,7 +50,7 @@ final class ProfileReplacementJournal {
     private readonly \Closure $evidence,
     private readonly \Closure $clock,
   ) {
-    $required = ['request', 'grant', 'identity', 'generation', 'notification', 'context_history'];
+    $required = ['request', 'grant', 'identity', 'generation', 'notification', 'context_history', 'outbox'];
     if ($policy === '' || array_diff($required, array_keys($tables)) || array_diff(array_keys($tables), $required)
       || !in_array($database->driver(), ['pgsql', 'mysql'], TRUE)) {
       throw new \InvalidArgumentException('Invalid replacement storage mapping.');
@@ -128,6 +128,8 @@ final class ProfileReplacementJournal {
         throw new \DomainException('Replacement time unavailable.');
       }
       $this->recheck($facts, $actor);
+      (new PreparationReceipt($this->database, $this->tables['outbox']))
+        ->preserveBeforeReplacement($request, $this->tables['context_history']);
       $historyId = bin2hex(random_bytes(16));
       $this->database->insert($this->tables['context_history'])->fields([
         'id' => $historyId,
