@@ -39,7 +39,7 @@ final class OutboxReceipts {
       throw new \InvalidArgumentException('Invalid outbox receipt fields.');
     }
     foreach (['submission_uuid' => 128, 'action' => 32] as $name => $length) {
-      if (!is_string($fields[$name]) || !preg_match('/^[A-Za-z0-9_.:-]{1,' . $length . '}$/D', $fields[$name])) {
+      if (!is_string($fields[$name]) || !preg_match('/^[A-Za-z0-9_.-]{1,' . $length . '}$/D', $fields[$name])) {
         throw new \InvalidArgumentException('Invalid outbox receipt identity.');
       }
     }

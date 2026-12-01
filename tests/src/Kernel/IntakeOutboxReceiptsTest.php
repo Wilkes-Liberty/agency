@@ -195,4 +195,24 @@ final class IntakeOutboxReceiptsTest extends KernelTestBase {
     ];
   }
 
+  /**
+   * Identity delimiters cannot make different intents share a request key.
+   */
+  public function testOutboxAmbiguousIdentityIsRejected(): void {
+    foreach ([['receipt-a:child', 'crm'], ['receipt-a', 'child:crm']] as [$uuid, $action]) {
+      $fields = array_replace($this->intent(), [
+        'submission_uuid' => $uuid,
+        'action' => $action,
+        'idempotency_key' => $uuid . ':' . $action,
+      ]);
+      try {
+        $this->receipts->record($fields);
+        $this->fail('Identity components cannot contain the request delimiter.');
+      }
+      catch (\InvalidArgumentException) {
+        $this->assertSame([], $this->receipts->due(10));
+      }
+    }
+  }
+
 }
