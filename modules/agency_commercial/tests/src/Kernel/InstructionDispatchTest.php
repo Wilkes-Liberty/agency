@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\Tests\agency_commercial\Kernel;
 
 use Drupal\agency_commercial\InstructionDispatch;
+use Drupal\agency_commercial\InstructionReleasePolicy;
 use Drupal\Core\Database\Database;
 use Drupal\Core\Database\Connection;
 use Drupal\KernelTests\KernelTestBase;
@@ -94,6 +95,43 @@ final class InstructionDispatchTest extends KernelTestBase {
       'attempts' => 0,
       'changed' => 1000,
     ])->execute();
+  }
+
+  /**
+   * A normalized alternative-engine acceptance must commit the same workflow.
+   *
+   * Failure case: a core policy interpreting absent HTTP status as transport
+   * uncertainty prevents a different engine from accepting a valid obligation.
+   */
+  public function testNormalizedEngineAcceptanceWithoutHttpStatus(): void {
+    $claim = $this->dispatch()->claim(7, self::ID, 1000);
+    // Synthetic alternative wire shape; its adapter owns this translation.
+    $wire = ['result' => ['reference' => 'alternate-obligation', 'revision' => 3]];
+    $outcome = [
+      'state' => 'accepted',
+      'reason' => NULL,
+      'obligation_id' => $wire['result']['reference'],
+      'obligation_version' => $wire['result']['revision'],
+    ];
+    $decision = (new InstructionReleasePolicy())->release([
+      'permitted' => TRUE,
+      'enrolled' => TRUE,
+      'https' => TRUE,
+      'environment_match' => TRUE,
+      'instruction_id' => self::ID,
+      'profile_match' => TRUE,
+      'digest_match' => TRUE,
+      'state' => 'held',
+      'claim_audit' => TRUE,
+      'outcome_audit' => TRUE,
+      'outcome' => $outcome,
+    ]);
+    $this->assertSame(['state' => 'accepted', 'reason' => NULL], $decision);
+    $this->dispatch()->record($claim, $outcome, 1001);
+    $this->assertSame('accepted', $this->row()['state']);
+    $this->assertSame('alternate-obligation', $this->row()['obligation_id']);
+    $this->assertSame(3, (int) $this->row()['obligation_version']);
+    $this->refused(fn() => $this->dispatch()->claim(7, self::ID, 1400), 'not_releasable');
   }
 
   /**
