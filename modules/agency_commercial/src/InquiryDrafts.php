@@ -123,6 +123,9 @@ final class InquiryDrafts {
       }
       // Records immutable claims and locks/re-reads a uniquely matched contact.
       $match = $this->context->claim((int) $source->id());
+      if ($match === NULL) {
+        throw new \LogicException('The intake claim result is unavailable; retry the source.');
+      }
       $contact = !empty($match['contact_id']) ? $contacts->loadUnchanged($match['contact_id']) : NULL;
       if ($contact !== NULL && !$contact instanceof ContentEntityInterface) {
         throw new \LogicException('The contact storage must load content records.');
@@ -181,7 +184,7 @@ final class InquiryDrafts {
       }
       // Claims are the trail when neither legitimate activity parent exists.
       $parent = $opportunity ? ['opportunity' => (int) $opportunity->id()]
-        : ($contact && !$contact->get('client_user')->isEmpty() ? ['client_user' => (int) $contact->get('client_user')->target_id] : []);
+        : ($contact && !$match['merge_hint'] && !$contact->get('client_user')->isEmpty() ? ['client_user' => (int) $contact->get('client_user')->target_id] : []);
       if ($parent && $linked) {
         $claim = $this->database->select($this->claims, 'c')->fields('c', ['claims'])->condition('source_uuid', $source->uuid())->execute()->fetchField();
         $claim = $claim ? json_decode($claim, TRUE, flags: JSON_THROW_ON_ERROR) : [];

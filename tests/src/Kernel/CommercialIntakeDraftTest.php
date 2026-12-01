@@ -51,6 +51,11 @@ final class CommercialIntakeDraftTest extends KernelTestBase {
   private UserInterface $owner;
 
   /**
+   * Simulates an unavailable claim result after a contact write.
+   */
+  private bool $missingClaim = FALSE;
+
+  /**
    * {@inheritdoc}
    */
   protected function setUp(): void {
@@ -160,6 +165,11 @@ final class CommercialIntakeDraftTest extends KernelTestBase {
     $restricted = $this->drafts()->draftFromSubmission((int) $this->source()->id());
     $this->assertSame('succeeded', $restricted['state']);
     $this->assertSame(0, $restricted['opportunity_id']);
+    $contact = $this->container->get('entity_type.manager')->getStorage('entity_test')->load($restricted['contact_id']);
+    if (!$contact instanceof ContentEntityInterface) {
+      throw new \LogicException('The persisted synthetic contact is missing.');
+    }
+    $contact->set('client_user', $this->owner->id())->save();
     $this->config('agency_draft_test.policy')->set('allow_opportunity', TRUE)->set('merge_hint', [42])->save();
     $ambiguous = $this->drafts()->draftFromSubmission((int) $this->source()->id());
     $this->assertSame('pending_reconcile', $ambiguous['state']);
@@ -167,6 +177,26 @@ final class CommercialIntakeDraftTest extends KernelTestBase {
     $this->assertSame(0, $this->rows('entity_test_rev'));
     $this->assertSame(0, $this->rows('entity_test_mulrev'));
     $this->assertSame(2, $this->rows('draft_claims'));
+  }
+
+  /**
+   * An unavailable claim cannot commit a successful empty receipt.
+   */
+  public function testIntakeDraftMissingClaimRollsBackAndRetries(): void {
+    $source = $this->source();
+    $this->missingClaim = TRUE;
+    try {
+      $this->drafts()->draftFromSubmission((int) $source->id());
+      $this->fail('Missing claims must leave the source retryable.');
+    }
+    catch (\LogicException) {
+      foreach (['entity_test', 'entity_test_rev', 'entity_test_mulrev', 'draft_receipts', 'draft_evidence'] as $table) {
+        $this->assertSame(0, $this->rows($table));
+      }
+    }
+    $this->missingClaim = FALSE;
+    $this->assertSame('succeeded', $this->drafts()->draftFromSubmission((int) $source->id())['state']);
+    $this->assertSame(1, $this->rows('draft_receipts'));
   }
 
   /**
@@ -270,7 +300,10 @@ final class CommercialIntakeDraftTest extends KernelTestBase {
       return $owner->isActive() && $owner->hasPermission('administer site configuration') ? $owner : NULL;
     });
     $context->method('attribution')->willReturn(['touch' => [], 'content' => []]);
-    $context->method('claim')->willReturnCallback(static function (int $id) use ($entities, $db, $policy) {
+    $context->method('claim')->willReturnCallback(function (int $id) use ($entities, $db, $policy) {
+      if ($this->missingClaim) {
+        return NULL;
+      }
       $sources = $entities->getStorage('webform_submission');
       $sources->resetCache([$id]);
       $source = $sources->load($id);

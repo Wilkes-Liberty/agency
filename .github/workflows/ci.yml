@@ -660,7 +660,8 @@ jobs:
             ]);
             if (str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
               $required = array_merge($required, [
-                "testIntakeDraftStoredSourceAndReplay",
+                "testIntakeDraftMissingClaimRollsBackAndRetries",
+              "testIntakeDraftStoredSourceAndReplay",
                 "testIntakeDraftExcludedSourceWritesNothing",
                 "testIntakeDraftClaimOnly",
                 "testIntakeDraftReusesExistingInbound",
@@ -828,6 +829,7 @@ jobs:
             $allowedSkips = [];
             if (!str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
               $allowedSkips = [
+                "CommercialIntakeDraftTest::testIntakeDraftMissingClaimRollsBackAndRetries",
                 "CommercialIntakeDraftTest::testIntakeDraftStoredSourceAndReplay",
                 "CommercialIntakeDraftTest::testIntakeDraftExcludedSourceWritesNothing",
                 "CommercialIntakeDraftTest::testIntakeDraftClaimOnly",
@@ -1488,7 +1490,9 @@ jobs:
                 echo "Skipped optional $name (module absent)\n";
               }
             }
-            if (!$pgsql) { exit(0); }
+            // The pre-existing 10.6 host-adapter job selects Unit only above.
+            // Domain transaction proofs still run on every PostgreSQL lane.
+            if (!$pgsql || "${{ matrix.minor }}" === "10.6") { exit(0); }
             $required = [
               "testCleanOriginQualificationPrimaryRollback with data set #1",
               "testCleanOriginQualificationLedgerFault with data set #4",
