@@ -34,6 +34,15 @@ The private-file adapter checks client reach and, when requested, staff reach.
 Machine checks never impersonate the stored reviewer. Field-level staff access
 remains the responsibility of the authorized host presentation adapter.
 
+`facts()` is the stable private instruction-evidence shape, not a complete
+`BillingReviews` presentation snapshot. The review adapter must separately add
+`tax_present` and `po_present` from the locked profile under current field-view
+permissions (or its explicitly authorized machine path). An inaccessible value
+is unknown, not absent. The retained facts shape deliberately omits those flags:
+automatically adding keys would invalidate exact serialized instruction snapshots
+already stored by callers. Conditional fields are checked for configured
+existence here; their permitted presence projection belongs at that boundary.
+
 The result preserves the existing ordered serialized digest of policy, profile,
 opportunity, document and file identifiers/revisions, file URI/metadata and
 SHA-256 bytes. Changing any bound fact invalidates the prior commercial review.
