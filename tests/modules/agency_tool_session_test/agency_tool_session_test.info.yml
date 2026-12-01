@@ -1,0 +1,8 @@
+name: Agency tool session test
+type: module
+description: Synthetic record projection fields for bounded tool requests.
+package: Testing
+core_version_requirement: ^10.6 || ^11.3
+hidden: true
+dependencies:
+  - agency:agency_record_validation_test

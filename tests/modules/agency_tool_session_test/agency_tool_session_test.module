@@ -1,0 +1,23 @@
+<?php
+
+/**
+ * @file
+ * Adds synthetic public and private fields to the installed test entity.
+ */
+
+use Drupal\Core\Entity\EntityTypeInterface;
+use Drupal\Core\Field\BaseFieldDefinition;
+
+/**
+ * Implements hook_entity_base_field_info().
+ */
+function agency_tool_session_test_entity_base_field_info(EntityTypeInterface $type): array {
+  if ($type->id() !== 'entity_test_rev') {
+    return [];
+  }
+  $fields = [];
+  foreach (['title', 'label', 'source', 'contact_restriction', 'private_note'] as $name) {
+    $fields[$name] = BaseFieldDefinition::create('string');
+  }
+  return $fields;
+}
