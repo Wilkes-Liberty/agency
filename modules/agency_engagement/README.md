@@ -115,7 +115,8 @@ case is explicitly skipped on MySQL; all other cases execute on both databases.
 ## Local client request journal
 
 `ClientAccess\RequestJournal` owns immutable request/retry identity, minimized
-local inspection, preparer receipts and expected-revision cancellation over
+local inspection, preparer receipts, expected-revision cancellation, suspension
+and bounded denial-evidence recovery over
 explicitly installed PostgreSQL or MySQL tables. The host supplies current
 command authorization, the reviewed proposal payload, required transactional
 evidence and wall time. The request key is unique; concurrent new preparation
@@ -131,6 +132,14 @@ Suppression requires a successful rollback to the original SQL savepoint.
 Reviewed payload encoding preserves decimal types and rejects lossy round trips.
 Older queued audit intents keep the
 grant's pending marker set. Caller-owned outer transactions remain provisional.
+
+Suspension uses that same proven SQL-savepoint delivery boundary and preserves
+its original actor, decision time and version on repeated denial. Audit recovery
+locks the request and drains at most 100 queued denial intents. It acknowledges
+only complete transactional evidence, retains the pending marker while older
+intents remain, and refuses malformed retained payloads. Recovery cannot send
+mail, queue a new delivery, approve a request or restore access. The host must
+supply current management authority for both `suspend` and `drain` commands.
 
 This is an internal mapped-storage owner, not a public invitation endpoint or
 a complete invitation coordinator. Hosts still own configured language/package
