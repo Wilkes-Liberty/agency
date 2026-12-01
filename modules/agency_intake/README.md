@@ -28,6 +28,11 @@ Caller-facing replay of a consumed key is not_found. Generic form
 mechanics, mail copy, authored locale and notification language
 stay with the host. Payload JSON is stored as a long string.
 
+QuarantineReceipts owns mapped receipt classification and atomic release into
+local action intent and required evidence. It installs no schema or service;
+host policy, proxy verification, permissions and delivery stay explicit adapters.
+See [the receipt contract](../../docs/QUARANTINE_RECEIPTS.md).
+
 OutboxReceipts is an explicitly mapped SQL persistence adapter. It preserves
 the original submission/action and actor metadata, joins receipt transactions,
 claims only due work outside an enclosing transaction, and compares the observed

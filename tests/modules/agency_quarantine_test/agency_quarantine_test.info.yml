@@ -1,0 +1,7 @@
+name: Agency quarantine fixture
+type: module
+description: 'Synthetic receipt storage for quarantine integration tests.'
+package: Testing
+core_version_requirement: ^10.6 || ^11.3
+dependencies:
+  - drupal:entity_test
