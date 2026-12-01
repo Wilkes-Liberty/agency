@@ -1,0 +1,33 @@
+<?php
+
+/**
+ * @file
+ * Synthetic storage mapping for commercial conversion qualification.
+ */
+
+use Drupal\Core\Entity\EntityTypeInterface;
+use Drupal\Core\Field\BaseFieldDefinition;
+
+/**
+ * Implements hook_entity_base_field_info().
+ */
+function agency_conversion_test_entity_base_field_info(EntityTypeInterface $type): array {
+  if (!in_array($type->id(), ['entity_test', 'entity_test_rev'], TRUE)) {
+    return [];
+  }
+  $fields['stage'] = BaseFieldDefinition::create('string')->setRevisionable($type->isRevisionable());
+  $fields['sow_revision'] = BaseFieldDefinition::create('integer')->setRevisionable($type->isRevisionable());
+  foreach ([
+    'won_client' => 'user',
+    'client_user' => 'user',
+    'sow_document' => 'entity_test_rev',
+    'contact' => 'entity_test',
+  ] as $name => $target) {
+    $fields[$name] = BaseFieldDefinition::create('entity_reference')->setSetting('target_type', $target)
+      ->setRevisionable($type->isRevisionable());
+    if ($name === 'contact') {
+      $fields[$name]->setCardinality(-1);
+    }
+  }
+  return $fields;
+}

@@ -685,6 +685,34 @@ jobs:
               "testRecordValidationUnknownMapping",
             ]);
             $required = array_merge($required, [
+              "testConversionCommitsAndReplaysOnce",
+              "testConversionRechecksCurrentAuthority",
+              "testConversionRefusesStaleAndWrongStage",
+              "testConversionRefusesConflictingReplay",
+              "testConversionRefusesUnqualifiedDocument",
+              "testConversionContactConflictRollsBackAllWrites",
+              "testConversionEvidenceFailureRollsBack",
+              "testConversionIndependentWriterExclusion",
+              "testConversionCallerSavepointRollback",
+              "testConversionAuthorizesLockedRecord",
+            ]);
+            if (str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
+              $required[] = "testConversionDeferredCommitFailureRecovers";
+            }
+            $required = array_merge($required, [
+              "testRecordEditPreservesHistoryAndRejectsStale",
+              "testRecordEditRechecksBothActorModes",
+              "testRecordEditRefusesProtectedFields",
+              "testRecordEditRefusesMissingAndUnmapped",
+              "testRecordEditEvidenceFailureRollsBack",
+              "testRecordEditIndependentWriterExclusion",
+              "testRecordEditJoinsCallerRollback",
+              "testRecordEditCallerSavepointRollbackClearsCache",
+            ]);
+            if (str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
+              $required[] = "testRecordEditDeferredCommitFailureRecovers";
+            }
+            $required = array_merge($required, [
               "testConfiguredInquiryChoicesAndStoredSubject",
               "testInquiryValidationAndHistoricalReceipt",
               "testRemovedInquiryChoicesAreRejected",
@@ -907,6 +935,8 @@ jobs:
             if (!str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
               $allowedSkips = [
                 "CommercialAccountNumbersTest::testAccountDeferredCommitFailureRecovers",
+                "CommercialConversionTest::testConversionDeferredCommitFailureRecovers",
+                "CommercialRecordEditsTest::testRecordEditDeferredCommitFailureRecovers",
                 "IntakeQuarantineReceiptsTest::testQuarantineDeferredCommitFailureRecovers",
                 "CommercialPipelineWritesTest::testPipelineReasonedBackwardMove",
                 "CommercialPipelineWritesTest::testPipelineMoveAndStaleRevision",
@@ -1391,7 +1421,7 @@ jobs:
             $xml = simplexml_load_file("agency-dispatch-floor-junit.xml");
             if ($xml === false) { exit(1); }
             $cases = $xml->xpath("//testcase");
-            if (count($cases) !== 9) { exit(1); }
+            if (count($cases) !== 10) { exit(1); }
             foreach ($cases as $case) {
               if (isset($case->failure) || isset($case->error)) { exit(1); }
               if (isset($case->skipped) && (string) $case["name"] !== "testDeferredEvidenceCommitFailure") { exit(1); }
@@ -1439,6 +1469,7 @@ jobs:
             $required = [
               "testRetryPreservesPriorDeliveryUncertainty",
               "testCommittedClaimAndConcurrentRefusal",
+              "testNormalizedEngineAcceptanceWithoutHttpStatus",
               "testIndependentConnectionLockBlocksClaim",
               "testEvidenceFailureRollsBackClaimAndOutcome",
               "testLateOutcomeCannotOverwriteReplacementAttempt",
