@@ -1201,6 +1201,26 @@ jobs:
             echo "Executed agreement boundaries: " . count(array_intersect($required, $executed)) . "\n";
             if (array_diff($required, $executed)) { exit(1); }
           '
+      - name: Run instruction dispatch kernel proof on the Drupal 10 floor
+        if: matrix.minor == '10.6'
+        working-directory: drupal
+        env:
+          SIMPLETEST_DB: ${{ matrix.driver }}://agency_test:test_only@127.0.0.1/agency_test
+          SYMFONY_DEPRECATIONS_HELPER: disabled
+        run: |
+          export BROWSERTEST_OUTPUT_DIRECTORY="$PWD/web/sites/simpletest/browser_output"
+          vendor/bin/phpunit -c "$PWD/web/core/phpunit.xml.dist" \
+            --log-junit "$PWD/agency-dispatch-floor-junit.xml" \
+            web/modules/contrib/agency/modules/agency_commercial/tests/src/Kernel/InstructionDispatchTest.php
+          php -r '
+            $xml = simplexml_load_file("agency-dispatch-floor-junit.xml");
+            if ($xml === false) { exit(1); }
+            $cases = $xml->xpath("//testcase");
+            if (count($cases) !== 7) { exit(1); }
+            foreach ($cases as $case) {
+              if (isset($case->failure) || isset($case->error) || isset($case->skipped)) { exit(1); }
+            }
+          '
       - name: Run agency_commercial kernel tests
         working-directory: drupal
         env:
@@ -1240,6 +1260,13 @@ jobs:
             echo "Skipped agency_commercial tests: " . count($skipped) . "\n";
             if ($skipped) { exit(1); }
             $required = [
+              "testCommittedClaimAndConcurrentRefusal",
+              "testIndependentConnectionLockBlocksClaim",
+              "testEvidenceFailureRollsBackClaimAndOutcome",
+              "testLateOutcomeCannotOverwriteReplacementAttempt",
+              "testSourceScopeAndDigestAreRechecked",
+              "testUncommittedParentCannotAuthorizeSending",
+              "testMalformedOutcomeAndForgedClaimRefuse",
               "testInstallRegistersEntityTypes",
               "testEmptyModuleCanBeUninstalled",
               "testSchemaMatchesOntologyPropertiesAndMarkings",
