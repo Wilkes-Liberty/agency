@@ -1,5 +1,6 @@
 name: Agency account writer test
 type: module
+description: 'Synthetic guarded account records for integration qualification.'
 package: Testing
 core_version_requirement: ^10.6 || ^11.3
 dependencies:
