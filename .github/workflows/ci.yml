@@ -664,6 +664,7 @@ jobs:
               $required = array_merge($required, [
                 "testPipelineMoveAndStaleRevision",
                 "testPipelineActiveStagesRequireNextExit",
+                "testPipelineCommitFailureClearsObservedActivity",
                 "testActivityReceiptFailureRollsBack",
                 "testPipelineHoldingHistoryCannotSkipStages",
                 "testPipelineWinAndRevokedAccessRefuse",
@@ -857,6 +858,7 @@ jobs:
               $allowedSkips = [
                 "CommercialPipelineWritesTest::testPipelineMoveAndStaleRevision",
                 "CommercialPipelineWritesTest::testPipelineActiveStagesRequireNextExit",
+                "CommercialPipelineWritesTest::testPipelineCommitFailureClearsObservedActivity",
                 "CommercialPipelineWritesTest::testActivityReceiptFailureRollsBack",
                 "CommercialPipelineWritesTest::testPipelineHoldingHistoryCannotSkipStages",
                 "CommercialPipelineWritesTest::testPipelineWinAndRevokedAccessRefuse",

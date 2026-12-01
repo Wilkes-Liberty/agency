@@ -45,6 +45,11 @@ final class CommercialPipelineWritesTest extends KernelTestBase {
   private bool $allowed = TRUE;
 
   /**
+   * Synthetic storage hook observation during a nested stage write.
+   */
+  private ?int $observedActivity = NULL;
+
+  /**
    * {@inheritdoc}
    */
   protected function setUp(): void {
@@ -156,6 +161,31 @@ final class CommercialPipelineWritesTest extends KernelTestBase {
       $this->assertSame((int) $source->getRevisionId(), (int) $current->getRevisionId());
     }
     $db->query('ALTER TABLE {pipeline_evidence} DROP CONSTRAINT reject_activity');
+    $this->assertSame('qualified', $this->transitions()->move((int) $source->id(), (int) $source->getRevisionId(), 'qualified', 'Retry')->get('stage')->value);
+  }
+
+  /**
+   * An outer failed COMMIT must invalidate activities read by write hooks.
+   */
+  public function testPipelineCommitFailureClearsObservedActivity(): void {
+    $source = $this->opportunity('inbound');
+    $db = $this->container->get('database');
+    $db->query('CREATE TABLE {pipeline_parent} (id integer PRIMARY KEY)');
+    $db->query('ALTER TABLE {pipeline_evidence} ADD CONSTRAINT deferred_pipeline FOREIGN KEY (record_id) REFERENCES {pipeline_parent} (id) DEFERRABLE INITIALLY DEFERRED');
+    try {
+      $this->transitions()->move((int) $source->id(), (int) $source->getRevisionId(), 'qualified', 'Deferred');
+      $this->fail('The outer stage commit must require its evidence.');
+    }
+    catch (\PDOException | IntegrityConstraintViolationException $error) {
+      $this->assertStringContainsString('deferred_pipeline', $error->getMessage());
+      $this->assertSame(0, $this->rows('entity_test'));
+      $this->assertSame(0, $this->rows('pipeline_activity_requests'));
+      $this->assertNotNull($this->observedActivity);
+      $this->assertTrue($this->container->get('entity_type.manager')->getStorage('entity_test')->load($this->observedActivity) === NULL, 'Rolled-back activity must be absent from storage and its cache.');
+    }
+    finally {
+      $db->query('ALTER TABLE {pipeline_evidence} DROP CONSTRAINT deferred_pipeline');
+    }
     $this->assertSame('qualified', $this->transitions()->move((int) $source->id(), (int) $source->getRevisionId(), 'qualified', 'Retry')->get('stage')->value);
   }
 
@@ -331,6 +361,10 @@ final class CommercialPipelineWritesTest extends KernelTestBase {
       $record->setNewRevision(TRUE);
     }
     $record->save();
+    if ($record->getEntityTypeId() === 'entity_test') {
+      $this->observedActivity = (int) $record->id();
+      $this->container->get('entity_type.manager')->getStorage('entity_test')->load($record->id());
+    }
     $this->container->get('database')->insert('pipeline_evidence')->fields([
       'record_id' => $record->id(),
       'operation' => $operation,
@@ -365,7 +399,7 @@ final class CommercialPipelineWritesTest extends KernelTestBase {
         'won' => 'Won',
         'lost' => 'Lost',
         'parked' => 'Parked',
-      ],
+      ], 'entity_test',
     );
   }
 
