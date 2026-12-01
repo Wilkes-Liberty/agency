@@ -12,7 +12,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
- * Proves scaffolding installs nothing and refusing ports stay closed.
+ * Proves private journals grant no authority and unavailable ports stay closed.
  *
  * @group agency
  *
@@ -32,6 +32,15 @@ final class EngagementScaffoldingTest extends KernelTestBase {
   ];
 
   /**
+   * {@inheritdoc}
+   */
+  protected function setUp(): void {
+    parent::setUp();
+    $this->container->get('module_handler')->loadInclude('agency_engagement', 'install');
+    $this->installSchema('agency_engagement', array_keys(agency_engagement_schema()));
+  }
+
+  /**
    * Proposed Slice 4 types that must stay unregistered.
    */
   private const UNREGISTERED_TYPES = [
@@ -44,9 +53,9 @@ final class EngagementScaffoldingTest extends KernelTestBase {
   ];
 
   /**
-   * Enabling the module creates no types, tables or granting permissions.
+   * Enabling the module creates no proposed entity types or granting ports.
    */
-  public function testInstallCreatesNothing(): void {
+  public function testInstallCreatesNoAuthority(): void {
     $handler = $this->container->get('module_handler');
     $this->assertTrue($handler->moduleExists('agency'));
     $this->assertTrue($handler->moduleExists('agency_engagement'));
