@@ -2,11 +2,11 @@
 
 Agency Engagement provides refusing access ports, a storage-free review policy,
 an internal statement preservation preflight, private client-access journals and
-native revisioned engagement/time records.
+native revisioned engagement/time records and immutable issued statements.
 
 This submodule owns the Slice 4 engagement and time boundary named by
 G-ONT. Enabling it registers refusing ports and a storage-free review-path
-policy plus empty private SQL journals and five revisioned time record types.
+policy plus empty private SQL journals and six revisioned time record types.
 It grants no permissions, copies no host rows and transfers no authority.
 The native command service requires an explicit current-identity and atomic
 evidence adapter; its default adapter refuses. See [native time](../../docs/NATIVE_TIME.md).
