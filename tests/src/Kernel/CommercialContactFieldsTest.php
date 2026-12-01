@@ -263,8 +263,8 @@ final class CommercialContactFieldsTest extends KernelTestBase {
    */
   public function testContactUpgradeDeferredCommitFailure(): void {
     $database = $this->container->get('database');
-    if ($database->driver() !== 'pgsql' || version_compare(\Drupal::VERSION, '11.3.0', '<')) {
-      $this->markTestSkipped('The explicit COMMIT-fault path requires Drupal 11.3+ and PostgreSQL.');
+    if ($database->driver() !== 'pgsql') {
+      $this->markTestSkipped('The COMMIT-fault path requires PostgreSQL.');
     }
     $this->legacyPhone();
     $database->schema()->createTable('upgrade_parent', [

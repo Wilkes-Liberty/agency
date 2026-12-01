@@ -130,6 +130,11 @@ final class ContactFieldUpgrade {
       if (version_compare(\Drupal::VERSION, '11.3.0', '>=')) {
         $transaction->commitOrRelease();
       }
+      else {
+        // Retain the wrapper through legacy completion for failed-COMMIT
+        // rollback and the original transaction's failure callbacks.
+        $transaction->__destruct();
+      }
       $transaction = NULL;
     }
     catch (\Throwable $error) {
@@ -154,9 +159,6 @@ final class ContactFieldUpgrade {
     }
     catch (\Throwable) {
       // COMMIT may already have ended the native transaction.
-    }
-    if (version_compare(\Drupal::VERSION, '11.3.0', '<')) {
-      return;
     }
     try {
       $manager = $this->database->transactionManager();

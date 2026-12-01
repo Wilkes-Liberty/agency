@@ -661,9 +661,7 @@ jobs:
               $required[] = "testContactUpgradeRollsBackFailedReplacement";
               $required[] = "testContactUpgradeWaitsForIndependentWriter";
               $required[] = "testContactUpgradeRefusesParentTransaction";
-              if (version_compare(getenv("CORE_MINOR"), "11.3", ">=")) {
-                $required[] = "testContactUpgradeDeferredCommitFailure";
-              }
+              $required[] = "testContactUpgradeDeferredCommitFailure";
             }
             $required = array_merge($required, [
               "testMultipleProtectedFieldsProduceOneRow",
@@ -819,9 +817,6 @@ jobs:
                 "testContactUpgradeRefusesParentTransaction",
                 "testContactUpgradeDeferredCommitFailure",
               ];
-            }
-            elseif (version_compare(getenv("CORE_MINOR"), "11.3", "<")) {
-              $allowedSkips[] = "testContactUpgradeDeferredCommitFailure";
             }
             foreach ($xml->xpath("//testcase") as $case) {
               if (isset($case->skipped)) {
