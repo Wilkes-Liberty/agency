@@ -240,6 +240,112 @@ final class ClientRequestJournalTest extends KernelTestBase {
   }
 
   /**
+   * SQL evidence failure preserves suspension and the original denial receipt.
+   */
+  public function testSuspensionSurvivesSqlEvidenceFailure(): void {
+    $journal = $this->journal();
+    $id = $journal->prepare('fixture-request-key', $this->payload());
+    $this->pending($id);
+    $this->auditFailure = TRUE;
+    $journal->suspend($id);
+    $grant = $this->row('grant', $id);
+    self::assertSame('suspended', $grant['state']);
+    self::assertSame(2, (int) $grant['version']);
+    self::assertSame(7, (int) $grant['denied_by']);
+    self::assertSame(123456, (int) $grant['denied_at']);
+    self::assertSame(1, (int) $grant['audit_pending']);
+    self::assertSame('cancelled', $this->row('outbox', 'prepare-intent')['state']);
+    self::assertSame('queued', $this->row('operation', $id)['state']);
+    self::assertSame('consumed', $this->row('generation', 'generation-a')['state']);
+    self::assertSame(1, $this->rowCount('audit'));
+    $this->actor = 8;
+    $journal->suspend($id);
+    self::assertSame($grant, $this->row('grant', $id));
+    self::assertSame(2, $this->rowCount('outbox'));
+    $this->auditFailure = FALSE;
+    $journal->drainDenialIntent($id);
+    self::assertSame('suspended', $this->row('grant', $id)['state']);
+    self::assertSame(0, (int) $this->row('grant', $id)['audit_pending']);
+    self::assertSame(7, (int) $this->row('grant', $id)['denied_by']);
+    self::assertSame(2, $this->rowCount('audit'));
+    $journal->drainDenialIntent($id);
+    self::assertSame(2, $this->rowCount('audit'));
+  }
+
+  /**
+   * A failed drain cannot acknowledge intent or partially persist evidence.
+   */
+  public function testDenialDrainFailureAndAuthority(): void {
+    $journal = $this->journal();
+    $id = $journal->prepare('fixture-request-key', $this->payload());
+    $this->pending($id);
+    $this->auditFailure = TRUE;
+    $journal->cancel($id, 1);
+    try {
+      $journal->drainDenialIntent($id);
+      self::fail('Failed audit delivery was acknowledged.');
+    }
+    catch (DatabaseExceptionWrapper) {
+      self::assertSame(1, $this->rowCount('audit'));
+      self::assertSame(1, (int) $this->row('grant', $id)['audit_pending']);
+    }
+    $this->authorized = FALSE;
+    foreach ([fn() => $journal->suspend($id), fn() => $journal->drainDenialIntent($id)] as $command) {
+      try {
+        $command();
+        self::fail('Withdrawn authority accepted a denial command.');
+      }
+      catch (AccessDeniedHttpException) {
+        self::assertSame('revoked', $this->row('grant', $id)['state']);
+        self::assertSame(1, (int) $this->row('grant', $id)['audit_pending']);
+      }
+    }
+  }
+
+  /**
+   * Bounded draining retains older pending intent and never touches mail work.
+   */
+  public function testDenialDrainBoundAndMalformedPayload(): void {
+    $journal = $this->journal();
+    $id = $journal->prepare('fixture-request-key', $this->payload());
+    $this->pending($id);
+    $this->container->get('database')->update($this->tables['grant'])->fields([
+      'audit_pending' => 1,
+      'state' => 'suspended',
+    ])->condition('id', $id)->execute();
+    for ($i = 0; $i < 101; $i++) {
+      $this->insert('outbox', [
+        'id' => sprintf('audit-%03d', $i),
+        'request_id' => $id,
+        'kind' => 'audit_intent',
+        'state' => 'queued',
+        'payload' => json_encode([
+          'operation' => 'grant.suspended',
+          'metadata' => [
+            'actor_uid' => 7,
+            'revision_id' => 2,
+            'decision_at' => 123456,
+          ],
+        ], JSON_THROW_ON_ERROR),
+      ]);
+    }
+    $journal->drainDenialIntent($id);
+    self::assertSame(101, $this->rowCount('audit'));
+    self::assertSame(1, (int) $this->row('grant', $id)['audit_pending']);
+    self::assertSame('queued', $this->row('outbox', 'prepare-intent')['state']);
+    $this->container->get('database')->update($this->tables['outbox'])->fields(['payload' => '{}'])->condition('kind', 'audit_intent')->condition('state', 'queued')->execute();
+    try {
+      $journal->drainDenialIntent($id);
+      self::fail('Malformed retained evidence was acknowledged.');
+    }
+    catch (\UnexpectedValueException) {
+      self::assertSame(101, $this->rowCount('audit'));
+      self::assertSame(1, (int) $this->row('grant', $id)['audit_pending']);
+      self::assertSame('suspended', $this->row('grant', $id)['state']);
+    }
+  }
+
+  /**
    * Reviewed numeric payload types cannot collapse into the same retry digest.
    */
   public function testClientRequestExactPayloadTypes(): void {
