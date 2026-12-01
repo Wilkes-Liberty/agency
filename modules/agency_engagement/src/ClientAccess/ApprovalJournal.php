@@ -164,9 +164,11 @@ final class ApprovalJournal {
    */
   public function assertApproved(array $snapshot): void {
     $this->within(function () use ($snapshot): void {
-      $request = $this->current($snapshot['id'], (int) $snapshot['revision'], ['approved']);
-      if (!hash_equals($request['digest'], $snapshot['digest'])) {
-        throw new \DomainException('Approval context changed.');
+      $request = $this->row('request', $snapshot['id'], TRUE);
+      if ($request['state'] !== 'approved'
+        || (int) $request['revision'] !== (int) $snapshot['revision']
+        || !hash_equals($request['digest'], $snapshot['digest'])) {
+        throw new \DomainException('Approval or local grant is no longer valid.');
       }
       $this->approved($request);
     });
