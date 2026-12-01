@@ -34,3 +34,7 @@ contact conflict, evidence failure, independent writer exclusion, deferred
 commit failure and caller-savepoint rollback. Eleven cases and 149 assertions pass
 on both Drupal 10.6 and 11.4 with PostgreSQL 16. CI requires the portable cases
 across supported lanes; the deferred-constraint case is PostgreSQL-specific.
+
+The locked opportunity and contact reads invalidate persistent entity cache
+before reloading. Authorization and linkage never reuse a cached snapshot from
+before the lock, including on exact replay.
