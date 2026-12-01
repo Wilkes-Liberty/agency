@@ -56,6 +56,11 @@ final class CommercialIntakeDraftTest extends KernelTestBase {
   private bool $missingClaim = FALSE;
 
   /**
+   * Simulates an operational claim failure, distinct from no match.
+   */
+  private bool $claimFailure = FALSE;
+
+  /**
    * {@inheritdoc}
    */
   protected function setUp(): void {
@@ -200,6 +205,49 @@ final class CommercialIntakeDraftTest extends KernelTestBase {
   }
 
   /**
+   * An unmatched linked-only source completes without drafting any records.
+   */
+  public function testLinkedOnlyUnmatchedCompletesAndReplays(): void {
+    $this->config('agency_draft_test.policy')->set('mode', 'activity_on_linked_only')->save();
+    $this->missingClaim = TRUE;
+    $source = $this->source();
+    $result = $this->drafts()->draftFromSubmission((int) $source->id());
+    $this->assertSame(['state' => 'skipped', 'contact_id' => 0, 'opportunity_id' => 0], $result);
+    $this->assertSame(1, $this->rows('draft_receipts'));
+    foreach (['entity_test', 'entity_test_rev', 'entity_test_mulrev', 'draft_claims', 'draft_evidence'] as $table) {
+      $this->assertSame(0, $this->rows($table));
+    }
+    // A later policy change must not turn a completed no-op into a lead.
+    $this->config('agency_draft_test.policy')->set('mode', 'contact_activity_opportunity')->save();
+    $this->missingClaim = FALSE;
+    $this->assertSame($result, $this->drafts()->draftFromSubmission($source->uuid()));
+    $this->assertSame(0, $this->rows('entity_test'));
+    $this->assertSame(1, $this->rows('draft_receipts'));
+  }
+
+  /**
+   * Linked-only adapter failures still roll back and permit a later retry.
+   */
+  public function testLinkedOnlyClaimFailureRemainsRetryable(): void {
+    $this->config('agency_draft_test.policy')->set('mode', 'activity_on_linked_only')->save();
+    $this->claimFailure = TRUE;
+    $this->missingClaim = TRUE;
+    $source = $this->source();
+    try {
+      $this->drafts()->draftFromSubmission((int) $source->id());
+      $this->fail('An adapter failure must not complete the source.');
+    }
+    catch (\RuntimeException $error) {
+      $this->assertSame('Synthetic claim adapter failure.', $error->getMessage());
+      $this->assertSame(0, $this->rows('draft_receipts'));
+    }
+    $this->claimFailure = FALSE;
+    $this->assertSame('skipped', $this->drafts()->draftFromSubmission((int) $source->id())['state']);
+    $this->assertSame(1, $this->rows('draft_receipts'));
+    $this->assertSame(0, $this->rows('entity_test'));
+  }
+
+  /**
    * A blocked owner stops the worker, leaving the source available to retry.
    */
   public function testIntakeDraftOwnerRefusalAndRetry(): void {
@@ -301,6 +349,9 @@ final class CommercialIntakeDraftTest extends KernelTestBase {
     });
     $context->method('attribution')->willReturn(['touch' => [], 'content' => []]);
     $context->method('claim')->willReturnCallback(function (int $id) use ($entities, $db, $policy) {
+      if ($this->claimFailure) {
+        throw new \RuntimeException('Synthetic claim adapter failure.');
+      }
       if ($this->missingClaim) {
         return NULL;
       }

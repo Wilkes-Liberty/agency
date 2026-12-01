@@ -124,6 +124,13 @@ final class InquiryDrafts {
       // Records immutable claims and locks/re-reads a uniquely matched contact.
       $match = $this->context->claim((int) $source->id());
       if ($match === NULL) {
+        if ($mode === 'activity_on_linked_only' && !$exact) {
+          // No match is a completed no-op in linked-only mode. Persist that
+          // outcome so a later contact or policy change cannot draft a lead.
+          $this->receipt($request, $data, $empty);
+          IntakeTransaction::commit($transaction);
+          return $empty;
+        }
         throw new \LogicException('The intake claim result is unavailable; retry the source.');
       }
       $contact = !empty($match['contact_id']) ? $contacts->loadUnchanged($match['contact_id']) : NULL;
@@ -204,14 +211,7 @@ final class InquiryDrafts {
         $this->records->persist($activity, (int) $owner->id());
       }
       $result['opportunity_id'] = $opportunity ? (int) $opportunity->id() : 0;
-      $this->database->insert($this->receipts)->fields([
-        'request_key' => $request,
-        'input_hash' => hash('sha256', json_encode($data, JSON_THROW_ON_ERROR)),
-        'contact_id' => $result['contact_id'],
-        'opportunity_id' => $result['opportunity_id'],
-        'result_state' => $result['state'],
-        'created' => time(),
-      ])->execute();
+      $this->receipt($request, $data, $result);
       IntakeTransaction::commit($transaction);
       return $result;
     }
@@ -222,6 +222,20 @@ final class InquiryDrafts {
       }
       throw $error;
     }
+  }
+
+  /**
+   * Records the completed outcome in the caller's active transaction.
+   */
+  private function receipt(string $request, array $data, array $result): void {
+    $this->database->insert($this->receipts)->fields([
+      'request_key' => $request,
+      'input_hash' => hash('sha256', json_encode($data, JSON_THROW_ON_ERROR)),
+      'contact_id' => $result['contact_id'],
+      'opportunity_id' => $result['opportunity_id'],
+      'result_state' => $result['state'],
+      'created' => time(),
+    ])->execute();
   }
 
 }

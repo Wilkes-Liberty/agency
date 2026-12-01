@@ -46,7 +46,7 @@ final class PipelineTransitions {
   ) {}
 
   /**
-   * Moves one stage or records a reasoned loss, park or reopen.
+   * Moves forward one stage, backward with reason, or into/out of holding.
    */
   public function move(int $id, int $revision, string $stage, string $reason, bool $agent = FALSE): ContentEntityInterface {
     if (!isset($this->stages[$stage]) || $stage === 'won'
@@ -92,8 +92,8 @@ final class PipelineTransitions {
       $active = array_slice($keys, 0, $won);
       $from = array_search($before, $active, TRUE);
       $to = array_search($stage, $active, TRUE);
-      if ($before === $stage || ($from !== FALSE && $to !== FALSE && $to !== $from + 1)) {
-        throw new \InvalidArgumentException('Active stages must advance exactly one exit.');
+      if ($before === $stage) {
+        throw new \InvalidArgumentException('Choose a different pipeline stage.');
       }
       if ($from === FALSE) {
         $last = $this->database->select($history, 'r')->fields('r', ['stage'])
