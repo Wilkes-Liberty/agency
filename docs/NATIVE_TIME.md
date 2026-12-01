@@ -1,7 +1,7 @@
 # Native private time
 
 `agency_engagement.time` provides native engagement, assignment, entry, timer and
-submission commands over Agency-owned revisioned entities. Enabling the module
+submission and issued-statement commands over Agency-owned revisioned entities. Enabling the module
 installs empty stores. The default `TimeEnvironmentInterface` implementation
 refuses every operation. Installation does not create identity, assignment,
 permission, client membership, evidence delivery or source authority.
@@ -18,6 +18,10 @@ called. The adapter must not commit, replace or escape the owned transaction.
   explicitly verified Organization. A contributor or reviewer receives an offer
   and accepts it as the intended current Person. Legacy active flags cannot be
   converted into accepted offers without a qualified source contract.
+- A coordinator may revoke an offered or accepted assignment at its inspected
+  revision. Its open timers become retained void revisions in the same transaction,
+  without creating time. Current contributor/reviewer access stops immediately.
+  Re-offering or reactivating withdrawn assignments is not implicit.
 - Recording, corrections, current/historical reads and bounded listings require
   the current contributor's accepted assignment and active engagement. Generic
   entity create, read, update, deletion and revision deletion grant no access.
@@ -33,8 +37,7 @@ called. The adapter must not commit, replace or escape the owned transaction.
   refuse. Entries and the submission transition together. `reviewSubmissions`
   accepts up to 25 distinct inspected submissions and preflights every revision,
   assignment and entry pin before writing. A stale item, overlapping pin or
-  evidence failure rolls back the entire batch. Statement issuance remains
-  outside this service.
+  evidence failure rolls back the entire batch.
 
 Every command owns its root transaction and a durable shared writer lock. Retry
 receipts are scoped to current account, operation and opaque key, with tenant
@@ -53,7 +56,9 @@ adapters before use, including independent signed-evidence delivery.
 
 ## Installation and retention
 
-Update 11002 preflights every native table name before creating any of them. A
+Update 11002 preflights the five initial native record types and command tables
+before creating any of them. Update 11003 separately preflights and installs
+empty statement storage. A
 collision or partial update refuses for reviewed recovery; it never adopts a
 same-named table as proof of ownership. Update 11001 remains scoped to client
 journals. Populated base/revision tables and command receipts block routine
@@ -67,3 +72,25 @@ source-specific mappings and inverse proofs. No copier, source rewrite, public
 route, statement/PDF renderer, settlement adapter or host cutover is introduced.
 The older synthetic read/review ports keep their refusal contract; applications
 use the explicit native service only after configuring its environment.
+
+## Issued statements
+
+`issueStatement` pins up to 100 inspected accepted entry revisions, public prose,
+exact seconds and optional budget in one immutable issued snapshot. Every entry
+must belong to work with the same currently verified Organization. Internal work
+without an Organization cannot be issued as a client statement. A separate
+`publish` environment permission and accepted reviewer assignment for every work
+container are required; self-publication refuses. Weekly submission identity is
+not the statement identity. Statements never contain private notes, monetary
+amounts, currency or a paid/settled transition.
+
+`readStatement` is the private publisher/reviewer door. It returns the frozen
+public body only after current tenant, Organization and every reviewer assignment
+are checked. It is not a client route or a bearer reader. The older synthetic
+statement port stays unavailable. Client identity/Profile anchors, source row
+IDs, historical bytes, challenges and client-facing read policies remain part
+of the separately qualified source contract; native issuance is not a copier.
+
+Generic save/delete/revision restoration refuses. Populated statements block
+routine uninstall. Retry and evidence use the same root transaction, current
+identity fingerprint and retained-history checks as the private time commands.

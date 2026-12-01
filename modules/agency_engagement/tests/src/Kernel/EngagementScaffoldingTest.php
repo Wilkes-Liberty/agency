@@ -71,7 +71,7 @@ final class EngagementScaffoldingTest extends KernelTestBase {
     $definitions = $this->container
       ->get('entity_type.manager')
       ->getDefinitions();
-    $this->assertArrayNotHasKey('agency_statement', $definitions);
+    $this->assertArrayHasKey('agency_statement', $definitions);
     foreach (TimeRecords::TYPES as $type) {
       $this->assertArrayHasKey($type, $definitions);
       $this->assertSame(0, (int) $this->container->get('entity_type.manager')

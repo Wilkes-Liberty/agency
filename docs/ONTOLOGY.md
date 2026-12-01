@@ -47,9 +47,8 @@ CareerPosting and Application storage is registered in
 Opportunity, Activity and IntakeSubmission are
 proposed for slice 3. The proposed Slice 3 transfer design is
 [CRM transfer](CRM_TRANSFER.md). Engagement, assignment, time and
-statement transfer remains incomplete for slice 4. Five native engagement/time
-types and their explicit command service are implemented; Statement stays
-proposed. [Native time](NATIVE_TIME.md) defines the current adapter and storage
+statement transfer remains incomplete for slice 4. Six native engagement/time types, including issued statements, and their
+explicit command service are implemented. [Native time](NATIVE_TIME.md) defines the current adapter and storage
 contract. [Time transfer](TIME_TRANSFER.md) records the separate source mapping
 and authority qualification still required.
 Career applications are Slice 2 Application records, not Slice 3 intake.
