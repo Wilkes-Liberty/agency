@@ -1,0 +1,23 @@
+<?php
+
+/**
+ * @file
+ * Synthetic save adapter for the shared inquiry contract.
+ */
+
+use Drupal\agency_intake\Inquiry;
+use Drupal\webform\WebformSubmissionInterface;
+
+/**
+ * Implements hook_webform_submission_presave().
+ */
+function agency_inquiry_test_webform_submission_presave(WebformSubmissionInterface $submission): void {
+  if ($submission->isNew()) {
+    $form = $submission->getWebform();
+    $submission->setData(Inquiry::normalize(
+      $submission->getData(), [],
+      $form->getElement('intent')['#options'],
+      $form->getElement('platform')['#options'],
+    ));
+  }
+}

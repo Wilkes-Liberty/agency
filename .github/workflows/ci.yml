@@ -648,6 +648,11 @@ jobs:
             if ($xml === false) { exit(1); }
             $required = ["testConcurrentDrainersCommit", "testConcurrentDrainersRollback", "testConcurrentDomainCommit", "testConcurrentDomainRollback", "testInterruptedDrainRetainsIntent", "testDeliveryMarkerFailure", "testSummarySavepointFailure", "testEvidenceHealthAgeAndRollback", "testEvidenceHealthUpgrade", "testEvidenceHealthUnavailable", "testEvidenceHealthTransactionBoundary", "testEvidenceHealthSlowFailure", "testPolicyWriterWaitsForCommit", "testPolicyWriterWaitsForRollback", "testDomainInventoryAfterWaitingWriter", "testDomainInventoryAfterRolledBackWriter", "testCompleteRemovalAndAuthorizedReplay", "testInterruptedBatchLeavesCompletedRemovals", "testWithdrawnRetentionUsesCurrentPolicy", "testConcurrentReferenceCommit", "testConcurrentReferenceRollback", "testConcurrentPolicyCommit", "testEvidenceFailureRollsBackRemoval", "testLostApplicationResponse", "testMissingAndUnrelatedReadsAreIdentical", "testReadsRevalidateIdentityAndEntitlement", "testCoordinatorPermissionAndAssignmentAreRequired"];
             $required = array_merge($required, [
+              "testConfiguredInquiryChoicesAndStoredSubject",
+              "testInquiryValidationAndHistoricalReceipt",
+              "testRemovedInquiryChoicesAreRejected",
+            ]);
+            $required = array_merge($required, [
               "testMultipleProtectedFieldsProduceOneRow",
               "testDeniedWritesOneRowAndUnprotectedWritesNone",
               "testDeniedFieldsUnionPerActorAndSubject",

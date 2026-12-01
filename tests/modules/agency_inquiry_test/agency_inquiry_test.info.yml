@@ -1,0 +1,8 @@
+name: Agency Inquiry Synthetic Host
+type: module
+description: 'Synthetic saved inquiry contract integration.'
+package: Testing
+core_version_requirement: ^10.6 || ^11.3
+dependencies:
+  - agency:agency_intake
+  - webform:webform
