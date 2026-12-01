@@ -234,6 +234,8 @@ jobs:
           # Pin the reviewed Externalauth and OpenID Connect writers. Do not
           # install smtp or postmark_webhooks: those cases skip when absent.
           composer require -W --no-interaction --no-progress \
+            'drupal/address:^2.0' \
+            'drupal/telephone_validation:^2.6' \
             'drupal/config_ignore:^3.4' \
             'drupal/webform:^6.3' \
             'drupal/consumers:^1.24' \
@@ -672,6 +674,18 @@ jobs:
               ]);
             }
             $required = array_merge($required, [
+              "testInstalledContactFieldTypesAndWidgets",
+              "testContactUpgradeIsIdempotent",
+              "testContactUpgradePreservesCurrentAndHistoricalValues",
+              "testContactUpgradeRefusesUnreviewedConversion",
+            ]);
+            if (str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
+              $required[] = "testContactUpgradeRollsBackFailedReplacement";
+              $required[] = "testContactUpgradeWaitsForIndependentWriter";
+              $required[] = "testContactUpgradeRefusesParentTransaction";
+              $required[] = "testContactUpgradeDeferredCommitFailure";
+            }
+            $required = array_merge($required, [
               "testMultipleProtectedFieldsProduceOneRow",
               "testDeniedWritesOneRowAndUnprotectedWritesNone",
               "testDeniedFieldsUnionPerActorAndSubject",
@@ -829,6 +843,10 @@ jobs:
                 "CommercialInquirySourceTest::testReviewedInquiryRejectsChangedSourceAndLinkage",
                 "CommercialInquirySourceTest::testReviewedInquiryEvidenceRollbackAndRetry",
                 "CommercialInquirySourceTest::testReviewedInquiryUsesInspectedDeliveryReference",
+                "CommercialContactFieldsTest::testContactUpgradeRollsBackFailedReplacement",
+                "CommercialContactFieldsTest::testContactUpgradeWaitsForIndependentWriter",
+                "CommercialContactFieldsTest::testContactUpgradeRefusesParentTransaction",
+                "CommercialContactFieldsTest::testContactUpgradeDeferredCommitFailure",
               ];
             }
             foreach ($xml->xpath("//testcase") as $case) {
