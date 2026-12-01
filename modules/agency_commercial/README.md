@@ -105,3 +105,7 @@ The explicitly constructed [billing instruction writer](../../docs/BILLING_INSTR
 records immutable one-off instructions, held dispatch and required audit through
 mapped storage and current source adapters. It does not execute payments or issue
 invoices, and current enrollment remains limited to test environments.
+
+InquiryDraftRecords owns receipt-derived record bounds, contact attribution and
+current inbound flags through the existing draft-record interface. It requires the
+caller transaction and guarded host persistence. See [the intake record contract](../../docs/INQUIRY_DRAFT_RECORDS.md).
