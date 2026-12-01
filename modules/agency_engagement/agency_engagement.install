@@ -5,6 +5,7 @@
  * Empty private client journals. No backfill, roles or provider activation.
  */
 
+use Drupal\agency_engagement\TimeRecords;
 use Drupal\Core\Utility\UpdateException;
 
 /**
@@ -138,6 +139,22 @@ function agency_engagement_schema(): array {
       'primary key' => ['id'],
     ];
   }
+  $schema['agency_time_command'] = [
+    'fields' => [
+      'id' => ['type' => 'serial', 'not null' => TRUE],
+      'actor' => $integer,
+      'operation' => ['type' => 'varchar_ascii', 'length' => 32, 'binary' => TRUE, 'not null' => TRUE],
+      'retry_key' => ['type' => 'varchar_ascii', 'length' => 128, 'binary' => TRUE, 'not null' => TRUE],
+      'digest' => $id,
+      'result' => $text,
+    ],
+    'primary key' => ['id'],
+    'unique keys' => ['scope' => ['actor', 'operation', 'retry_key']],
+  ];
+  $schema['agency_time_mutex'] = [
+    'fields' => ['id' => $integer],
+    'primary key' => ['id'],
+  ];
   return $schema;
 }
 
@@ -149,7 +166,7 @@ function agency_engagement_schema(): array {
  */
 function agency_engagement_update_11001(): void {
   $schema = \Drupal::database()->schema();
-  $tables = agency_engagement_schema();
+  $tables = array_filter(agency_engagement_schema(), static fn(string $name): bool => str_starts_with($name, 'agency_client_access_'), ARRAY_FILTER_USE_KEY);
   foreach ($tables as $name => $definition) {
     if ($schema->tableExists($name)) {
       throw new UpdateException('Agency client journal storage already exists; verify ownership and recover the interrupted update before retrying.');
@@ -158,4 +175,38 @@ function agency_engagement_update_11001(): void {
   foreach ($tables as $name => $definition) {
     $schema->createTable($name, $definition);
   }
+}
+
+/**
+ * Implements hook_install().
+ */
+function agency_engagement_install(): void {
+  \Drupal::database()->insert('agency_time_mutex')->fields(['id' => 1])->execute();
+}
+
+/**
+ * Installs empty native time stores; never adopts existing tables by name.
+ */
+function agency_engagement_update_11002(): void {
+  $schema = \Drupal::database()->schema();
+  $manager = \Drupal::entityTypeManager();
+  $tables = ['agency_time_command', 'agency_time_mutex'];
+  foreach (TimeRecords::TYPES as $type) {
+    $definition = $manager->getDefinition($type);
+    $tables[] = $definition->getBaseTable();
+    $tables[] = $definition->getRevisionTable();
+  }
+  foreach ($tables as $table) {
+    if ($schema->tableExists($table)) {
+      throw new UpdateException('Agency time storage already exists; verify ownership and recover the interrupted update before retrying.');
+    }
+  }
+  foreach (TimeRecords::TYPES as $type) {
+    \Drupal::entityDefinitionUpdateManager()->installEntityType($manager->getDefinition($type));
+  }
+  $definitions = agency_engagement_schema();
+  foreach (['agency_time_command', 'agency_time_mutex'] as $name) {
+    $schema->createTable($name, $definitions[$name]);
+  }
+  agency_engagement_install();
 }
