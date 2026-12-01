@@ -385,6 +385,56 @@ final class CommercialAccountNumbersTest extends KernelTestBase {
   }
 
   /**
+   * Issuance evaluates current stored eligibility after its subject lock.
+   */
+  public function testAccountLockedEligibilityRefreshesCache(): void {
+    $record = $this->record();
+    $this->reload($record);
+    $db = $this->container->get('database');
+    foreach (['entity_test_rev', 'entity_test_rev_revision'] as $table) {
+      $db->update($table)->fields(['user_id' => 0])->condition('id', $record->id())->execute();
+    }
+    $denied = FALSE;
+    try {
+      $this->writer->issue((int) $record->id(), 'synthetic-cache-request');
+    }
+    catch (\RuntimeException $error) {
+      $this->assertStringContainsString('not eligible', $error->getPrevious()?->getMessage() ?? '');
+      $denied = TRUE;
+    }
+    $this->assertTrue($denied, 'A cached eligible subject must not authorize issuance.');
+    $this->assertSame(0, $this->rows('account_registry'));
+    $this->assertSame(0, $this->rows('account_requests'));
+    $this->assertSame(0, $this->rows('account_evidence'));
+  }
+
+  /**
+   * Ordinary saves cannot restore a cached prior account identity.
+   */
+  public function testAccountLockedIdentityRefreshesCache(): void {
+    $record = $this->record();
+    $this->writer->issue((int) $record->id(), 'synthetic-identity-cache');
+    $record = $this->reload($record);
+    $other = $this->createUser([], 'other-subject');
+    $db = $this->container->get('database');
+    foreach (['entity_test_rev', 'entity_test_rev_revision'] as $table) {
+      $db->update($table)->fields(['user_id' => $other->id()])->condition('id', $record->id())->execute();
+    }
+    $denied = FALSE;
+    try {
+      $record->set('name', 'Stale ordinary save')->save();
+    }
+    catch (EntityStorageException $error) {
+      $this->assertStringContainsString('another identity', $error->getMessage());
+      $denied = TRUE;
+    }
+    $this->assertTrue($denied, 'A cached prior identity must not be restored.');
+    $this->assertSame((int) $other->id(), (int) $db->select('entity_test_rev')->fields('entity_test_rev', ['user_id'])->condition('id', $record->id())->execute()->fetchField());
+    $this->assertSame(1, $this->rows('account_registry'));
+    $this->assertSame(1, $this->rows('account_evidence'));
+  }
+
+  /**
    * Creates one independently owned revisioned subject.
    */
   private function record(): ContentEntityInterface {
