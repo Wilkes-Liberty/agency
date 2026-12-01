@@ -115,3 +115,6 @@ It executes no payment. See [commercial billing reviews](../../docs/BILLING_REVI
 
 Current signed-source qualification is available through explicitly constructed
 `SignedBillingEvidence`; see [its mapping and authority contract](../../docs/SIGNED_BILLING_EVIDENCE.md).
+
+[OperatingRunQueue](../../docs/OPERATING_RUN_QUEUE.md) provides explicit durable
+queue composition without activating the default operating-run hatch.

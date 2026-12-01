@@ -762,6 +762,13 @@ jobs:
               "testInquirySourceRejectsUncertainDelivery",
             ]);
             $required = array_merge($required, [
+              "testOperatingQueueClaimAndCompletion",
+              "testOperatingQueueLeaseAndCredential",
+              "testOperatingQueueContextBindingAndBudget",
+              "testOperatingQueueRetryBounds",
+              "testOperatingQueueExpiredAttemptLimit",
+              "testOperatingQueueRequiredEvidenceRollback",
+              "testOperatingQueueEnclosingRollback",
               "testSignedEvidenceDigestAndBytes",
               "testSignedEvidenceTransactionPolicyAndIdentity",
               "testSignedEvidenceProfileAndAccount",
@@ -774,6 +781,8 @@ jobs:
               $required = array_merge($required, [
                 "testAccountDeferredCommitFailureRecovers",
                 "testInquiryRecordIndependentWriter",
+                "testOperatingQueueCommitFailureRecovery",
+                "testOperatingQueueIndependentWriter",
                 "testSignedEvidenceIndependentWriter",
                 "testBillingStatusSubjectAccessEveryPath",
                 "testBillingInstructionEvidenceBinding",
@@ -1016,6 +1025,8 @@ jobs:
                 "IntakeQuarantineReceiptsTest::testQuarantineDeferredCommitFailureRecovers",
                 "CommercialPipelineWritesTest::testPipelineReasonedBackwardMove",
                 "CommercialInquiryRecordsTest::testInquiryRecordIndependentWriter",
+                "CommercialOperatingRunQueueTest::testOperatingQueueCommitFailureRecovery",
+                "CommercialOperatingRunQueueTest::testOperatingQueueIndependentWriter",
                 "CommercialBillingEvidenceTest::testSignedEvidenceIndependentWriter",
                 "CommercialBillingReviewsTest::testBillingStatusSubjectAccessEveryPath",
                 "CommercialBillingReviewsTest::testBillingInstructionEvidenceBinding",
