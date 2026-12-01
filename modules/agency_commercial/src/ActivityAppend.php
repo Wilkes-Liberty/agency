@@ -66,7 +66,9 @@ final class ActivityAppend {
       ]);
       $ids = $storage->getQuery()->accessCheck(FALSE)->condition('idempotency_key', $key)->range(0, 1)->execute();
       if ($ids) {
-        $record = $storage->loadUnchanged(reset($ids));
+        $id = reset($ids);
+        $storage->resetCache([$id]);
+        $record = $storage->loadUnchanged($id);
         if (!$record instanceof ContentEntityInterface) {
           throw new \LogicException('The activity receipt is unavailable.');
         }

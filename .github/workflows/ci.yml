@@ -673,6 +673,8 @@ jobs:
               "testAccountLegacyRegistrationAndSequenceCollision",
               "testAccountLegacyCollisionRollsBackRegistration",
               "testAccountIndependentWriterAndRetry",
+              "testAccountLockedEligibilityRefreshesCache",
+              "testAccountLockedIdentityRefreshesCache",
             ]);
             $required = array_merge($required, [
               "testConfiguredInquiryChoicesAndStoredSubject",
@@ -690,6 +692,8 @@ jobs:
               $required = array_merge($required, [
                 "testAccountDeferredCommitFailureRecovers",
                 "testPipelineMoveAndStaleRevision",
+                "testPipelineLockedStateRefreshesCache",
+                "testActivityReplayRefreshesCurrentAuthorization",
                 "testPipelineActiveStagesRequireNextExit",
                 "testPipelineCommitFailureClearsObservedActivity",
                 "testActivityReceiptFailureRollsBack",
@@ -900,6 +904,8 @@ jobs:
                 "IntakeQuarantineReceiptsTest::testQuarantineDeferredCommitFailureRecovers",
                 "CommercialPipelineWritesTest::testPipelineReasonedBackwardMove",
                 "CommercialPipelineWritesTest::testPipelineMoveAndStaleRevision",
+                "CommercialPipelineWritesTest::testPipelineLockedStateRefreshesCache",
+                "CommercialPipelineWritesTest::testActivityReplayRefreshesCurrentAuthorization",
                 "CommercialPipelineWritesTest::testPipelineActiveStagesRequireNextExit",
                 "CommercialPipelineWritesTest::testPipelineCommitFailureClearsObservedActivity",
                 "CommercialPipelineWritesTest::testActivityReceiptFailureRollsBack",

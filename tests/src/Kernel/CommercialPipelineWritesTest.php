@@ -82,6 +82,61 @@ final class CommercialPipelineWritesTest extends KernelTestBase {
   }
 
   /**
+   * A locked stage read must bypass cached state from before another write.
+   */
+  public function testPipelineLockedStateRefreshesCache(): void {
+    $source = $this->opportunity('inbound');
+    $storage = $this->container->get('entity_type.manager')->getStorage('entity_test_rev');
+    $cached = $storage->load($source->id());
+    if (!$cached instanceof ContentEntityInterface) {
+      throw new \LogicException('Synthetic opportunity must exist.');
+    }
+    $this->assertSame('inbound', $cached->get('stage')->value);
+    $db = $this->container->get('database');
+    foreach (['entity_test_rev', 'entity_test_rev_revision'] as $table) {
+      $db->update($table)->fields(['stage' => 'won'])->condition('id', $source->id())->execute();
+    }
+    try {
+      $this->transitions()->move((int) $source->id(), (int) $source->getRevisionId(), 'qualified', 'Stale stage');
+      $this->fail('A cached opportunity must not reopen a current win.');
+    }
+    catch (\LogicException $error) {
+      $this->assertStringContainsString('after a win', $error->getMessage());
+    }
+    $this->assertSame('won', $db->select('entity_test_rev')->fields('entity_test_rev', ['stage'])->condition('id', $source->id())->execute()->fetchField());
+    $this->assertSame(0, $this->rows('entity_test'));
+    $this->assertSame(0, $this->rows('pipeline_evidence'));
+  }
+
+  /**
+   * Replay authorization must see the current activity rather than its cache.
+   */
+  public function testActivityReplayRefreshesCurrentAuthorization(): void {
+    $values = ['summary' => 'First note', 'opportunity' => 17];
+    $first = $this->activities(NULL, 'entity_test_rev')->append($values, 'synthetic-request-001');
+    $storage = $this->container->get('entity_type.manager')->getStorage('entity_test_rev');
+    $cached = $storage->load($first->id());
+    if (!$cached instanceof ContentEntityInterface) {
+      throw new \LogicException('Synthetic activity must exist.');
+    }
+    $this->assertSame('First note', $cached->get('summary')->value);
+    $db = $this->container->get('database');
+    foreach (['entity_test_rev', 'entity_test_rev_revision'] as $table) {
+      $db->update($table)->fields(['summary' => 'Restricted'])->condition('id', $first->id())->execute();
+    }
+    try {
+      $this->activities(static fn(ContentEntityInterface $record): bool => $record->get('summary')->value !== 'Restricted', 'entity_test_rev')->append($values, 'synthetic-request-001');
+      $this->fail('Replay must authorize the current activity.');
+    }
+    catch (AccessDeniedHttpException) {
+      $this->assertSame(1, $this->rows('entity_test_rev'));
+      $this->assertSame(1, $this->rows('pipeline_activity_requests'));
+      $this->assertSame(1, $this->rows('pipeline_evidence'));
+    }
+    $this->assertSame('Restricted', $db->select('entity_test_rev')->fields('entity_test_rev', ['summary'])->condition('id', $first->id())->execute()->fetchField());
+  }
+
+  /**
    * Holding states retain their actual most recent active revision.
    */
   public function testPipelineHoldingHistoryCannotSkipStages(): void {
@@ -390,11 +445,11 @@ final class CommercialPipelineWritesTest extends KernelTestBase {
   /**
    * Real activity writer with current policy and required evidence ports.
    */
-  private function activities(): ActivityAppend {
+  private function activities(?\Closure $authorize = NULL, string $type = 'entity_test'): ActivityAppend {
     return new ActivityAppend(
       $this->container->get('database'), $this->container->get('entity_type.manager'),
-      $this->container->get('current_user'), fn() => $this->allowed,
-      $this->persist(...), 'entity_test', 'synthetic.activity:', 'pipeline_activity_requests',
+      $this->container->get('current_user'), $authorize ?? fn() => $this->allowed,
+      $this->persist(...), $type, 'synthetic.activity:', 'pipeline_activity_requests',
     );
   }
 

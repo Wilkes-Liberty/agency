@@ -73,3 +73,11 @@ The registry retains historical first-key bindings; do not invent a request-key
 backfill. Both tables and required evidence share the issuance transaction.
 The writer installs no schema or service and does not replace the unavailable
 account-issuance hatch or grant business authority.
+
+Account issuance and account presave guards invalidate persistent entity cache
+after acquiring their subject row lock. Current eligibility and immutable
+identity checks cannot reuse a snapshot from before the lock.
+
+Pipeline stage changes and activity retries also invalidate mapped entity caches
+before reading the serialized current state. Current stored authorization and won
+identity remain authoritative after another connection changes a record.

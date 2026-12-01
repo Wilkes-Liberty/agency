@@ -70,6 +70,8 @@ final class PipelineTransitions {
       if (!$found) {
         throw new \InvalidArgumentException('CRM record is unavailable.');
       }
+      // The SQL lock does not invalidate a previously cached entity.
+      $storage->resetCache([$id]);
       $record = $storage->loadUnchanged($id);
       if (!$record instanceof ContentEntityInterface) {
         throw new \LogicException('Opportunity storage must load content records.');

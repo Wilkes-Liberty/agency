@@ -117,6 +117,7 @@ class AccountNumbers {
     $query->forUpdate();
     $found = $query->execute()->fetchField();
     $storage = $this->entityTypeManager->getStorage($this->type);
+    $storage->resetCache([$profileId]);
     $profile = $found ? $storage->loadUnchanged($profileId) : NULL;
     if (!$profile instanceof ContentEntityInterface || $profile->getEntityTypeId() !== $this->type || $profile->bundle() !== $this->bundle || !$profile->hasField($this->field)) {
       throw new \InvalidArgumentException('A saved eligible account record is required.');
@@ -182,6 +183,7 @@ class AccountNumbers {
       if (!$query->execute()->fetchField()) {
         throw new \LogicException('The saved account record is unavailable.');
       }
+      $this->entityTypeManager->getStorage($this->type)->resetCache([$profile->id()]);
     }
     $original = $profile->isNew() ? NULL : $this->entityTypeManager->getStorage($this->type)->loadUnchanged($profile->id());
     if ($original !== NULL && !$original instanceof ContentEntityInterface) {
