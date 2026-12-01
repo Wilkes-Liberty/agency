@@ -706,6 +706,7 @@ jobs:
             $required = array_merge($required, [
               "testRecordEditPreservesHistoryAndRejectsStale",
               "testRecordEditRechecksBothActorModes",
+              "testRecordEditRefreshesLockedSnapshot",
               "testRecordEditRefusesProtectedFields",
               "testRecordEditRefusesMissingAndUnmapped",
               "testRecordEditEvidenceFailureRollsBack",
