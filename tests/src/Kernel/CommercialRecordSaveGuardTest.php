@@ -121,7 +121,6 @@ final class CommercialRecordSaveGuardTest extends KernelTestBase {
     $record = $this->opportunity();
     $stale = clone $record;
     $revision = $record->getRevisionId();
-    $record->setNewRevision(TRUE);
     $record->set('name', 'Current')->save();
     $this->refused($stale->set('name', 'Stale overwrite'), 'Reload before saving');
     $storage = $this->container->get('entity_type.manager')->getStorage('entity_test_rev');
@@ -149,10 +148,28 @@ final class CommercialRecordSaveGuardTest extends KernelTestBase {
     $record = $this->opportunity();
     $this->refused((clone $record)->set('stage', 'won'), 'controlled action');
     $this->refused((clone $record)->set('won_client', 1), 'controlled action');
+    foreach (['transition', 'agent_transition'] as $operation) {
+      $this->context->operation = $operation;
+      foreach (['won_client', 'sow_document', 'sow_revision'] as $field) {
+        $this->refused((clone $record)->set($field, 1), 'controlled action');
+      }
+    }
     $this->context->operation = 'transition';
     $record->setNewRevision(TRUE);
     $record->set('stage', 'qualified')->save();
     $this->assertSame('qualified', $this->fresh($record)->get('stage')->value);
+    $this->context->operation = 'edit';
+    $contact = EntityTest::create(['name' => 'Synthetic contact', 'email' => 'Person@Example.invalid']);
+    $contact->save();
+    foreach (['transition', 'agent_transition', 'convert'] as $operation) {
+      $this->context->operation = $operation;
+      $this->refused((clone $contact)->set('merged_into', 999), 'controlled action');
+      if ($operation !== 'convert') {
+        $this->refused((clone $contact)->set('client_user', 1), 'controlled action');
+      }
+    }
+    $contact->set('client_user', 1)->save();
+    $this->assertSame(1, (int) $this->fresh($contact)->get('client_user')->target_id);
   }
 
   /**

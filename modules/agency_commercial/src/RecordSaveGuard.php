@@ -79,6 +79,9 @@ final class RecordSaveGuard {
     if ($original && (int) $record->getLoadedRevisionId() !== (int) $original->getRevisionId()) {
       throw new \LogicException('This record changed. Reload before saving.');
     }
+    if ($original && $record->getEntityType()->isRevisionable()) {
+      $record->setNewRevision(TRUE);
+    }
     if ($original && ($original->uuid() !== $record->uuid() || $original->get('created')->value != $record->get('created')->value)) {
       throw new \LogicException('CRM identity and creation time cannot be changed.');
     }
@@ -132,26 +135,31 @@ final class RecordSaveGuard {
     elseif ($kind === 'activity' && ($agent || trim((string) ($this->revisionReason)($record)) === '')) {
       throw new \LogicException('Activity corrections require an operator revision reason.');
     }
-    if (!in_array($operation, [
-      'transition',
-      'convert',
-      'agent_transition',
-    ], TRUE)) {
-      foreach ($protected as $field) {
-        $before = $original && !$original->get($field)->isEmpty() ? $original->get($field)->getValue() : [];
-        $after = $record->get($field)->isEmpty() ? [] : $record->get($field)->getValue();
-        if (!$original && $field === 'stage' && $record->get($field)->value === 'inbound') {
-          continue;
-        }
-        if (!$original && $kind === 'activity') {
-          continue;
-        }
-        if ($operation === 'merge' && $kind === 'contact' && in_array($field, ['merged_into', 'merge_token'], TRUE)) {
-          continue;
-        }
-        if ($before != $after) {
-          throw new \LogicException('Use the controlled action to change protected CRM fields.');
-        }
+    foreach ($protected as $field) {
+      $before = $original && !$original->get($field)->isEmpty() ? $original->get($field)->getValue() : [];
+      $after = $record->get($field)->isEmpty() ? [] : $record->get($field)->getValue();
+      if (!$original && $field === 'stage' && $record->get($field)->value === 'inbound') {
+        continue;
+      }
+      if (!$original && $kind === 'activity') {
+        continue;
+      }
+      if ($kind === 'opportunity' && $field === 'stage' && in_array($operation, ['transition', 'agent_transition'], TRUE)) {
+        continue;
+      }
+      if ($operation === 'convert' && (($kind === 'opportunity' && in_array($field, [
+        'stage',
+        'won_client',
+        'sow_document',
+        'sow_revision',
+      ], TRUE)) || ($kind === 'contact' && $field === 'client_user'))) {
+        continue;
+      }
+      if ($operation === 'merge' && $kind === 'contact' && in_array($field, ['merged_into', 'merge_token'], TRUE)) {
+        continue;
+      }
+      if ($before != $after) {
+        throw new \LogicException('Use the controlled action to change protected CRM fields.');
       }
     }
     if ($original && $kind === 'opportunity' && $original->get('stage')->value === 'won' && $operation !== 'convert') {

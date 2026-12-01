@@ -9,7 +9,9 @@ evidence adapters.
 Invoke it inside the entity storage transaction. For an existing entity it
 locks the installed base row, clears cached snapshots and reloads current
 storage. Both the stored and proposed record must pass current authorization.
-Loaded revision, UUID and creation time are immutable across ordinary saves.
+The loaded revision must match current storage; every existing revisionable
+record receives a new revision even when the direct caller did not request one.
+UUID and creation time are immutable across ordinary saves.
 Missing SQL storage and missing mapped rows refuse.
 
 Contact email normalization and merged-contact tombstones, receipt-owned
@@ -32,3 +34,7 @@ immutable identity, controlled fields, receipt attribution, tombstones, activity
 corrections, parent denial, required-evidence rollback and independent writers.
 The current-read regression updates both stored base and revision values; it
 fails when a locked read is allowed to reuse its prior persistent cache.
+
+Transition contexts exempt only an opportunity stage. Conversion exempts only
+the opportunity win/document fields and the linked contact client identity. Other
+protected fields keep their comparisons, regardless of the operation label.
