@@ -24,7 +24,7 @@ The supported transaction helper also recovers a failed deferred PostgreSQL
 commit without swallowing the original error. `lock()` requires an enclosing
 transaction and never presents a nontransactional read as writer exclusion.
 
-Nine real SQL/revision cases cover history preservation, stale tokens, current
+Ten real SQL/revision cases cover history preservation, stale tokens, current
 permission denial for both actor modes, protected fields, missing/unmapped
 records, required evidence failure, deferred commit recovery, independent writer
 exclusion, enclosing rollback and savepoint rollback followed by root commit. The deferred-constraint case is PostgreSQL-only;
@@ -35,3 +35,8 @@ and machine authorization, attribution and identity guards, reference validation
 revision reason/actor metadata and its audit adapter. Pipeline conversion,
 signed-document decisions and invoice/billing composition are separate
 responsibilities. This change does not claim their extraction is complete.
+
+Locked reads clear persistent entity cache before loading current storage, so
+current authorization cannot be evaluated against a pre-lock cached record.
+The regression changes both the stored base and revision values and refuses
+the attempted edit without creating evidence.
