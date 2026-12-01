@@ -1,0 +1,23 @@
+<?php
+
+/**
+ * @file
+ * Synthetic receipt fields independent of a host form provider.
+ */
+
+use Drupal\Core\Entity\EntityTypeInterface;
+use Drupal\Core\Field\BaseFieldDefinition;
+
+/**
+ * Implements hook_entity_base_field_info().
+ */
+function agency_quarantine_test_entity_base_field_info(EntityTypeInterface $type): array {
+  if ($type->id() !== 'entity_test') {
+    return [];
+  }
+  return [
+    'intake_state' => BaseFieldDefinition::create('string')->setDefaultValue('received'),
+    'intake_quarantined_at' => BaseFieldDefinition::create('integer'),
+    'in_draft' => BaseFieldDefinition::create('boolean')->setDefaultValue(FALSE),
+  ];
+}

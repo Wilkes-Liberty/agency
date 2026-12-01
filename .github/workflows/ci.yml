@@ -737,6 +737,19 @@ jobs:
               ]);
             }
             $required = array_merge($required, [
+              "testQuarantineClassificationPreservesStoredState",
+              "testQuarantineDraftCompletionAndReleaseGuard",
+              "testQuarantineReleasePermissionAndReplay",
+              "testQuarantineEvidenceFailureRollsBackReceiptAndIntent",
+              "testQuarantineIndependentWriterLock",
+              "testQuarantineOuterTransactionRefusesRelease",
+              "testQuarantineDraftCyclePreservesQuarantine",
+              "testQuarantineDraftCyclePreservesRelease",
+            ]);
+            if (str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
+              $required[] = "testQuarantineDeferredCommitFailureRecovers";
+            }
+            $required = array_merge($required, [
               "testInstalledContactFieldTypesAndWidgets",
               "testContactUpgradeIsIdempotent",
               "testContactUpgradePreservesCurrentAndHistoricalValues",
@@ -899,6 +912,7 @@ jobs:
               $allowedSkips = [
                 "CommercialAccountNumbersTest::testAccountDeferredCommitFailureRecovers",
                 "CommercialConversionTest::testConversionDeferredCommitFailureRecovers",
+                "IntakeQuarantineReceiptsTest::testQuarantineDeferredCommitFailureRecovers",
                 "CommercialPipelineWritesTest::testPipelineReasonedBackwardMove",
                 "CommercialPipelineWritesTest::testPipelineMoveAndStaleRevision",
                 "CommercialPipelineWritesTest::testPipelineActiveStagesRequireNextExit",
