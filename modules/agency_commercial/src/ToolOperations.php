@@ -105,6 +105,22 @@ final class ToolOperations {
   }
 
   /**
+   * Validates nested service fields against the same flat tool vocabulary.
+   */
+  public static function validateFields(string $operation, array $fields): void {
+    if (!in_array($operation, [
+      'contact_create', 'contact_update', 'opportunity_update',
+      'opportunity_create', 'activity_create',
+    ], TRUE)) {
+      throw new \InvalidArgumentException('Unknown CRM field operation.');
+    }
+    $allowed = array_diff_key(self::allowedKeys($operation), array_fill_keys(['id', 'revision', 'request'], TRUE));
+    if (array_diff_key($fields, $allowed)) {
+      throw new \InvalidArgumentException('Unknown or protected CRM field.');
+    }
+  }
+
+  /**
    * Returns the allowed input names for one operation.
    *
    * @param string $operation
