@@ -91,6 +91,32 @@ final class InstructionReleasePolicy {
   }
 
   /**
+   * Validates a bounded transport response against the exact sent instruction.
+   *
+   * No arbitrary remote body fields or error messages become stored outcomes.
+   */
+  public function response(int $status, array $body, array $claim): array {
+    $obligation = $body['obligationId'] ?? NULL;
+    $version = $body['version'] ?? NULL;
+    $valid = is_string($obligation)
+      && preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/D', $obligation)
+      && is_int($version) && $version >= 1 && $version <= 2147483647
+      && isset($claim['id'], $claim['version'])
+      && ($body['instructionId'] ?? NULL) === $claim['id']
+      && ($body['instructionVersion'] ?? NULL) === $claim['version'];
+    $outcome = $this->outcome([
+      'http_status' => $status,
+      'error' => $body['error'] ?? NULL,
+      'obligation_valid' => $valid,
+    ]);
+    $accepted = $outcome['state'] === 'accepted';
+    return $outcome + [
+      'obligation_id' => $accepted ? $obligation : NULL,
+      'obligation_version' => $accepted ? $version : NULL,
+    ];
+  }
+
+  /**
    * Maps a scripted payment response onto a dispatch outcome.
    *
    * @param array<string, mixed> $facts
