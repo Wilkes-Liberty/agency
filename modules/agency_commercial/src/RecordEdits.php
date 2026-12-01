@@ -78,9 +78,8 @@ final class RecordEdits {
       $record = $this->lock($type, $id, $revision);
       $storage = $this->entities->getStorage($type);
       $this->database->transactionManager()->addPostTransactionCallback(static function (bool $success) use ($storage, $id): void {
-        if (!$success) {
-          $storage->resetCache([$id]);
-        }
+        // A caller may roll back a savepoint and still commit the root.
+        $storage->resetCache([$id]);
       });
       if (!(($this->authorize)($record, $agent))) {
         throw new AccessDeniedHttpException('CRM record is not editable.');

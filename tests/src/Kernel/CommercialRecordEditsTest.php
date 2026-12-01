@@ -186,6 +186,25 @@ final class CommercialRecordEditsTest extends KernelTestBase {
   }
 
   /**
+   * A committed root cannot retain observations from a rolled-back savepoint.
+   */
+  public function testRecordEditCallerSavepointRollbackClearsCache(): void {
+    $source = $this->source();
+    $db = $this->container->get('database');
+    $root = $db->startTransaction();
+    $savepoint = $db->startTransaction('caller_savepoint');
+    $this->observe = TRUE;
+    $this->writer()->update('entity_test_rev', (int) $source->id(), (int) $source->getRevisionId(), ['name' => 'Nested']);
+    $this->assertSame('Nested', $this->storage()->load($source->id())->label());
+    $savepoint->rollBack();
+    unset($savepoint);
+    unset($root);
+    $this->assertSame('Original', $this->storage()->load($source->id())->label());
+    $this->assertSame((int) $source->getRevisionId(), (int) $this->storage()->load($source->id())->getRevisionId());
+    $this->assertSame(0, $this->evidenceCount());
+  }
+
+  /**
    * Creates the original revision.
    */
   private function source(): EntityTestRev {

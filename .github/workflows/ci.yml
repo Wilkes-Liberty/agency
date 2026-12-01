@@ -682,6 +682,7 @@ jobs:
               "testRecordEditEvidenceFailureRollsBack",
               "testRecordEditIndependentWriterExclusion",
               "testRecordEditJoinsCallerRollback",
+              "testRecordEditCallerSavepointRollbackClearsCache",
             ]);
             if (str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
               $required[] = "testRecordEditDeferredCommitFailureRecovers";

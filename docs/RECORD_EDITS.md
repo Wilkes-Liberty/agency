@@ -18,15 +18,16 @@ operation name: ordinary edits use only `edit` or `agent_edit`.
 A root operation completes its database commit before returning. A nested edit
 joins the caller's transaction; returning does not make it durable. The caller
 must finish that root before reporting success. Failed writes clear the observed
-record cache; failed outer transactions clear it when the root transaction ends.
+record cache. Every root completion clears it, including a committed root after
+a caller rolled back a savepoint.
 The supported transaction helper also recovers a failed deferred PostgreSQL
 commit without swallowing the original error. `lock()` requires an enclosing
 transaction and never presents a nontransactional read as writer exclusion.
 
-Eight real SQL/revision cases cover history preservation, stale tokens, current
+Nine real SQL/revision cases cover history preservation, stale tokens, current
 permission denial for both actor modes, protected fields, missing/unmapped
 records, required evidence failure, deferred commit recovery, independent writer
-exclusion and enclosing rollback. The deferred-constraint case is PostgreSQL-only;
+exclusion, enclosing rollback and savepoint rollback followed by root commit. The deferred-constraint case is PostgreSQL-only;
 the remaining cases must execute on every supported database/core lane.
 
 The installed host retains field definitions, its editable-field list, ordinary
