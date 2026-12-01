@@ -1032,6 +1032,19 @@ jobs:
               "testFailedBatchIsAtomic with data set \"outbox insert failure\"",
             ];
             $required = array_merge($required, [
+              "testClientRequestRetry",
+              "testClientRequestAuthority",
+              "testClientRequestPreparationAuthorityDrift",
+              "testClientRequestEvidenceRollback",
+              "testClientRequestCancellation",
+              "testClientRequestDenialAuditOutage",
+              "testClientRequestOlderIntent",
+              "testClientRequestOuterRollback",
+              "testClientRequestInspection",
+              "testClientRequestConcurrentRetry",
+              "testClientRequestInvalidMapping",
+            ]);
+            $required = array_merge($required, [
               "testHygieneBoundedRecoveryAndPrivacy",
               "testHygieneDisableAndChangedThreshold",
               "testHygieneBackoffCeiling",

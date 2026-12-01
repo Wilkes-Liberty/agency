@@ -1,0 +1,401 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Drupal\Tests\agency\Kernel;
+
+use Drupal\agency\Storage\TransactionScope;
+use Drupal\agency_engagement\ClientAccess\RequestJournal;
+use Drupal\Core\Database\Database;
+use Drupal\Core\Database\DatabaseExceptionWrapper;
+use Drupal\KernelTests\KernelTestBase;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+
+/**
+ * Qualifies durable preparation and denial against real installed SQL tables.
+ *
+ * Failure modes: authority loss, retry collisions, partial evidence writes,
+ * stale cancellation, denied-state rollback, audit outage and outer rollback.
+ *
+ * @group agency
+ * @runTestsInSeparateProcesses
+ */
+#[Group('agency')]
+#[RunTestsInSeparateProcesses]
+final class ClientRequestJournalTest extends KernelTestBase {
+
+  /**
+   * {@inheritdoc}
+   */
+  protected static $modules = ['system', 'user', 'key', 'encrypt', 'audit_chain', 'agency', 'agency_engagement'];
+
+  /**
+   * Whether current authority remains available.
+   */
+  private bool $authorized = TRUE;
+  /**
+   * The current request actor.
+   */
+  private int $actor = 7;
+  /**
+   * Whether evidence persistence fails after a partial write.
+   */
+  private bool $auditFailure = FALSE;
+  /**
+   * Explicit installed fixture table mappings.
+   */
+  private array $tables = [];
+
+  /**
+   * {@inheritdoc}
+   */
+  protected function setUp(): void {
+    parent::setUp();
+    $id = ['type' => 'varchar', 'length' => 64, 'not null' => TRUE];
+    $integer = ['type' => 'int', 'not null' => TRUE, 'default' => 0];
+    $text = ['type' => 'text', 'size' => 'big', 'not null' => TRUE];
+    $state = ['type' => 'varchar', 'length' => 32, 'not null' => TRUE];
+    $definitions = [
+      'request' => [
+        'fields' => [
+          'id' => $id,
+          'key_hash' => $id,
+          'digest' => $id,
+          'uid' => $integer,
+          'profile_id' => $integer,
+          'requester' => $integer,
+          'revision' => $integer,
+          'state' => $state,
+          'payload' => $text,
+        ],
+        'unique keys' => ['key_hash' => ['key_hash']],
+      ],
+      'operation' => ['fields' => ['id' => $id, 'request_id' => $id, 'state' => $state]],
+      'grant' => [
+        'fields' => [
+          'id' => $id,
+          'request_id' => $id,
+          'state' => $state,
+          'version' => $integer,
+          'audit_pending' => $integer,
+          'denied_by' => $integer,
+          'denied_at' => $integer,
+        ],
+      ],
+      'generation' => ['fields' => ['id' => $id, 'request_id' => $id, 'number' => $integer, 'state' => $state]],
+      'notification' => ['fields' => ['id' => $id, 'generation_id' => $id, 'state' => $state]],
+      'identity' => ['fields' => ['id' => $id, 'uid' => $integer, 'verified' => $integer]],
+      'outbox' => [
+        'fields' => [
+          'id' => $id,
+          'request_id' => $id,
+          'kind' => $state,
+          'state' => $state,
+          'payload' => $text,
+        ],
+      ],
+      'audit' => ['fields' => ['id' => $id, 'operation' => $state, 'request_id' => $id]],
+    ];
+    foreach ($definitions as $name => $definition) {
+      $this->tables[$name] = 'client_fixture_' . $name;
+      $this->container->get('database')->schema()->createTable($this->tables[$name], $definition + ['primary key' => ['id']]);
+    }
+  }
+
+  /**
+   * Exact retries retain identity; changed payload or requester is refused.
+   */
+  public function testClientRequestRetry(): void {
+    $journal = $this->journal();
+    $id = $journal->prepare('fixture-request-key', $this->payload());
+    self::assertSame($id, $journal->prepare('fixture-request-key', $this->payload()));
+    self::assertSame(1, $this->rowCount('request'));
+    self::assertSame(1, $this->rowCount('audit'));
+    self::assertSame('needs_context', $journal->inspect($id)['state']);
+    self::assertSame(1, (int) $journal->receipt($id)['revision']);
+    foreach ([FALSE, TRUE] as $changedActor) {
+      $this->actor = $changedActor ? 8 : 7;
+      try {
+        $journal->prepare('fixture-request-key', $this->payload($changedActor ? '' : 'changed@example.invalid'));
+        self::fail('Conflicting retry was accepted.');
+      }
+      catch (\DomainException) {
+        self::assertSame(1, $this->rowCount('request'));
+        self::assertSame(1, $this->rowCount('audit'));
+      }
+    }
+    $this->expectException(\DomainException::class);
+    $journal->receipt($id);
+  }
+
+  /**
+   * Each command rechecks authority, including an existing exact retry.
+   */
+  public function testClientRequestAuthority(): void {
+    $journal = $this->journal();
+    $id = $journal->prepare('fixture-request-key', $this->payload());
+    $this->authorized = FALSE;
+    foreach ([
+      fn() => $journal->prepare('fixture-request-key', $this->payload()),
+      fn() => $journal->inspect($id),
+      fn() => $journal->receipt($id),
+      fn() => $journal->cancel($id, 1),
+    ] as $operation) {
+      try {
+        $operation();
+        self::fail('Revoked current authority was accepted.');
+      }
+      catch (AccessDeniedHttpException) {
+        self::assertSame('needs_context', $this->row('request', $id)['state']);
+        self::assertSame(1, $this->rowCount('audit'));
+      }
+    }
+  }
+
+  /**
+   * Authority lost during payload preparation cannot authorize a later write.
+   */
+  public function testClientRequestPreparationAuthorityDrift(): void {
+    try {
+      $this->journal()->prepare('fixture-request-key', function (): array {
+        $this->authorized = FALSE;
+        return ($this->payload())();
+      });
+      self::fail('Authority lost while preparing context was accepted.');
+    }
+    catch (AccessDeniedHttpException) {
+      self::assertSame(0, $this->rowCount('request'));
+      self::assertSame(0, $this->rowCount('audit'));
+    }
+  }
+
+  /**
+   * A database error in required preparation evidence rolls back everything.
+   */
+  public function testClientRequestEvidenceRollback(): void {
+    $this->auditFailure = TRUE;
+    try {
+      $this->journal()->prepare('fixture-request-key', $this->payload());
+      self::fail('Required preparation evidence failure was hidden.');
+    }
+    catch (DatabaseExceptionWrapper) {
+      self::assertSame(0, $this->rowCount('request'));
+      self::assertSame(0, $this->rowCount('audit'));
+    }
+  }
+
+  /**
+   * Cancellation revokes generations and work under the expected revision.
+   */
+  public function testClientRequestCancellation(): void {
+    $journal = $this->journal();
+    $id = $journal->prepare('fixture-request-key', $this->payload());
+    $this->pending($id);
+    $journal->cancel($id, 1);
+    self::assertSame('cancelled', $this->row('request', $id)['state']);
+    self::assertSame(2, (int) $this->row('request', $id)['revision']);
+    self::assertSame('revoked', $this->row('grant', $id)['state']);
+    self::assertSame(2, (int) $this->row('grant', $id)['version']);
+    self::assertSame('cancelled', $this->row('operation', $id)['state']);
+    self::assertSame('revoked', $this->row('generation', 'generation-a')['state']);
+    self::assertSame('revoked', $this->row('generation', 'generation-b')['state']);
+    self::assertSame('cancelled', $this->row('outbox', 'prepare-intent')['state']);
+    self::assertSame(0, (int) $this->row('grant', $id)['audit_pending']);
+    try {
+      $journal->cancel($id, 1);
+      self::fail('Stale cancellation was accepted.');
+    }
+    catch (\DomainException) {
+      self::assertSame(2, (int) $this->row('grant', $id)['version']);
+    }
+  }
+
+  /**
+   * Failed delivery leaves denial and its immutable retryable intent intact.
+   */
+  public function testClientRequestDenialAuditOutage(): void {
+    $journal = $this->journal();
+    $id = $journal->prepare('fixture-request-key', $this->payload());
+    $this->pending($id);
+    $this->auditFailure = TRUE;
+    $journal->cancel($id, 1);
+    self::assertSame('cancelled', $this->row('request', $id)['state']);
+    self::assertSame('revoked', $this->row('grant', $id)['state']);
+    self::assertSame(1, (int) $this->row('grant', $id)['audit_pending']);
+    self::assertSame(7, (int) $this->row('grant', $id)['denied_by']);
+    $intent = $this->container->get('database')->select($this->tables['outbox'], 'o')->fields('o')
+      ->condition('kind', 'audit_intent')->execute()->fetchAssoc();
+    self::assertSame('queued', $intent['state']);
+    self::assertSame([
+      'operation' => 'invite.revoked',
+      'metadata' => [
+        'actor_uid' => 7,
+        'revision_id' => 2,
+        'decision_at' => 123456,
+      ],
+    ], json_decode($intent['payload'], TRUE, 512, JSON_THROW_ON_ERROR));
+    self::assertSame(1, $this->rowCount('audit'));
+  }
+
+  /**
+   * Successful newer evidence cannot erase an older undelivered denial.
+   */
+  public function testClientRequestOlderIntent(): void {
+    $journal = $this->journal();
+    $id = $journal->prepare('fixture-request-key', $this->payload());
+    $this->pending($id);
+    $this->insert('outbox', [
+      'id' => 'older-denial',
+      'request_id' => $id,
+      'kind' => 'audit_intent',
+      'state' => 'queued',
+      'payload' => '{}',
+    ]);
+    $journal->cancel($id, 1);
+    self::assertSame(1, (int) $this->row('grant', $id)['audit_pending']);
+    self::assertSame('queued', $this->row('outbox', 'older-denial')['state']);
+    self::assertSame(2, $this->rowCount('audit'));
+  }
+
+  /**
+   * The caller's outer rollback retracts provisional preparation and denial.
+   */
+  public function testClientRequestOuterRollback(): void {
+    $database = $this->container->get('database');
+    $journal = $this->journal();
+    $outer = $database->startTransaction();
+    $journal->prepare('fixture-request-key', $this->payload());
+    $outer->rollBack();
+    self::assertSame(0, $this->rowCount('request'));
+    $id = $journal->prepare('fixture-request-key', $this->payload());
+    $outer = $database->startTransaction();
+    $journal->cancel($id, 1);
+    $outer->rollBack();
+    self::assertSame('needs_context', $this->row('request', $id)['state']);
+    self::assertSame(0, $this->rowCount('outbox'));
+    self::assertSame(1, $this->rowCount('audit'));
+  }
+
+  /**
+   * Inspection minimizes state without exposing immutable private payloads.
+   */
+  public function testClientRequestInspection(): void {
+    $journal = $this->journal();
+    $id = $journal->prepare('fixture-request-key', $this->payload());
+    $this->pending($id);
+    $this->insert('identity', ['id' => 'binding', 'uid' => 0, 'verified' => 1]);
+    $this->insert('notification', ['id' => 'notification', 'generation_id' => 'generation-b', 'state' => 'unknown']);
+    $state = $journal->inspect($id);
+    self::assertEqualsCanonicalizing([
+      'id', 'state', 'revision', 'operation', 'grant', 'generation', 'notification', 'binding',
+    ], array_keys($state));
+    self::assertSame('generation-b', $state['generation']['id']);
+    self::assertSame(['state' => 'unknown'], $state['notification']);
+    self::assertSame('verified', $state['binding']);
+    self::assertArrayNotHasKey('payload', $state);
+    self::assertSame(1, $this->rowCount('audit'));
+  }
+
+  /**
+   * Competing independent preparation cannot duplicate an uncommitted key.
+   */
+  public function testClientRequestConcurrentRetry(): void {
+    $database = $this->container->get('database');
+    Database::addConnectionInfo('client_contender', 'default', $database->getConnectionOptions());
+    $other = Database::getConnection('default', 'client_contender');
+    $other->query($other->driver() === 'pgsql' ? "SET lock_timeout = '250ms'" : 'SET innodb_lock_wait_timeout = 1');
+    $outer = $database->startTransaction();
+    try {
+      $id = $this->journal()->prepare('fixture-request-key', $this->payload());
+      $journal = new RequestJournal($other, array_diff_key($this->tables, ['audit' => 1]), fn() => 7, static function (): void {}, fn() => 123456);
+      try {
+        $journal->prepare('fixture-request-key', $this->payload());
+        self::fail('A competing uncommitted request was duplicated.');
+      }
+      catch (DatabaseExceptionWrapper $error) {
+        self::assertMatchesRegularExpression('/lock timeout|Lock wait timeout/', $error->getMessage());
+      }
+      TransactionScope::commit($outer);
+      self::assertSame($id, $journal->prepare('fixture-request-key', $this->payload()));
+      self::assertSame(1, $this->rowCount('request'));
+    }
+    finally {
+      $outer?->rollBack();
+      Database::closeConnection('default', 'client_contender');
+    }
+  }
+
+  /**
+   * Mapping and payload shape mistakes cannot reach storage.
+   */
+  public function testClientRequestInvalidMapping(): void {
+    $this->expectException(\InvalidArgumentException::class);
+    new RequestJournal($this->container->get('database'), ['request' => 'unsafe table'], fn() => 7, static function (): void {}, fn() => 123456);
+  }
+
+  /**
+   * Returns a freshly authorized journal with transactional evidence.
+   */
+  private function journal(): RequestJournal {
+    $database = $this->container->get('database');
+    return new RequestJournal($database, array_diff_key($this->tables, ['audit' => 1]), function (): int {
+      if (!$this->authorized) {
+        throw new AccessDeniedHttpException();
+      }
+      return $this->actor;
+    }, function (string $operation, string $id) use ($database): void {
+      $this->insert('audit', ['id' => bin2hex(random_bytes(16)), 'operation' => $operation, 'request_id' => $id]);
+      if ($this->auditFailure) {
+        $database->query('SELECT * FROM {missing_client_evidence_fixture}');
+      }
+    }, fn() => 123456);
+  }
+
+  /**
+   * Supplies host-reviewed payload without installing any transport.
+   */
+  private function payload(string $destination = ''): \Closure {
+    return fn() => ['uid' => 0, 'profile_id' => 0, 'destination' => $destination, 'policy' => 'fixture-policy'];
+  }
+
+  /**
+   * Creates pending state at the existing installed mapping boundary.
+   */
+  private function pending(string $id): void {
+    $this->insert('grant', ['id' => $id, 'request_id' => $id, 'state' => 'pending', 'version' => 1]);
+    $this->insert('operation', ['id' => $id, 'request_id' => $id, 'state' => 'queued']);
+    $this->insert('generation', ['id' => 'generation-a', 'request_id' => $id, 'number' => 1, 'state' => 'consumed']);
+    $this->insert('generation', ['id' => 'generation-b', 'request_id' => $id, 'number' => 2, 'state' => 'active']);
+    $this->insert('outbox', [
+      'id' => 'prepare-intent',
+      'request_id' => $id,
+      'kind' => 'prepare',
+      'state' => 'queued',
+      'payload' => '{}',
+    ]);
+  }
+
+  /**
+   * Inserts an explicit fixture without changing installation defaults.
+   */
+  private function insert(string $table, array $fields): void {
+    $this->container->get('database')->insert($this->tables[$table])->fields($fields)->execute();
+  }
+
+  /**
+   * Reads committed physical state without entity-cache mediation.
+   */
+  private function row(string $table, string $id): array {
+    return $this->container->get('database')->select($this->tables[$table], 'r')->fields('r')->condition('id', $id)->execute()->fetchAssoc();
+  }
+
+  /**
+   * Counts physical effects of a refused or rolled-back operation.
+   */
+  private function rowCount(string $table): int {
+    return (int) $this->container->get('database')->select($this->tables[$table])->countQuery()->execute()->fetchField();
+  }
+
+}
