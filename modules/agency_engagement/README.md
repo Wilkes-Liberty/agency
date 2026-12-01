@@ -315,6 +315,29 @@ The journal records uncertainty and advances the worker fence before the host
 verifies the existing provider operation; it does not retry fresh provisioning.
 The expired-preparation display hint grants no execution authority. A late old
 worker cannot complete or overwrite the new recovery attempt.
+
+### Retained client Profile replacement
+
+`ClientAccess\ProfileReplacementJournal` archives the exact prior request and
+grant before submitting replacement Profile context for fresh approval. It
+requires one retained terminal grant, one verified identity, current review
+revision/digest, no competing preparation and no unknown invitation delivery.
+The verified issuer and subject cannot change. Active or consumed invitations
+are revoked; the grant remains suspended or revoked.
+
+Hosts supply current Profile/account facts, original-Profile absence, current
+operator authority, configured language and exact external authentication binding.
+Required evidence uses the same database connection. The journal locks the
+request before host context, checks immutable callback baselines and rolls back
+history and business changes together on failure. It neither creates a Profile
+nor reactivates access, and installation registers no new provider.
+
+Profile replacement preserves the original preparation digest and requester in
+an immutable retry receipt before overwriting current context. Existing inbox
+association receipts stay unchanged. For earlier direct preparations, the first
+retained context history supplies the original identity; corrupt receipts or
+history refuse instead of adopting a later payload as the original retry.
+
 ## Hourly invoice drafts
 
 `TimeInvoiceDraft` validates explicit merchant terms and builds immutable draft
