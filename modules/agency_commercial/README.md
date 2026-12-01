@@ -73,3 +73,8 @@ The registry retains historical first-key bindings; do not invent a request-key
 backfill. Both tables and required evidence share the issuance transaction.
 The writer installs no schema or service and does not replace the unavailable
 account-issuance hatch or grant business authority.
+
+`RecordEdits` supplies mapped revision-checked ordinary edits through explicit
+current-authorization and guarded-save/evidence adapters. It preserves installed
+storage and field allowlists; it registers no replacement service or authority.
+See [the record edit contract](../../docs/RECORD_EDITS.md).

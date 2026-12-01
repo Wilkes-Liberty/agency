@@ -1,0 +1,108 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Drupal\agency_commercial;
+
+use Drupal\Core\Database\Connection;
+use Drupal\Core\Entity\ContentEntityInterface;
+use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+
+/**
+ * Mapped commercial edits with revision exclusion and guarded persistence.
+ */
+final class RecordEdits {
+
+  /**
+   * Constructs a writer over explicitly mapped installed entity types.
+   *
+   * @param \Drupal\Core\Database\Connection $database
+   *   Connection shared by entity storage and required evidence.
+   * @param \Drupal\Core\Entity\EntityTypeManagerInterface $entities
+   *   Installed entity definitions and storage.
+   * @param array<string, list<string>> $editable
+   *   Trusted type-to-editable-field map, never supplied by request input.
+   * @param \Closure $authorize
+   *   Current authorization for the locked record and actor mode.
+   * @param \Closure $persist
+   *   Guarded save and required evidence in this connection, receiving record,
+   *   operation and revision reason. Throws on failure; no external effects.
+   */
+  public function __construct(
+    private readonly Connection $database,
+    private readonly EntityTypeManagerInterface $entities,
+    private readonly array $editable,
+    private readonly \Closure $authorize,
+    private readonly \Closure $persist,
+  ) {}
+
+  /**
+   * Locks an existing mapped record and checks its optimistic revision token.
+   */
+  public function lock(string $type, int $id, int $revision): ContentEntityInterface {
+    if (!array_key_exists($type, $this->editable)) {
+      throw new \InvalidArgumentException('Unknown CRM record type.');
+    }
+    if (!$this->database->inTransaction()) {
+      throw new \LogicException('Record locking requires an enclosing transaction.');
+    }
+    $definition = $this->entities->getDefinition($type);
+    $table = $definition->getBaseTable();
+    $idKey = $definition->getKey('id');
+    if (!$table || !$idKey || !$definition->getKey('revision') || !$definition->getRevisionTable()) {
+      throw new \LogicException('Record edits require revisioned SQL content storage.');
+    }
+    $query = $this->database->select($table, 'r')->fields('r', [$idKey])->condition($idKey, $id);
+    $query->forUpdate();
+    if (!$query->execute()->fetchField()) {
+      throw new \InvalidArgumentException('CRM record is unavailable.');
+    }
+    $record = $this->entities->getStorage($type)->loadUnchanged($id);
+    if (!$record instanceof ContentEntityInterface) {
+      throw new \LogicException('Record storage must return content entities.');
+    }
+    if ((int) $record->getRevisionId() !== $revision) {
+      throw new \LogicException('This record changed. Reload before saving.');
+    }
+    return $record;
+  }
+
+  /**
+   * Saves only mapped fields through the authorized host invariant boundary.
+   */
+  public function update(string $type, int $id, int $revision, array $values, bool $agent = FALSE, string $reason = ''): ContentEntityInterface {
+    $transaction = $this->database->startTransaction();
+    $storage = NULL;
+    try {
+      $record = $this->lock($type, $id, $revision);
+      $storage = $this->entities->getStorage($type);
+      $this->database->transactionManager()->addPostTransactionCallback(static function (bool $success) use ($storage, $id): void {
+        if (!$success) {
+          $storage->resetCache([$id]);
+        }
+      });
+      if (!(($this->authorize)($record, $agent))) {
+        throw new AccessDeniedHttpException('CRM record is not editable.');
+      }
+      // Validate the full field set before mutating the loaded record.
+      foreach (array_keys($values) as $field) {
+        if (!in_array($field, $this->editable[$type], TRUE)) {
+          throw new \InvalidArgumentException('Unknown or protected CRM field.');
+        }
+      }
+      foreach ($values as $field => $value) {
+        $record->set($field, $value);
+      }
+      ($this->persist)($record, $agent ? 'agent_edit' : 'edit', $reason);
+      IntakeTransaction::commit($transaction);
+      return $record;
+    }
+    catch (\Throwable $error) {
+      IntakeTransaction::rollBack($this->database, $transaction);
+      $storage?->resetCache([$id]);
+      throw $error;
+    }
+  }
+
+}
