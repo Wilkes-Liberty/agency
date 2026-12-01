@@ -213,3 +213,5 @@ Module bugs and feature requests belong in the
 
 - [Jeremy Michael Cerda](https://www.drupal.org/u/jmcerda) — <jmcerda@wilkesliberty.com>
 - Wilkes & Liberty, LLC — [wilkesliberty.com](https://wilkesliberty.com)
+
+Completed recommendations can use the explicit [operating review store](docs/OPERATING_RUN_REVIEWS.md). Review dispositions do not approve business actions.

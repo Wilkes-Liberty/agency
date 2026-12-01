@@ -762,6 +762,11 @@ jobs:
               "testInquirySourceRejectsUncertainDelivery",
             ]);
             $required = array_merge($required, [
+              "testOperatingReviewsReadsAndDenial",
+              "testOperatingReviewsExactDecision",
+              "testOperatingReviewsDecisionDenials",
+              "testOperatingReviewsEvidenceFailure",
+              "testOperatingReviewsEnclosingRollback",
               "testOperatingQueueUnreclaimedExpiry",
               "testOperatingQueueClaimAndCompletion",
               "testOperatingQueueLeaseAndCredential",
@@ -782,6 +787,8 @@ jobs:
               $required = array_merge($required, [
                 "testAccountDeferredCommitFailureRecovers",
                 "testInquiryRecordIndependentWriter",
+                "testOperatingReviewsCommitFailure",
+                "testOperatingReviewsIndependentWriter",
                 "testOperatingQueueCommitFailureRecovery",
                 "testOperatingQueueIndependentWriter",
                 "testSignedEvidenceIndependentWriter",
@@ -1026,6 +1033,8 @@ jobs:
                 "IntakeQuarantineReceiptsTest::testQuarantineDeferredCommitFailureRecovers",
                 "CommercialPipelineWritesTest::testPipelineReasonedBackwardMove",
                 "CommercialInquiryRecordsTest::testInquiryRecordIndependentWriter",
+                "CommercialOperatingRunReviewsTest::testOperatingReviewsCommitFailure",
+                "CommercialOperatingRunReviewsTest::testOperatingReviewsIndependentWriter",
                 "CommercialOperatingRunQueueTest::testOperatingQueueCommitFailureRecovery",
                 "CommercialOperatingRunQueueTest::testOperatingQueueIndependentWriter",
                 "CommercialBillingEvidenceTest::testSignedEvidenceIndependentWriter",
