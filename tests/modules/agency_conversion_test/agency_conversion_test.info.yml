@@ -1,0 +1,7 @@
+name: Agency conversion test
+type: module
+description: Synthetic revisioned conversion records.
+package: Testing
+core_version_requirement: ^10.6 || ^11.3
+dependencies:
+  - drupal:entity_test
