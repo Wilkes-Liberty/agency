@@ -5,8 +5,8 @@ revision before permission evaluation and mutation. Source-language stage labels
 are supplied by the host; active stages precede `won`, whose write belongs to the
 separate conversion contract. Lost and parked records consult their latest active
 stored revision before advancing, so holding states cannot bypass service stages.
-Active stages advance exactly one exit; same-stage and backward active writes
-refuse. Reasoned lost/parked reopening retains the history bound. The stage write
+Forward moves advance exactly one exit; reasoned backward corrections are
+allowed. Same-stage writes refuse. Lost/parked reopening retains the history bound. The stage write
 and required activity append share one transaction. A failed outer commit clears
 both opportunity and activity caches, including rows observed by nested write
 hooks before rollback.
@@ -31,7 +31,7 @@ connection. Both adapters finish their owned transaction scope before returning
 and recover failed PostgreSQL commits before a retry. An enclosing transaction
 continues to own its overall commit.
 
-Thirteen real-storage cases cover stale revision rejection, history-aware reopening,
+Fourteen real-storage cases cover stale revision rejection, backward correction, history-aware reopening,
 conversion refusal, revoked access, evidence rollback and retry, exact activity
 replay, spoofed fields, an independent writer and deferred COMMIT failure. The
 same cases run on Drupal 10.6 and current Drupal with PostgreSQL 16.
