@@ -1,0 +1,7 @@
+manage staff documents:
+  title: 'Manage synthetic staff documents'
+  restrict access: true
+
+manage client documents:
+  title: 'Manage synthetic client documents'
+  restrict access: true
