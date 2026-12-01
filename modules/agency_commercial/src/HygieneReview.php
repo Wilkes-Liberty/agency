@@ -188,8 +188,8 @@ final class HygieneReview {
     if ($ids && $phase === 'opportunities') {
       $work['counts']['opportunities'] += count($ids);
       foreach (['due', 'parked_due', 'stalled'] as $queue) {
-        $filtered = $storage->getQuery()->accessCheck(FALSE)->condition($id, array_values($ids), 'IN');
-        (new OpportunityQueueFilter())->apply($filtered, $queue, $work['started_at'], $work['stalled_days']);
+        $filtered = (new OpportunityQueueFilter())->query($storage, $queue, $work['started_at'], $work['stalled_days'])
+          ->accessCheck(FALSE)->condition($id, array_values($ids), 'IN');
         $work['counts'][$queue] += (int) $filtered->count()->execute();
       }
     }

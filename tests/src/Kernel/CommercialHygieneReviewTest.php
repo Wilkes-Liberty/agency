@@ -229,16 +229,26 @@ final class CommercialHygieneReviewTest extends KernelTestBase {
     $this->opportunity('won', $this->now - 40 * 86400);
     $this->opportunity('inbound', $this->now, '2099-01-01T00:00:00');
     $filter = new OpportunityQueueFilter();
+    $storage = $this->container->get('entity_type.manager')->getStorage('entity_test_rev');
     foreach (['all' => 4, 'due' => 1, 'parked_due' => 1, 'stalled' => 1, 'active' => 2] as $name => $expected) {
-      $query = $this->container->get('entity_type.manager')->getStorage('entity_test_rev')->getQuery()->accessCheck(FALSE);
-      $filter->apply($query, $name, $this->now, 30);
+      $query = $filter->query($storage, $name, $this->now, 30)->accessCheck(FALSE);
       $this->assertCount($expected, $query->execute());
+      $query->condition('id', 9999);
+      $this->assertSame([], $query->execute());
     }
-    $query = $this->container->get('entity_type.manager')->getStorage('entity_test_rev')->getQuery()->accessCheck(FALSE)->condition('id', 9999);
-    $filter->apply($query, 'active', $this->now, 30);
-    $this->assertSame([], $query->execute());
+    // Existing query roots cannot enter the API. Scope uses its AND root.
+    $outside = $storage->getQuery('OR')->accessCheck(FALSE)->condition('id', 9999);
+    try {
+      // Deliberately wrong input exercises the native type boundary.
+      // @phpstan-ignore argument.type
+      $filter->query($outside, 'due', $this->now, 30);
+      $this->fail('An arbitrary query root must not enter the filter.');
+    }
+    catch (\TypeError) {
+      $this->assertSame([], $outside->execute());
+    }
     $this->expectException(\InvalidArgumentException::class);
-    $filter->apply($query, 'unknown', $this->now, 30);
+    $filter->query($storage, 'unknown', $this->now, 30);
   }
 
   /**

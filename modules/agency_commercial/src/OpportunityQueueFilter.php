@@ -4,24 +4,26 @@ declare(strict_types=1);
 
 namespace Drupal\agency_commercial;
 
+use Drupal\Core\Entity\EntityStorageInterface;
 use Drupal\Core\Entity\Query\QueryInterface;
 
 /**
- * Shared queue predicates; callers retain access, ordering and result limits.
+ * Creates AND-root queue queries; callers add access, scope and result limits.
  */
 final class OpportunityQueueFilter {
 
   public const QUEUES = ['all', 'due', 'parked_due', 'stalled', 'active'];
 
   /**
-   * Applies a documented queue without widening an existing query's access.
+   * Creates a safe root; accepting arbitrary OR-root queries would widen scope.
    */
-  public function apply(QueryInterface $query, string $queue, int $asOf, int $stalledDays): void {
+  public function query(EntityStorageInterface $storage, string $queue, int $asOf, int $stalledDays): QueryInterface {
     if (!in_array($queue, self::QUEUES, TRUE) || $stalledDays < 1 || $stalledDays > 365) {
       throw new \InvalidArgumentException('Unknown CRM opportunity queue.');
     }
+    $query = $storage->getQuery('AND');
     if ($queue === 'all') {
-      return;
+      return $query;
     }
     $query->condition('stage', $queue === 'parked_due' ? ['parked'] : [
       'inbound', 'qualified', 'discovery', 'proposal', 'negotiation', 'sow',
@@ -32,6 +34,7 @@ final class OpportunityQueueFilter {
     elseif ($queue === 'stalled') {
       $query->condition('changed', $asOf - $stalledDays * 86400, '<=');
     }
+    return $query;
   }
 
 }

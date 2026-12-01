@@ -26,9 +26,13 @@ Status requires current record-view permission, and billing counts require an
 additional current permission. Disabled configuration performs no review work.
 The worker sends no messages and makes no commercial decisions.
 
-Callers of `OpportunityQueueFilter` retain access restrictions, ordering and page
-limits. The filter only adds predicates for all, due, parked-due, stalled or
-active opportunities. It never grants access or removes an existing scope.
+Call `OpportunityQueueFilter::query()` with the installed entity storage. It
+creates an AND-root query for all, due, parked-due, stalled or active opportunities.
+Callers must then set access checking, scope, ordering and page limits on that
+query. Arbitrary existing queries are deliberately not accepted: Drupal exposes
+no portable root-conjunction getter, and adding conditions to an OR root could
+widen the caller scope. Nested OR scope groups can be added under the returned
+AND root. Creating a query grants no access.
 
 Installed kernel coverage exercises bounded recovery, privacy, disabled runs,
 threshold changes, backoff, stale profile caches and queue scope on both database
