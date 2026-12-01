@@ -1060,6 +1060,14 @@ jobs:
               "testPrivateProviderFailure",
               "testPrivateAuthorizationWithdrawal",
             ]);
+            $required = array_merge($required, [
+              "testToolListingScope",
+              "testToolListingDenials",
+              "testToolChecklistFreshness",
+              "testToolChecklistDuplicateRefusal",
+              "testToolChecklistManagerScope",
+              "testToolQueryCredentialDrift",
+            ]);
             $allowedSkips = [
               "CommercialOperatingRunQueueTest::testOperatingQueueCurrentClaimSnapshot",
               "CommercialOperatingRunQueueTest::testOperatingQueueCurrentOwnedSnapshot",
