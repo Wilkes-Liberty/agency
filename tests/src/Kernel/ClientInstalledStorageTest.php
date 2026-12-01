@@ -7,9 +7,11 @@ namespace Drupal\Tests\agency\Kernel;
 use Drupal\agency_engagement\ClientAccess\AcceptanceJournal;
 use Drupal\agency_engagement\ClientAccess\ApprovalJournal;
 use Drupal\agency_engagement\ClientAccess\DispatchJournal;
+use Drupal\agency_engagement\ClientAccess\CurrentReadScope;
 use Drupal\agency_engagement\ClientAccess\NotificationJournal;
 use Drupal\agency_engagement\ClientAccess\RequestJournal;
 use Drupal\Core\Extension\ModuleUninstallValidatorException;
+use Drupal\Core\Database\Transaction\TransactionManagerBase;
 use Drupal\KernelTests\KernelTestBase;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -52,6 +54,9 @@ final class ClientInstalledStorageTest extends KernelTestBase {
     $this->container->get('module_handler')->loadInclude('agency_engagement', 'install');
     $this->assertCount(10, agency_engagement_schema());
     $this->installSchema('agency_engagement', array_keys(agency_engagement_schema()));
+    $schema = $this->container->get('database')->schema();
+    $this->assertTrue($schema->indexExists('agency_client_access_outbox', 'request_kind_state'));
+    $this->assertTrue($schema->indexExists('agency_client_access_inbox', 'request_state'));
   }
 
   /**
@@ -115,7 +120,9 @@ final class ClientInstalledStorageTest extends KernelTestBase {
     $delivery = $dispatch->complete($id, $attempt['fence'], [
       'issuer' => 'https://issuer.example.invalid',
       'subject' => 'Subject',
-    ], static fn(string $generation): string => 'capture:' . $generation);
+    ], static fn(string $generation): string => str_repeat('référence-', 16) . $generation);
+    $storedReference = $db->select('agency_client_access_notification', 'n')->fields('n', ['provider_ref'])->condition('id', $delivery['generation'])->execute()->fetchField();
+    $this->assertSame(str_repeat('référence-', 16) . $delivery['generation'], $storedReference);
     $this->refuses(fn() => $dispatch->resend($id, 3, static fn(): string => 'another-reference'));
     $notifications->receipt($id, $delivery['generation'], 'accepted', $delivery['attempt']);
     $acceptance = new AcceptanceJournal($db, $this->tables(['request', 'grant', 'generation', 'identity']), FALSE, fn(): int => $this->actor, $validate, $evidence, $clock);
@@ -152,7 +159,7 @@ final class ClientInstalledStorageTest extends KernelTestBase {
    */
   public function testPrincipalUniqueness(): void {
     $db = $this->container->get('database');
-    foreach (['Subject', 'subject', 'sübject'] as $i => $subject) {
+    foreach (['Subject', 'subject', 'sübject', 'Subject ', 'Subject  ', str_repeat('😀', 255)] as $i => $subject) {
       $db->insert('agency_client_access_identity')->fields([
         'id' => (string) $i,
         'issuer' => 'https://issuer.example.invalid',
@@ -160,13 +167,40 @@ final class ClientInstalledStorageTest extends KernelTestBase {
         'uid' => $i + 1,
       ])->execute();
     }
-    $this->assertSame('3', (string) $db->select('agency_client_access_identity')->countQuery()->execute()->fetchField());
+    $this->assertSame('6', (string) $db->select('agency_client_access_identity')->countQuery()->execute()->fetchField());
     $this->refuses(fn() => $db->insert('agency_client_access_identity')->fields([
       'id' => 'duplicate',
       'issuer' => 'https://issuer.example.invalid',
       'subject' => 'Subject',
       'uid' => 99,
     ])->execute());
+  }
+
+  /**
+   * A replacement root cannot inherit the lost phase's validation permission.
+   */
+  public function testLostScopeRefusesAndCleansUp(): void {
+    $db = $this->container->get('database');
+    $replacement = NULL;
+    $manager = $db->transactionManager();
+    if (!$manager instanceof TransactionManagerBase) {
+      $this->fail('Qualification requires the supported SQL transaction manager.');
+    }
+    $this->refuses(function () use ($db, $manager, &$replacement): void {
+      CurrentReadScope::run($db, function () use ($db, $manager, &$replacement): void {
+        $this->assertTrue(CurrentReadScope::contains($db));
+        $manager->commitAll();
+        $replacement = $db->startTransaction();
+        $this->assertFalse(CurrentReadScope::contains($db));
+      });
+    });
+    $this->assertFalse(CurrentReadScope::contains($db));
+    if ($replacement !== NULL) {
+      $replacement->rollBack();
+      unset($replacement);
+    }
+    $this->assertSame('recovered', CurrentReadScope::run($db, static fn(): string => 'recovered'));
+    $this->assertFalse(CurrentReadScope::contains($db));
   }
 
   /**

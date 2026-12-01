@@ -15,6 +15,14 @@ function agency_engagement_schema(): array {
   $integer = ['type' => 'int', 'not null' => TRUE, 'default' => 0];
   $text = ['type' => 'text', 'size' => 'big', 'not null' => TRUE];
   $state = ['type' => 'varchar', 'length' => 32, 'not null' => TRUE];
+  // MySQL binary collations can pad strings; VARBINARY preserves every byte.
+  // The byte capacity retains the PostgreSQL 255-character UTF-8 contract.
+  $principal = [
+    'type' => 'varchar',
+    'length' => 255,
+    'mysql_type' => 'VARBINARY(1020)',
+    'not null' => TRUE,
+  ];
   $tables = [];
   $tables['request'] = [
     'fields' => [
@@ -74,7 +82,7 @@ function agency_engagement_schema(): array {
     'unique keys' => ['request_number' => ['request_id', 'number']],
   ];
   $tables['notification'] = [
-    'fields' => ['id' => $id, 'generation_id' => $id, 'state' => $state, 'provider_ref' => $id],
+    'fields' => ['id' => $id, 'generation_id' => $id, 'state' => $state, 'provider_ref' => $text],
     'unique keys' => ['generation' => ['generation_id']],
   ];
   $tables['grant'] = [
@@ -95,13 +103,8 @@ function agency_engagement_schema(): array {
   $tables['identity'] = [
     'fields' => [
       'id' => $id,
-      'issuer' => ['type' => 'varchar', 'length' => 255, 'not null' => TRUE, 'binary' => TRUE],
-      'subject' => [
-        'type' => 'varchar',
-        'length' => 255,
-        'not null' => TRUE,
-        'binary' => TRUE,
-      ],
+      'issuer' => $principal,
+      'subject' => $principal,
       'uid' => $integer,
       'verified' => $integer,
       'simulation' => $integer,
@@ -110,14 +113,15 @@ function agency_engagement_schema(): array {
   ];
   $tables['outbox'] = [
     'fields' => ['id' => $id, 'request_id' => $id, 'kind' => $state, 'state' => $state, 'payload' => $text],
+    'indexes' => ['request_kind_state' => ['request_id', 'kind', 'state']],
   ];
   // Verified provider-origin signals. No token, credential or mailbox.
   $tables['inbox'] = [
     'fields' => [
       'id' => $id,
-      'event_id' => ['type' => 'varchar', 'length' => 128, 'not null' => TRUE, 'binary' => TRUE],
-      'issuer' => ['type' => 'varchar', 'length' => 255, 'not null' => TRUE, 'binary' => TRUE],
-      'subject' => ['type' => 'varchar', 'length' => 255, 'not null' => TRUE, 'binary' => TRUE],
+      'event_id' => ['type' => 'varchar', 'length' => 128, 'mysql_type' => 'VARBINARY(512)', 'not null' => TRUE],
+      'issuer' => $principal,
+      'subject' => $principal,
       'source_time' => ['type' => 'int', 'size' => 'big', 'not null' => TRUE, 'default' => 0],
       'digest' => $id,
       'request_id' => $id,
@@ -125,7 +129,7 @@ function agency_engagement_schema(): array {
       'actor' => $integer,
     ],
     'unique keys' => ['event' => ['event_id']],
-    'indexes' => ['principal' => ['issuer', 'subject']],
+    'indexes' => ['principal' => ['issuer', 'subject'], 'request_state' => ['request_id', 'state']],
   ];
   $schema = [];
   foreach ($tables as $name => $table) {
