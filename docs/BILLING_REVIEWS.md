@@ -33,3 +33,31 @@ connections, covering retries, stale/current evidence, permission denial, review
 revocation, conditional facts, outage revocation, audit failure, failed COMMIT,
 caller rollback and subject-wide writer exclusion. PostgreSQL-specific cases are
 explicitly required in CI and are not represented as MySQL qualification.
+
+## Current review reads
+
+`reviewId`, `inspect` and `status` use the same subject-wide lock as review
+writes, then check current read authorization. The supplied profile access and
+snapshot adapters retain installed field permissions. Status rechecks the latest
+approved decision, current evidence and current reviewer; policy/evidence
+refusals return false, while access denial and infrastructure failures propagate.
+
+Every read explicitly finishes its owned transaction scope before returning its
+result. A deferred commit failure cannot become a successful token, snapshot or
+status. Nested calls join the caller transaction and keep its outer lifetime.
+Qualification covers current denial and changed reviewer/evidence, real deferred
+PostgreSQL failure and independent lock contention during authorization.
+
+`instructionEvidence` runs inside the caller's transaction and binds the exact
+latest approved review to its original opportunity. Its source adapter returns
+`facts` plus separately authorized `tax_present` and `po_present`; the returned
+instruction facts retain their existing shape, with the original review attached.
+Operator paths additionally invoke the permission-filtered snapshot. Machine
+paths recheck the stored reviewer's current authority without impersonation.
+
+`collection` owns its read transaction, resolves one subject through the supplied
+lookup, and verifies current profile UUID, canonical account number, evidence,
+reviewer and conditional facts. It returns only allow, deny or unavailable.
+Infrastructure or deferred commit failure returns unavailable, never allow.
+Status checks subject access before exposing every result, including absent or
+revoked approval and policy refusal, while preserving evidence lock order.
