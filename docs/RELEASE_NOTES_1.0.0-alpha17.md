@@ -5,8 +5,8 @@ notification persistence behind mapped journals. It follows alpha16 at
 `071cd53d6aab81c13761ee62319447b8798ce198`.
 
 Inventory date: 2026-12-01. Candidate source tip:
-`4aa3a3df20f861f3041720b1cf1630b4a8efe43b`. Approval #180 and denial recovery #181
-are merged; notification #182 is included and must merge before this preparation.
+`5e32590ebaf95bd814431eddd4a9ef0fdae4e7d7`. Approval #180, denial recovery #181
+and notification #182 are merged on the default branch.
 
 ## Included changes
 
@@ -41,10 +41,14 @@ corrected. PHP standards and static analysis pass.
 The corrected composed retained host suite passes 165 collected cases and 3,205
 assertions, with four external cases skipped there. The separate external suite
 passes all four cases and 94 assertions without skips against a fresh disposable
-identity service. These are source qualification results. The complete supported
-matrix, required checks and review must pass on the final preparation commit;
-its downloaded Composer archive must match that commit and pass applicable host
-qualification before adoption.
+identity service. The candidate Composer archive was also installed and passed
+those full host and external suites. Its 456 selected runtime/configuration files match
+the qualified source, and unrelated locked dependencies are unchanged. A fresh
+minimal installed client fixture passes all 17 local request/denial checks with
+external execution disabled; its unconfigured audit delivery remains pending,
+so that probe is not signed-delivery or provider-transfer acceptance. The final
+preparation must pass the complete supported matrix, required checks and review,
+and its downloaded archive must match the qualified runtime before tagging.
 
 The journals use explicitly mapped installed tables and host callbacks. They
 install no tables, register no providers, authenticate no identity provider and
