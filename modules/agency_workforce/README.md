@@ -172,3 +172,32 @@ redemption.
 The policy and history check are unregistered. Writer adoption requires
 independent assurance of lease-holder exclusion, recoverable file
 disposition, retry, and audit failure behavior.
+
+## Signed-document state and lease storage
+
+`SignedDocument\StateMachine` operates on an explicitly supplied installed SQL
+mapping table. It owns legal state edges, expected-state compare-and-set,
+database-clock expiry, exclusive attach-lease acquisition/reclaim and terminal
+open-slot release. It updates exactly one row to report success. It does not
+start or complete a transaction; the caller owns the enclosing evidence and
+attachment transaction. `DocumentState` exposes the retained protocol values.
+
+The mapped table must supply `id`, `state`, `expires_at`, `open_slot`,
+`lease_until` and `lease_file_hash`. Supplemental transition values are limited
+to `idempotency_key`, `file_sha256`, `signed_at`, `signer_count` and
+`lease_file_hash`; identity, expiry and state controls cannot be overwritten by
+that payload. PostgreSQL and MySQL are supported. Invalid mappings are refused
+before SQL. Application timestamps never decide expiry or lease reclaim.
+
+This is an internal storage primitive, not an authorization service. The caller
+must supply current permission/subject checks, verified document evidence,
+protected attachment, required audit and entity-cache invalidation. Only the
+lease holder may request attaching completion or failure; this primitive does
+not authenticate that holder. Live leases prevent another worker from reclaiming
+or revoking a mapping. It registers no provider or public route, creates no
+mapping table and transfers no installed record authority.
+
+Real-storage qualification covers stale/illegal transitions, expiry, lease
+contention from an independent connection, reclaim, rollback of terminal slot
+release and protected-column denial. Retained adapters keep their existing
+mapping, mutant, scan and protected-attachment integration coverage.
