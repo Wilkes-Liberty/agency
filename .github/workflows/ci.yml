@@ -120,6 +120,7 @@ jobs:
             'drupal/agency:1.x-dev' \
             'drush/drush:^13' \
             'drupal/core-dev:~11.4.0' \
+            'drupal/webform:^6.3' \
             'phpstan/phpstan:^2' \
             'phpstan/extension-installer:^1.4' \
             'mglaman/phpstan-drupal:^2' \
@@ -233,6 +234,7 @@ jobs:
           # install smtp or postmark_webhooks: those cases skip when absent.
           composer require -W --no-interaction --no-progress \
             'drupal/config_ignore:^3.4' \
+            'drupal/webform:^6.3' \
             'drupal/consumers:^1.24' \
             'drupal/entity:^1.8' \
             'drupal/externalauth:2.0.15' \
