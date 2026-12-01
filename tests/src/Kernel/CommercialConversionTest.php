@@ -299,7 +299,9 @@ final class CommercialConversionTest extends KernelTestBase {
     $source = $this->source();
     $won = $this->convert($source);
     $restricted = $this->fresh('entity_test_rev', $source->id());
-    $restricted->set('name', 'Restricted current owner')->save();
+    foreach (['entity_test_rev', 'entity_test_rev_revision'] as $table) {
+      $this->container->get('database')->update($table)->fields(['name' => 'Restricted current owner'])->condition('id', $restricted->id())->execute();
+    }
     $seen = NULL;
     $writer = $this->writer(function (?ContentEntityInterface $record = NULL) use (&$seen): bool {
       $seen = $record;

@@ -93,6 +93,22 @@ final class CommercialRecordEditsTest extends KernelTestBase {
   }
 
   /**
+   * A locked read must not authorize a stale persistent entity snapshot.
+   */
+  public function testRecordEditRefreshesLockedSnapshot(): void {
+    $source = $this->source();
+    $this->storage()->loadUnchanged($source->id());
+    $db = $this->container->get('database');
+    foreach (['entity_test_rev', 'entity_test_rev_revision'] as $table) {
+      $db->update($table)->fields(['name' => 'Restricted'])->condition('id', $source->id())->execute();
+    }
+    $writer = $this->writer(static fn(ContentEntityInterface $record): bool => $record->label() !== 'Restricted');
+    $this->refused(fn() => $writer->update('entity_test_rev', (int) $source->id(), (int) $source->getRevisionId(), ['name' => 'Forbidden overwrite']), AccessDeniedHttpException::class);
+    $this->assertSame('Restricted', $this->storage()->loadUnchanged($source->id())->label());
+    $this->assertSame(0, $this->evidenceCount());
+  }
+
+  /**
    * A mixed update containing a protected field cannot partially apply.
    */
   public function testRecordEditRefusesProtectedFields(): void {
@@ -248,10 +264,10 @@ final class CommercialRecordEditsTest extends KernelTestBase {
   /**
    * Supplies the mapped storage and guarded save/evidence adapter.
    */
-  private function writer(): RecordEdits {
+  private function writer(?\Closure $authorize = NULL): RecordEdits {
     $db = $this->container->get('database');
     return new RecordEdits($db, $this->container->get('entity_type.manager'), ['entity_test_rev' => ['name']],
-      fn(ContentEntityInterface $record, bool $agent): bool => $this->allowed,
+      $authorize ?? fn(ContentEntityInterface $record, bool $agent): bool => $this->allowed,
       function (ContentEntityInterface $record, string $operation, string $reason) use ($db): void {
         $record->setNewRevision(TRUE);
         $record->save();
