@@ -139,6 +139,68 @@ final class EngagementEntryReadsTest extends KernelTestBase {
   }
 
   /**
+   * A selected non-default revision must survive projection unchanged.
+   */
+  public function testTimeReadHistoricalDrift(): void {
+    $entry = $this->entry();
+    $id = (int) $entry->id();
+    $revision = (int) $entry->getRevisionId();
+    $entry->setNewRevision(TRUE);
+    $entry->set('name', 'Current work')->save();
+    $database = $this->container->get('database');
+    foreach (['mutation', 'deletion'] as $change) {
+      $this->duringProjection = function () use ($database, $revision, $change): void {
+        if ($change === 'mutation') {
+          $database->update('entity_test_rev_revision')->fields(['name' => 'Changed history'])->condition('revision_id', $revision)->execute();
+        }
+        else {
+          $database->delete('entity_test_rev_revision')->condition('revision_id', $revision)->execute();
+        }
+      };
+      try {
+        $this->reader()->read($id, $revision);
+        self::fail('Changed or deleted history was disclosed.');
+      }
+      catch (AccessDeniedHttpException) {
+        self::assertSame('Original private work', $database->select('entity_test_rev_revision', 'r')->fields('r', ['name'])->condition('revision_id', $revision)->execute()->fetchField());
+      }
+    }
+  }
+
+  /**
+   * A transaction-only override cannot hide behind the session default.
+   */
+  public function testTimeReadTransactionIsolationOverride(): void {
+    $entry = $this->entry();
+    $database = $this->container->get('database');
+    if ($database->driver() === 'mysql') {
+      $database->query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    }
+    $outer = $database->startTransaction();
+    if ($database->driver() === 'pgsql') {
+      // PostgreSQL's Drupal query wrapper adds an exception savepoint; SET
+      // TRANSACTION must address the actual root, outside that subtransaction.
+      $client = $database->getClientConnection();
+      self::assertInstanceOf(\PDO::class, $client);
+      $client->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    }
+    $database->select('entity_test_rev')->countQuery()->execute()->fetchField();
+    try {
+      try {
+        $this->reader()->read((int) $entry->id());
+        self::fail('Transaction-only repeatable snapshot was accepted.');
+      }
+      catch (\LogicException $error) {
+        self::assertStringContainsString('current', $error->getMessage());
+        self::assertTrue($database->inTransaction());
+      }
+    }
+    finally {
+      $outer->rollBack();
+    }
+  }
+
+  /**
    * A prepared result never escapes changed authority or changed source.
    */
   public function testTimeReadProjectionDrift(): void {
@@ -188,7 +250,18 @@ final class EngagementEntryReadsTest extends KernelTestBase {
     $database = $this->container->get('database');
     $outer = $database->startTransaction();
     $created = $this->entry();
-    self::assertSame((int) $created->id(), $this->reader()->read((int) $created->id())['id']);
+    if ($database->driver() === 'mysql') {
+      try {
+        $this->reader()->read((int) $created->id());
+        self::fail('An unverifiable MySQL outer transaction was accepted.');
+      }
+      catch (\LogicException $error) {
+        self::assertStringContainsString('owned MySQL root', $error->getMessage());
+      }
+    }
+    else {
+      self::assertSame((int) $created->id(), $this->reader()->read((int) $created->id())['id']);
+    }
     self::assertTrue($database->inTransaction());
     $outer->rollBack();
     self::assertSame(1, (int) $database->select('entity_test_rev')->countQuery()->execute()->fetchField());

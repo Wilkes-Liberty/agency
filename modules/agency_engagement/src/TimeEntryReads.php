@@ -65,18 +65,16 @@ final class TimeEntryReads {
     return $this->within(function (int $actor) use ($id, $revision): array {
       $record = $this->current($id, $actor);
       $snapshot = $this->snapshot($record);
+      $historical = NULL;
       if ($revision !== NULL) {
-        $storage = $this->entities->getStorage($this->mapping['type']);
-        if (!$storage instanceof RevisionableStorageInterface) {
-          throw new \LogicException('Private time storage cannot load revisions.');
-        }
-        $record = $storage->loadRevision($revision);
-        if (!$record instanceof ContentEntityInterface || (int) $record->id() !== $id) {
-          throw new AccessDeniedHttpException();
-        }
+        $record = $this->revision($id, $revision);
+        $historical = $this->revisionSnapshot($record);
       }
       $result = ($this->project)($record);
       $this->unchanged($id, $actor, $snapshot);
+      if ($revision !== NULL && $this->revisionSnapshot($this->revision($id, $revision)) !== $historical) {
+        throw new AccessDeniedHttpException();
+      }
       return $result;
     });
   }
@@ -115,6 +113,14 @@ final class TimeEntryReads {
    * Serializes current authority and completes the owned read scope explicitly.
    */
   private function within(\Closure $read): array {
+    if ($this->database->driver() === 'mysql') {
+      // Session variables do not disclose transaction-only overrides. Own the
+      // root and explicitly select its isolation; refuse unverifiable nesting.
+      if ($this->database->inTransaction()) {
+        throw new \LogicException('Private time current reads require an owned MySQL root transaction.');
+      }
+      $this->database->query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+    }
     $transaction = $this->database->startTransaction();
     try {
       $this->requireCurrentReads();
@@ -141,7 +147,8 @@ final class TimeEntryReads {
     $driver = $this->database->driver();
     $isolation = match ($driver) {
       'pgsql' => $this->database->query('SHOW transaction_isolation')->fetchField(),
-      'mysql' => $this->database->query('SELECT @@transaction_isolation')->fetchField(),
+      // Established for this owned root immediately before startTransaction().
+      'mysql' => 'read committed',
       default => '',
     };
     $isolation = strtolower(str_replace('-', ' ', (string) $isolation));
@@ -149,7 +156,38 @@ final class TimeEntryReads {
       || ($driver === 'mysql' && in_array($isolation, ['read committed', 'serializable'], TRUE))) {
       return;
     }
-    throw new \LogicException('Private time needs current reads: PostgreSQL READ COMMITTED or MySQL READ COMMITTED/SERIALIZABLE.');
+    throw new \LogicException('Private time needs current reads: PostgreSQL READ COMMITTED or an owned MySQL READ COMMITTED root.');
+  }
+
+  /**
+   * Reloads selected history after invalidating all caches for its entity.
+   */
+  private function revision(int $id, int $revision): ContentEntityInterface {
+    $storage = $this->entities->getStorage($this->mapping['type']);
+    if (!$storage instanceof RevisionableStorageInterface) {
+      throw new \LogicException('Private time storage cannot load revisions.');
+    }
+    $storage->resetCache([$id]);
+    $record = $storage->loadRevision($revision);
+    if (!$record instanceof ContentEntityInterface || (int) $record->id() !== $id) {
+      throw new AccessDeniedHttpException();
+    }
+    return $record;
+  }
+
+  /**
+   * Pins the selected revision projection and its physical revision row.
+   */
+  private function revisionSnapshot(ContentEntityInterface $record): array {
+    $definition = $record->getEntityType();
+    $query = $this->database->select($definition->getRevisionTable(), 'r')->fields('r')
+      ->condition($definition->getKey('revision'), $record->getRevisionId());
+    $query->forUpdate();
+    $row = $query->execute()->fetchAssoc();
+    if (!$row) {
+      throw new AccessDeniedHttpException();
+    }
+    return [$record->toArray(), $row];
   }
 
   /**

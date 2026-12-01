@@ -1043,6 +1043,8 @@ jobs:
             }
             $required = array_merge($required, [
               "testTimeReadHistory",
+              "testTimeReadHistoricalDrift",
+              "testTimeReadTransactionIsolationOverride",
               "testTimeReadCurrentAuthority",
               "testTimeReadListingBounds",
               "testTimeReadPersistedOwner",

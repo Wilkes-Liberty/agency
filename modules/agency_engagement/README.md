@@ -122,11 +122,15 @@ entry locking. A revision must belong to the currently authorized entry; a known
 revision ID never supplies access. Listings preserve engagement, contributor,
 voided and cursor bounds, with a maximum of 100 results.
 
-Configure PostgreSQL READ COMMITTED or MySQL READ COMMITTED/SERIALIZABLE before
-starting the caller transaction. Repeatable snapshots are refused because they
-can retain obsolete private values after waiting for current writer exclusion.
+Configure PostgreSQL READ COMMITTED before starting the caller transaction.
+On MySQL the reader requires ownership of the root transaction and explicitly
+sets READ COMMITTED for that transaction only. Nested MySQL reads are refused:
+session isolation variables cannot verify a transaction-only override. This
+does not change the session default. Repeatable snapshots are refused because
+they can retain obsolete private values after waiting for current writer exclusion.
 The reader reloads persisted entities, pins both current entity and physical
-base-row state and rechecks authority/source before returning. Failed projections
+base-row state, invalidates and reloads selected historical revisions, and
+rechecks authority/source before returning. Failed projections
 or root commits roll back the owned scope and invalidate mapped caches. A
-caller-owned outer transaction remains provisional. It registers no providers,
+PostgreSQL caller-owned outer transaction remains provisional. It registers no providers,
 grants no permissions and does not change installed record authority.
