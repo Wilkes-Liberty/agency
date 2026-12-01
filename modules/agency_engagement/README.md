@@ -275,7 +275,6 @@ Nested PostgreSQL results remain provisional until the caller commits. All
 positive writes and required evidence roll back together on failure. This helper
 registers no provider, installs no tables and changes no storage authority.
 
-
 ### Invitation acceptance journal
 
 `ClientAccess\AcceptanceJournal` consumes an existing invitation, verifies its
