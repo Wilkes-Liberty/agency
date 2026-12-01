@@ -189,3 +189,28 @@ reads propagate failures. A consumed invitation remains readable under its
 current grant after the original invitation expiry; expiry limits acceptance,
 not an already established grant. No table, route, identity provider or authority
 is installed or activated by constructing this reader.
+
+## Local client approval journal
+
+`ClientAccess\ApprovalJournal` owns submission, separate approval revisions,
+terminal-grant reapproval and known pre-dispatch retry intent through an explicit
+installed-table map. Hosts supply current command authority, original-actor and
+material-context validation, policy identity, transactional evidence and wall
+time. Approval creates pending reservations and queued local work; it never
+creates an active grant, sends mail or calls an identity service.
+
+Request state and expected revision are checked under the shared request lock.
+Unique User/Profile reservations and required evidence share the transaction.
+Reapproval requires terminal denial with persisted evidence, no unknown delivery,
+and a matching reviewed context digest for a replacement request. It revokes old
+active/consumed generations and records a new decision while access stays denied.
+Retry requires a still-current approval and a known failed operation with no
+previous generation. Approval validation rechecks the original approver and
+expiry after host validation; a stale caller snapshot cannot override current
+request revision, digest or denial.
+
+Use PostgreSQL READ COMMITTED, or let the journal own a MySQL READ COMMITTED root.
+Caller-owned MySQL transactions and PostgreSQL repeatable snapshots are refused.
+Nested PostgreSQL results remain provisional until the caller commits. All
+positive writes and required evidence roll back together on failure. This helper
+registers no provider, installs no tables and changes no storage authority.
