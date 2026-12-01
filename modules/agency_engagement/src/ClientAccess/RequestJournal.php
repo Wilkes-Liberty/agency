@@ -197,9 +197,10 @@ final class RequestJournal {
       $actor = $this->actor('drain');
       $this->row('request', $id, TRUE);
       $this->recheck('drain', $actor);
-      $intents = $this->database->select($this->tables['outbox'], 'o')->fields('o')
-        ->condition('request_id', $id)->condition('kind', 'audit_intent')
-        ->condition('state', 'queued')->orderBy('id')->range(0, 100)->forUpdate()->execute()->fetchAll();
+      $query = $this->database->select($this->tables['outbox'], 'o')->fields('o');
+      $query->condition('request_id', $id)->condition('kind', 'audit_intent')
+        ->condition('state', 'queued')->orderBy('id')->range(0, 100)->forUpdate();
+      $intents = $query->execute()->fetchAll();
       foreach ($intents as $intent) {
         $payload = json_decode($intent->payload, TRUE, 512, JSON_THROW_ON_ERROR);
         $metadata = is_array($payload) ? ($payload['metadata'] ?? NULL) : NULL;
