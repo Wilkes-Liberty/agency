@@ -100,11 +100,11 @@ final class CommercialPipelineWritesTest extends KernelTestBase {
   }
 
   /**
-   * Active writes cannot repeat a stage or jump backward.
+   * Active writes cannot repeat a stage or skip forward exits.
    */
   public function testPipelineActiveStagesRequireNextExit(): void {
     $source = $this->opportunity('discovery');
-    foreach (['discovery', 'inbound', 'qualified', 'sow'] as $stage) {
+    foreach (['discovery', 'sow'] as $stage) {
       try {
         $this->transitions()->move((int) $source->id(), (int) $source->getRevisionId(), $stage, 'Invalid exit');
         $this->fail('Active stages must advance exactly one exit.');
@@ -118,6 +118,22 @@ final class CommercialPipelineWritesTest extends KernelTestBase {
     $this->assertSame('proposal', $next->get('stage')->value);
     $lost = $this->transitions()->move((int) $source->id(), (int) $next->getRevisionId(), 'lost', 'Lost');
     $this->assertSame('inbound', $this->transitions()->move((int) $source->id(), (int) $lost->getRevisionId(), 'inbound', 'Reopened')->get('stage')->value);
+  }
+
+  /**
+   * A reasoned correction can move backward and retains revision/evidence.
+   */
+  public function testPipelineReasonedBackwardMove(): void {
+    $source = $this->opportunity('discovery');
+    $revision = (int) $source->getRevisionId();
+    $result = $this->transitions()->move((int) $source->id(), $revision, 'inbound', 'Correct qualification');
+    $this->assertSame('inbound', $result->get('stage')->value);
+    $this->assertNotSame($revision, (int) $result->getRevisionId());
+    $this->assertSame('Correct qualification', $result->get('outcome_reason')->value);
+    $this->assertSame(1, $this->rows('entity_test'));
+    $this->assertSame(2, $this->rows('pipeline_evidence'));
+    $this->expectException(\LogicException::class);
+    $this->transitions()->move((int) $source->id(), $revision, 'qualified', 'Stale correction');
   }
 
   /**

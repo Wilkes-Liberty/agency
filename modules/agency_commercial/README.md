@@ -39,3 +39,13 @@ InquiryReviewPolicy are storage-free refuse/retry contracts for the
 remaining S3 CRM kernel tests (InstructionReleaseTest, PipelineTest,
 IntakeDraftTest, InquiryReviewTest). HTTP, Webform, Jira, Views and
 Gin stay host.
+
+PipelineTransitions serializes reasoned backward corrections as well as single
+forward exits. Same-stage writes, skipped forward exits, stale revisions and
+moves from won are refused. Holding-state resumption uses the last active
+revision and cannot bypass unfinished exits.
+
+InquiryDrafts treats a null claim as a completed no-op only for an unmatched
+activity-on-linked-only source. It commits a skipped receipt so a later contact
+or policy change cannot draft that source. Claim adapters return null for no
+match or hint and throw on operational failure; failures remain retryable.

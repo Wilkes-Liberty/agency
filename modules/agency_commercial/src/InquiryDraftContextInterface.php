@@ -34,6 +34,9 @@ interface InquiryDraftContextInterface {
 
   /**
    * Locks/re-reads matching contacts and records immutable submitted claims.
+   *
+   * Return NULL only when there is no match or reconciliation hint. Failures
+   * must throw so linked-only sources remain retryable after an adapter error.
    */
   public function claim(int $sourceId): ?array;
 
