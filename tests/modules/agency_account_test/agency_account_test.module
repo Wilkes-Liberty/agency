@@ -1,0 +1,37 @@
+<?php
+
+/**
+ * @file
+ * Synthetic account records with guarded assignment and durable retirement.
+ */
+
+use Drupal\Core\Entity\EntityInterface;
+use Drupal\Core\Entity\EntityTypeInterface;
+use Drupal\Core\Field\BaseFieldDefinition;
+
+/**
+ * Implements hook_entity_base_field_info().
+ */
+function agency_account_test_entity_base_field_info(EntityTypeInterface $type): array {
+  return $type->id() === 'entity_test_rev' ? [
+    'account_number' => BaseFieldDefinition::create('string')->setRevisionable(TRUE),
+  ] : [];
+}
+
+/**
+ * Implements hook_entity_presave().
+ */
+function agency_account_test_entity_presave(EntityInterface $entity): void {
+  if ($entity->getEntityTypeId() === 'entity_test_rev' && Drupal::hasService('agency_account_test.writer')) {
+    Drupal::service('agency_account_test.writer')->assertSave($entity);
+  }
+}
+
+/**
+ * Implements hook_entity_delete().
+ */
+function agency_account_test_entity_delete(EntityInterface $entity): void {
+  if ($entity->getEntityTypeId() === 'entity_test_rev' && Drupal::hasService('agency_account_test.writer')) {
+    Drupal::service('agency_account_test.writer')->retire($entity);
+  }
+}

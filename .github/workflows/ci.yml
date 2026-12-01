@@ -654,6 +654,20 @@ jobs:
             if ($xml === false) { exit(1); }
             $required = ["testConcurrentDrainersCommit", "testConcurrentDrainersRollback", "testConcurrentDomainCommit", "testConcurrentDomainRollback", "testInterruptedDrainRetainsIntent", "testDeliveryMarkerFailure", "testSummarySavepointFailure", "testEvidenceHealthAgeAndRollback", "testEvidenceHealthUpgrade", "testEvidenceHealthUnavailable", "testEvidenceHealthTransactionBoundary", "testEvidenceHealthSlowFailure", "testPolicyWriterWaitsForCommit", "testPolicyWriterWaitsForRollback", "testDomainInventoryAfterWaitingWriter", "testDomainInventoryAfterRolledBackWriter", "testCompleteRemovalAndAuthorizedReplay", "testInterruptedBatchLeavesCompletedRemovals", "testWithdrawnRetentionUsesCurrentPolicy", "testConcurrentReferenceCommit", "testConcurrentReferenceRollback", "testConcurrentPolicyCommit", "testEvidenceFailureRollsBackRemoval", "testLostApplicationResponse", "testMissingAndUnrelatedReadsAreIdentical", "testReadsRevalidateIdentityAndEntitlement", "testCoordinatorPermissionAndAssignmentAreRequired"];
             $required = array_merge($required, [
+              "testAccountIssueAndRetry",
+              "testAccountRevokedIssuerCannotReplay",
+              "testAccountRequestCannotChangeSubject",
+              "testAccountSecondSuccessfulKeyCannotChangeSubject",
+              "testAccountIssuancePreservesPriorRevision",
+              "testAccountOrdinarySaveExcludesConcurrentIssuance",
+              "testAccountEvidenceFailureRollsBackAndRetries",
+              "testAccountAssignmentAndIdentityStayImmutable",
+              "testAccountDeletionDoesNotRecycleNumber",
+              "testAccountLegacyRegistrationAndSequenceCollision",
+              "testAccountLegacyCollisionRollsBackRegistration",
+              "testAccountIndependentWriterAndRetry",
+            ]);
+            $required = array_merge($required, [
               "testConfiguredInquiryChoicesAndStoredSubject",
               "testInquiryValidationAndHistoricalReceipt",
               "testRemovedInquiryChoicesAreRejected",
@@ -667,6 +681,7 @@ jobs:
             ]);
             if (str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
               $required = array_merge($required, [
+                "testAccountDeferredCommitFailureRecovers",
                 "testPipelineMoveAndStaleRevision",
                 "testPipelineActiveStagesRequireNextExit",
                 "testPipelineCommitFailureClearsObservedActivity",
@@ -872,6 +887,7 @@ jobs:
             $allowedSkips = [];
             if (!str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
               $allowedSkips = [
+                "CommercialAccountNumbersTest::testAccountDeferredCommitFailureRecovers",
                 "CommercialPipelineWritesTest::testPipelineReasonedBackwardMove",
                 "CommercialPipelineWritesTest::testPipelineMoveAndStaleRevision",
                 "CommercialPipelineWritesTest::testPipelineActiveStagesRequireNextExit",
