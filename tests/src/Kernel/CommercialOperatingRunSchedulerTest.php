@@ -174,7 +174,7 @@ final class CommercialOperatingRunSchedulerTest extends KernelTestBase {
     $db = $this->container->get('database');
     $transaction = $db->startTransaction();
     $this->scheduler()->tick($routines);
-    $this->assertSame(['scheduler', 'intake', 'steward'], $this->locked);
+    $this->assertSame(['scheduler', 'delivery', 'intake', 'renewal', 'steward'], $this->locked);
     $this->assertCount(2, $this->rows());
     IntakeTransaction::rollBack($db, $transaction);
     $this->assertSame([], $this->rows());
@@ -278,6 +278,50 @@ final class CommercialOperatingRunSchedulerTest extends KernelTestBase {
       $db->query("SET lock_timeout = '0'");
       Database::closeConnection('default', 'scheduler_competitor');
       Database::removeConnection('scheduler_competitor');
+    }
+  }
+
+  /**
+   * Moving a routine to a new seat still locks the old queued population.
+   */
+  public function testOperatingSchedulerSeatReassignment(): void {
+    $db = $this->container->get('database');
+    if ($db->driver() !== 'pgsql') {
+      $this->markTestSkipped('Independent writer timeout requires PostgreSQL.');
+    }
+    $this->scheduler()->tick($this->routines());
+    $before = $this->rows();
+    $cursor = $this->cursor();
+    $routines = $this->routines();
+    $routines['daily']['seat'] = 'intake';
+    $this->now += 86400;
+    Database::addConnectionInfo('former_seat', 'default', Database::getConnectionInfo()['default']);
+    $other = Database::getConnection('default', 'former_seat');
+    $transaction = $other->startTransaction();
+    $query = $other->select('operating_seats', 's')->fields('s')->condition('seat', 'steward');
+    $query->forUpdate();
+    $query->execute()->fetchAssoc();
+    try {
+      $db->query("SET lock_timeout = '100ms'");
+      try {
+        $this->scheduler()->tick($routines);
+        $this->fail('The former seat must still exclude coalescing.');
+      }
+      catch (DatabaseExceptionWrapper $error) {
+        $this->assertStringContainsString('lock timeout', $error->getMessage());
+      }
+      $this->assertSame($before, $this->rows());
+      $this->assertSame($cursor, $this->cursor());
+      IntakeTransaction::commit($transaction);
+      $this->scheduler()->tick($routines);
+      $rows = $this->rows();
+      $this->assertSame(['skipped', 'queued'], array_column($rows, 'status'));
+      $this->assertSame(['steward', 'intake'], array_column($rows, 'seat'));
+    }
+    finally {
+      $db->query("SET lock_timeout = '0'");
+      Database::closeConnection('default', 'former_seat');
+      Database::removeConnection('former_seat');
     }
   }
 

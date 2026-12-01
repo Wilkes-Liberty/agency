@@ -63,8 +63,9 @@ final class OperatingRunScheduler {
       ($this->lockScheduler)();
       // Coalescing and claiming must share locks: a claim may have selected a
       // queued row before the scheduler marks it skipped. Stable ordering keeps
-      // multi-seat scheduler ticks free of advisory-lock cycles.
-      $seats = array_values(array_unique(array_column($routines, 'seat')));
+      // multi-seat scheduler ticks free of advisory-lock cycles. Old queued
+      // rows may retain a former seat after a routine is reassigned.
+      $seats = OperatingRuns::SEATS;
       sort($seats, SORT_STRING);
       foreach ($seats as $seat) {
         ($this->lockSeat)($seat);

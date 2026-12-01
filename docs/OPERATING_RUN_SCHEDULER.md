@@ -14,7 +14,8 @@ scoped tables and lock namespaces, not caller-selected table names.
 
 All schedulers must use the same exclusive scheduler lock. Seat locks must be
 shared with queue claim writers. The scheduler obtains its global lock first,
-then distinct seats in sorted order. It reads the current locked cursor, even
+then all supported seats in sorted order, including former seats of reassigned
+routines. It reads the current locked cursor, even
 inside a caller transaction that previously established a snapshot.
 
 First activation considers the current minute only. Catchup is bounded to eight

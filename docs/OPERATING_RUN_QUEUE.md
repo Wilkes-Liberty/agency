@@ -42,3 +42,11 @@ final outcome. No queue or evidence write escapes that outer rollback boundary.
 The tests use actual SQL rows, required evidence faults, deferred commit failure
 and an independent competing lock holder. The host suite remains responsible for
 its current roles, audit adapter, source projection and operator review UI.
+
+All claim-state and owned-run reads are current locking reads. A MySQL caller
+transaction may have established an older REPEATABLE READ snapshot; that snapshot
+must not replace a newly claimed lease, repeat terminal-expiry evidence or change
+a completed/reviewed result. The active check uses a locked existence query,
+not a snapshot count. PostgreSQL may reject conflicting higher-isolation
+transactions with a serialization failure; callers must retry the complete
+transaction rather than reuse a failed scope.

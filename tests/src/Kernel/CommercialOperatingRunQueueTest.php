@@ -8,6 +8,7 @@ use Drupal\agency_commercial\OperatingRunQueue;
 use Drupal\agency_commercial\IntakeTransaction;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Database\Database;
+use Drupal\Core\Database\Connection;
 use Drupal\Core\Database\DatabaseExceptionWrapper;
 use Drupal\KernelTests\KernelTestBase;
 use PHPUnit\Framework\Attributes\Group;
@@ -364,6 +365,107 @@ final class CommercialOperatingRunQueueTest extends KernelTestBase {
   }
 
   /**
+   * An older caller snapshot must not replace another worker's live lease.
+   */
+  public function testOperatingQueueCurrentClaimSnapshot(): void {
+    $db = $this->container->get('database');
+    if ($db->driver() !== 'mysql') {
+      $this->markTestSkipped('MySQL current locking reads are qualified separately.');
+    }
+    Database::addConnectionInfo('queue_snapshot', 'default', Database::getConnectionInfo()['default']);
+    $other = Database::getConnection('default', 'queue_snapshot');
+    try {
+      foreach ([FALSE, TRUE] as $terminal) {
+        $db->update('operating_queue')->fields([
+          'status' => $terminal ? 'running' : 'queued',
+          'attempts' => $terminal ? OperatingRunQueue::MAX_ATTEMPTS : 0,
+          'lease_until' => $this->now - 1,
+        ])->execute();
+        $db->query('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+        $transaction = $db->startTransaction();
+        $this->row();
+        $competing = $this->queue($other)->claim();
+        $current = $other->select('operating_queue', 'r')->fields('r')->execute()->fetchAssoc();
+        $evidence = (int) $other->select('operating_evidence')->countQuery()->execute()->fetchField();
+        try {
+          $this->assertNull($this->queue()->claim(), 'A stale snapshot must not replace a current claim.');
+          $this->assertSame($current, $other->select('operating_queue', 'r')->fields('r')->execute()->fetchAssoc());
+          $this->assertSame($evidence, (int) $other->select('operating_evidence')->countQuery()->execute()->fetchField());
+          $this->assertSame($terminal, $competing === NULL);
+          IntakeTransaction::commit($transaction);
+          $this->assertSame($current, $this->row());
+        }
+        finally {
+          IntakeTransaction::rollBack($db, $transaction);
+        }
+      }
+    }
+    finally {
+      Database::closeConnection('default', 'queue_snapshot');
+      Database::removeConnection('queue_snapshot');
+    }
+  }
+
+  /**
+   * An earlier running snapshot cannot change a completed reviewed result.
+   */
+  public function testOperatingQueueCurrentOwnedSnapshot(): void {
+    $db = $this->container->get('database');
+    if ($db->driver() !== 'mysql') {
+      $this->markTestSkipped('MySQL current locking reads are qualified separately.');
+    }
+    Database::addConnectionInfo('queue_snapshot', 'default', Database::getConnectionInfo()['default']);
+    $other = Database::getConnection('default', 'queue_snapshot');
+    try {
+      foreach (['context', 'complete', 'fail'] as $operation) {
+        $db->update('operating_queue')->fields([
+          'status' => 'queued',
+          'attempts' => 0,
+          'available_at' => $this->now,
+          'context_hash' => '',
+          'context_reads' => 0,
+          'result_hash' => '',
+          'review_status' => 'pending',
+          'reviewer' => 0,
+        ])->execute();
+        $queue = $this->queue();
+        $run = $queue->claim();
+        $queue->context($run['id'], $run['lease'], []);
+        $db->query('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+        $transaction = $db->startTransaction();
+        $this->assertSame('running', $this->row()['status']);
+        $this->queue($other)->complete($run['id'], $run['lease'], $this->draft(), []);
+        $other->update('operating_queue')->fields(['review_status' => 'reviewed', 'reviewer' => 33])->execute();
+        $current = $other->select('operating_queue', 'r')->fields('r')->execute()->fetchAssoc();
+        $evidence = (int) $other->select('operating_evidence')->countQuery()->execute()->fetchField();
+        try {
+          try {
+            match ($operation) {
+              'context' => $queue->context($run['id'], $run['lease'], []),
+              'complete' => $queue->complete($run['id'], $run['lease'], array_replace($this->draft(), ['summary' => 'Changed result']), []),
+              'fail' => $queue->fail($run['id'], $run['lease'], 'timeout'),
+            };
+            $this->fail('An older snapshot must not change a reviewed result.');
+          }
+          catch (\LogicException $error) {
+            $this->assertSame('The operating run lease is no longer active.', $error->getMessage());
+          }
+          IntakeTransaction::commit($transaction);
+          $this->assertSame($current, $this->row());
+          $this->assertSame($evidence, $this->evidenceCount());
+        }
+        finally {
+          IntakeTransaction::rollBack($db, $transaction);
+        }
+      }
+    }
+    finally {
+      Database::closeConnection('default', 'queue_snapshot');
+      Database::removeConnection('queue_snapshot');
+    }
+  }
+
+  /**
    * Exercises every mutation against the same real SQL failure boundary.
    */
   private function mutationFailures(bool $commit): void {
@@ -441,8 +543,8 @@ final class CommercialOperatingRunQueueTest extends KernelTestBase {
   /**
    * Real row lock, current credential and transactional evidence adapters.
    */
-  private function queue(): OperatingRunQueue {
-    $db = $this->container->get('database');
+  private function queue(?Connection $db = NULL): OperatingRunQueue {
+    $db ??= $this->container->get('database');
     $clock = $this->createMock(TimeInterface::class);
     $clock->method('getCurrentTime')->willReturnCallback(fn(): int => $this->now);
     return new OperatingRunQueue($db, $clock, 'operating_queue', fn(): array => $this->identity,

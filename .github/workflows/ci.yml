@@ -799,6 +799,7 @@ jobs:
               $required = array_merge($required, [
                 "testAccountDeferredCommitFailureRecovers",
                 "testInquiryRecordIndependentWriter",
+                "testOperatingSchedulerSeatReassignment",
                 "testOperatingSchedulerCommitFailure",
                 "testOperatingSchedulerIndependentWriter",
                 "testOperatingReviewsCommitFailure",
@@ -1030,8 +1031,15 @@ jobs:
               "testFailedBatchIsAtomic with data set \"cursor before outbox\"",
               "testFailedBatchIsAtomic with data set \"outbox insert failure\"",
             ];
-            $allowedSkips = [];
+            $allowedSkips = [
+              "CommercialOperatingRunQueueTest::testOperatingQueueCurrentClaimSnapshot",
+              "CommercialOperatingRunQueueTest::testOperatingQueueCurrentOwnedSnapshot",
+            ];
             if (!str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
+              $required = array_merge($required, [
+                "testOperatingQueueCurrentClaimSnapshot",
+                "testOperatingQueueCurrentOwnedSnapshot",
+              ]);
               $allowedSkips = [
                 "CommercialBillingInstructionsTest::testInstructionReplayAndCurrentAuthority",
                 "CommercialBillingInstructionsTest::testInstructionExactMoneyAndRetokenedInput",
@@ -1049,6 +1057,7 @@ jobs:
                 "IntakeQuarantineReceiptsTest::testQuarantineDeferredCommitFailureRecovers",
                 "CommercialPipelineWritesTest::testPipelineReasonedBackwardMove",
                 "CommercialInquiryRecordsTest::testInquiryRecordIndependentWriter",
+                "CommercialOperatingRunSchedulerTest::testOperatingSchedulerSeatReassignment",
                 "CommercialOperatingRunSchedulerTest::testOperatingSchedulerCommitFailure",
                 "CommercialOperatingRunSchedulerTest::testOperatingSchedulerIndependentWriter",
                 "CommercialOperatingRunReviewsTest::testOperatingReviewsCommitFailure",
