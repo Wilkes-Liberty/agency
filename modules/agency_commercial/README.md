@@ -74,6 +74,11 @@ backfill. Both tables and required evidence share the issuance transaction.
 The writer installs no schema or service and does not replace the unavailable
 account-issuance hatch or grant business authority.
 
+RecordValidation owns mapped commercial record invariants over real Drupal
+fields. Current owner eligibility, mapped reference access and provider metadata
+checks are required adapters. It grants no write or document authority. See
+[record validation](../../docs/RECORD_VALIDATION.md).
+
 OpportunityConversion owns atomic opportunity wins and contact linkage through
 explicit identity, signed-document, account and evidence adapters. It creates no
 users or payment instructions. Exact retries retain the original receipt;

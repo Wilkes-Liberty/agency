@@ -675,6 +675,18 @@ jobs:
               "testAccountIndependentWriterAndRetry",
             ]);
             $required = array_merge($required, [
+              "testRecordValidationCurrentOwner",
+              "testRecordValidationStageRequirements",
+              "testRecordValidationWonEvidence",
+              "testRecordValidationAgentReferences",
+              "testRecordValidationConstraintBoundary",
+              "testRecordValidationActivityParent",
+              "testRecordValidationMetadataAdapter",
+              "testRecordValidationActivityMetadata",
+              "testRecordValidationVerifiedReferenceBoundary",
+              "testRecordValidationUnknownMapping",
+            ]);
+            $required = array_merge($required, [
               "testConversionCommitsAndReplaysOnce",
               "testConversionRechecksCurrentAuthority",
               "testConversionRefusesStaleAndWrongStage",
