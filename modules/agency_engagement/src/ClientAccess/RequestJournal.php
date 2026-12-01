@@ -85,7 +85,8 @@ final class RequestJournal {
       $prior = $query->execute()->fetchAssoc();
       $this->recheck('prepare', $actor);
       if ($prior) {
-        if (!hash_equals($prior['digest'], $digest) || (int) $prior['requester'] !== $actor) {
+        $original = (new PreparationReceipt($this->database, $this->tables['outbox']))->original($prior);
+        if (!hash_equals($original['digest'], $digest) || $original['requester'] !== $actor) {
           throw new \DomainException('Idempotency key conflicts with its original request.');
         }
         return $prior['id'];

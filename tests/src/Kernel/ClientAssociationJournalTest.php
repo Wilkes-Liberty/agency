@@ -6,6 +6,7 @@ namespace Drupal\Tests\agency\Kernel;
 
 use Drupal\agency\Storage\TransactionScope;
 use Drupal\agency_engagement\ClientAccess\AssociationJournal;
+use Drupal\agency_engagement\ClientAccess\RequestJournal;
 use Drupal\Core\Database\Database;
 use Drupal\KernelTests\KernelTestBase;
 use PHPUnit\Framework\Attributes\Group;
@@ -46,6 +47,11 @@ final class ClientAssociationJournalTest extends KernelTestBase {
   private bool $failEvidence = FALSE;
 
   /**
+   * Adversarial evidence callback changes the current actor.
+   */
+  private bool $changeEvidenceActor = FALSE;
+
+  /**
    * {@inheritdoc}
    */
   protected function setUp(): void {
@@ -62,10 +68,13 @@ final class ClientAssociationJournalTest extends KernelTestBase {
         'profile_id' => $int,
         'payload' => $text,
         'digest' => $id,
+        'requester' => $int,
+        'key_hash' => $id + ['default' => ''],
       ],
       'inbox' => ['id' => $id, 'request_id' => $id, 'state' => $id, 'issuer' => $id, 'subject' => $id],
       'identity' => ['id' => $id, 'uid' => $int, 'issuer' => $id, 'subject' => $id],
       'audit' => ['id' => $id, 'operation' => $id, 'request_id' => $id],
+      'outbox' => ['id' => $id, 'request_id' => $id, 'kind' => $id, 'state' => $id, 'payload' => $text],
     ];
     foreach ($schemas as $name => $fields) {
       $this->tables[$name] = 'association_fixture_' . $name;
@@ -79,7 +88,9 @@ final class ClientAssociationJournalTest extends KernelTestBase {
       'state' => 'needs_context',
       'revision' => 1,
       'payload' => '{"origin":"verified_inbox"}',
-      'digest' => 'original',
+      'digest' => hash('sha256', '{"origin":"verified_inbox"}'),
+      'requester' => 7,
+      'key_hash' => hash('sha256', 'fixture-key'),
     ]);
     $this->insert('inbox', [
       'id' => 'signal',
@@ -212,8 +223,14 @@ final class ClientAssociationJournalTest extends KernelTestBase {
     $this->failEvidence = FALSE;
     $database = $this->container->get('database');
     $outer = $database->startTransaction();
-    $this->associate();
-    self::assertSame('draft', $this->row('request')['state']);
+    if ($database->driver() === 'mysql') {
+      $this->refuses(fn() => $this->associate());
+      self::assertTrue($database->inTransaction());
+    }
+    else {
+      $this->associate();
+      self::assertSame('draft', $this->row('request')['state']);
+    }
     TransactionScope::rollBack($database, $outer);
     self::assertSame($before, $this->row('request'));
     self::assertSame('needs_context', $this->row('inbox', 'signal')['state']);
@@ -244,6 +261,84 @@ final class ClientAssociationJournalTest extends KernelTestBase {
   }
 
   /**
+   * Evidence callbacks cannot revoke or replace the preparing actor at commit.
+   */
+  public function testEvidenceAuthorityDrift(): void {
+    $this->changeEvidenceActor = TRUE;
+    $this->refuses(fn() => $this->associate());
+    self::assertSame('needs_context', $this->row('request')['state']);
+    self::assertSame('needs_context', $this->row('inbox', 'signal')['state']);
+    self::assertSame(0, $this->rows('audit'));
+  }
+
+  /**
+   * Reviewed numeric types survive association and reject object coercion.
+   */
+  public function testExactPayloadTypes(): void {
+    $this->refuses(fn() => $this->journal()->associate('request', 1, fn(array $request, array $signal): array => $this->payload($signal) + ['rate' => (object) ['value' => 1.0]]));
+    self::assertSame('needs_context', $this->row('request')['state']);
+    $this->journal()->associate('request', 1, fn(array $request, array $signal): array => $this->payload($signal) + ['rate' => 1.0]);
+    self::assertSame(1.0, json_decode($this->row('request')['payload'], TRUE, 512, JSON_THROW_ON_ERROR)['rate']);
+  }
+
+  /**
+   * An exact original preparation retry survives the changed context digest.
+   */
+  public function testPrepareAssociatePrepareRetry(): void {
+    $tables = array_intersect_key($this->tables, array_flip(['request', 'identity', 'outbox']));
+    foreach (['operation', 'grant', 'generation', 'notification'] as $name) {
+      $tables[$name] = 'association_fixture_' . $name;
+    }
+    $requests = new RequestJournal($this->container->get('database'), $tables, fn(): int => $this->actor, static function (): void {}, static fn(): int => 1000);
+    $original = ['uid' => 0, 'profile_id' => 0, 'destination' => '', 'origin' => 'verified_inbox'];
+    $id = $requests->prepare('original-preparation', static fn(): array => $original);
+    $this->container->get('database')->update($this->tables['inbox'])->fields(['request_id' => $id])->condition('id', 'signal')->execute();
+    $this->journal()->associate($id, 1, fn(array $request, array $signal): array => $this->payload($signal));
+    self::assertSame($id, $requests->prepare('original-preparation', static fn(): array => $original));
+    $this->refuses(fn() => $requests->prepare('original-preparation', static fn(): array => ['destination' => 'changed@example.invalid'] + $original));
+    $this->actor = 8;
+    $this->refuses(fn() => $requests->prepare('original-preparation', static fn(): array => $original));
+    $this->actor = 7;
+    $this->container->get('database')->update($this->tables['outbox'])->fields(['payload' => '{}'])->condition('kind', 'preparation_receipt')->execute();
+    $this->refuses(fn() => $requests->prepare('original-preparation', static fn(): array => $original));
+    self::assertSame('draft', $this->row('request', $id)['state']);
+    self::assertSame(2, (int) $this->row('request', $id)['revision']);
+  }
+
+  /**
+   * A caller snapshot cannot hide an identity inserted on another connection.
+   */
+  public function testUnsafeCallerSnapshot(): void {
+    $database = $this->container->get('database');
+    Database::addConnectionInfo('association_snapshot', 'default', $database->getConnectionOptions());
+    $other = Database::getConnection('default', 'association_snapshot');
+    $outer = $database->startTransaction();
+    if ($database->driver() === 'pgsql') {
+      $database->getClientConnection()->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    }
+    self::assertSame(0, $this->rows('identity'));
+    $other->insert($this->tables['identity'])->fields([
+      'id' => 'late',
+      'uid' => 12,
+      'issuer' => 'https://identity.invalid',
+      'subject' => 'Other',
+    ])->execute();
+    try {
+      $this->associate();
+      self::fail('An unsafe enclosing snapshot must refuse association.');
+    }
+    catch (\LogicException $error) {
+      self::assertNotSame('', $error->getMessage());
+    }
+    self::assertTrue($database->inTransaction());
+    TransactionScope::rollBack($database, $outer);
+    self::assertSame('needs_context', $this->row('request')['state']);
+    self::assertSame(0, $this->rows('audit'));
+    Database::closeConnection('default', 'association_snapshot');
+    Database::removeConnection('association_snapshot');
+  }
+
+  /**
    * Constructs the journal with controlled current authority and evidence.
    */
   private function journal(): AssociationJournal {
@@ -251,6 +346,9 @@ final class ClientAssociationJournalTest extends KernelTestBase {
       'audit' => TRUE,
     ]), 'verified_inbox', fn(): int => $this->actor, function (string $operation, string $id, array $metadata): void {
       $this->insert('audit', ['id' => bin2hex(random_bytes(16)), 'operation' => $operation, 'request_id' => $id]);
+      if ($this->changeEvidenceActor) {
+        $this->actor = 8;
+      }
       if ($this->failEvidence) {
         throw new \RuntimeException('Required evidence unavailable.');
       }
@@ -286,7 +384,7 @@ final class ClientAssociationJournalTest extends KernelTestBase {
       $action();
       self::fail('Expected association refusal.');
     }
-    catch (\DomainException | \InvalidArgumentException | AccessDeniedHttpException $error) {
+    catch (\LogicException | AccessDeniedHttpException $error) {
       self::assertNotSame('', $error->getMessage());
     }
     catch (\RuntimeException $error) {

@@ -16,12 +16,12 @@ use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 final class AssociationJournal {
 
   /**
-   * Constructs a journal over installed request, inbox and identity tables.
+   * Constructs a journal over explicitly mapped installed tables.
    *
    * @param \Drupal\Core\Database\Connection $database
    *   Shared connection for the draft, inbox state and required evidence.
    * @param array $tables
-   *   Exact request, inbox and identity table mappings.
+   *   Exact request, inbox, identity and outbox table mappings.
    * @param string $origin
    *   Host-reviewed origin of verified inbox requests.
    * @param \Closure $authorize
@@ -37,7 +37,7 @@ final class AssociationJournal {
     private readonly \Closure $authorize,
     private readonly \Closure $evidence,
   ) {
-    $required = ['request', 'inbox', 'identity'];
+    $required = ['request', 'inbox', 'identity', 'outbox'];
     if (array_diff($required, array_keys($tables)) || array_diff(array_keys($tables), $required)
       || !in_array($database->driver(), ['pgsql', 'mysql'], TRUE)
       || $origin === '' || strlen($origin) > 64) {
@@ -64,9 +64,19 @@ final class AssociationJournal {
    * authentication; the host verifies the signal before adding it to the inbox.
    */
   public function associate(string $id, int $revision, \Closure $context): void {
-    $actor = $this->actor();
+    if ($this->database->driver() === 'mysql') {
+      if ($this->database->inTransaction()) {
+        throw new \LogicException('Association requires an owned MySQL root transaction.');
+      }
+      $this->database->query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+    }
     $transaction = $this->database->startTransaction();
     try {
+      if ($this->database->driver() === 'pgsql'
+        && $this->database->query('SHOW transaction_isolation')->fetchField() !== 'read committed') {
+        throw new \LogicException('Association requires PostgreSQL READ COMMITTED.');
+      }
+      $actor = $this->actor();
       $query = $this->database->select($this->tables['request'], 'r')->fields('r');
       $query->condition('id', $id)->forUpdate();
       $request = $query->execute()->fetchAssoc();
@@ -103,7 +113,11 @@ final class AssociationJournal {
         }
       }
       $this->recheck($actor);
-      $encoded = json_encode($next, JSON_THROW_ON_ERROR);
+      $encoded = json_encode($next, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION);
+      if (json_decode($encoded, TRUE, 512, JSON_THROW_ON_ERROR) !== $next) {
+        throw new \InvalidArgumentException('Association payload cannot replay exactly.');
+      }
+      (new PreparationReceipt($this->database, $this->tables['outbox']))->preserve($request);
       $this->database->update($this->tables['request'])->fields([
         'uid' => $next['uid'],
         'profile_id' => $next['profile_id'],
@@ -114,6 +128,7 @@ final class AssociationJournal {
       ])->condition('id', $id)->execute();
       $this->database->update($this->tables['inbox'])->fields(['state' => 'associated'])->condition('id', $signal['id'])->execute();
       ($this->evidence)('access.associated', $id, ['revision_id' => $revision + 1]);
+      $this->recheck($actor);
       TransactionScope::commit($transaction);
     }
     catch (\Throwable $error) {

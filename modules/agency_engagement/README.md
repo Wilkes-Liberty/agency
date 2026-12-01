@@ -202,13 +202,23 @@ is installed or activated by constructing this reader.
 ## Local verified-inbox association
 
 `ClientAccess\AssociationJournal` turns one verified pending inbox item into
-an associated draft on explicitly mapped request, inbox and identity tables.
+an associated draft on explicitly mapped request, inbox, identity and outbox tables.
 It verifies the expected request revision and configured origin, preserves exact
 issuer/subject bytes and refuses conflicting retained identity links. Ambiguous
 signals refuse. Current prepare authority is checked after locks and after the
 host context callback; current locking reads also see bindings beyond an older
-MySQL snapshot. Draft and inbox state commit with required evidence, while an
-enclosing transaction remains provisional.
+MySQL snapshot. Association requires PostgreSQL READ COMMITTED or an owned
+MySQL root transaction set to READ COMMITTED; unsafe enclosing snapshots refuse
+without completing the caller's transaction. Current authority is rechecked
+after evidence writes. Draft and inbox state commit with required evidence; a
+supported enclosing PostgreSQL transaction remains provisional.
+
+An immutable preparation receipt retains the original retry digest and actor
+in the existing outbox before association changes the current revision digest.
+Exact original preparation retries use that receipt; changed payloads, another
+actor or a corrupt reserved receipt refuse. The receipt contains only digests
+and actor identity, not a second private payload. Associated payloads preserve
+float types and must survive an exact JSON round trip.
 
 The host authenticates inbox signals, checks account/profile eligibility and
 external identity-map collisions, and supplies the validated complete payload.
