@@ -27,7 +27,7 @@ final class OpportunityConversion {
    * @param string $contactType
    *   Installed contact with the client_user reference field.
    * @param \Closure $authorize
-   *   Current explicit operator conversion and account-issuance authorization.
+   *   Current authorization receiving the freshly locked opportunity.
    * @param \Closure $eligible
    *   Current client eligibility for an exact replay.
    * @param \Closure $prepare
@@ -55,9 +55,6 @@ final class OpportunityConversion {
    * Commits an existing client/document linkage or returns its exact retry.
    */
   public function convert(int $id, int $revision, int $clientId, int $documentId, string $request): ContentEntityInterface {
-    if (!(($this->authorize)())) {
-      throw new AccessDeniedHttpException();
-    }
     $storages = [];
     foreach (array_unique([$this->opportunityType, $this->contactType, ...$this->relatedTypes]) as $type) {
       $storages[] = $this->entities->getStorage($type);
@@ -71,6 +68,9 @@ final class OpportunityConversion {
     $this->database->transactionManager()->addPostTransactionCallback($clear);
     try {
       $record = $this->locked($this->opportunityType, $id);
+      if (!(($this->authorize)($record))) {
+        throw new AccessDeniedHttpException();
+      }
       if ($record->get('stage')->value === 'won') {
         if ((int) $record->get('won_client')->target_id !== $clientId || (int) $record->get('sow_document')->target_id !== $documentId) {
           throw new \LogicException('This opportunity is already linked to another conversion.');

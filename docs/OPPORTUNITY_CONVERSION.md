@@ -10,7 +10,8 @@ The mapped opportunity supplies `stage`, `won_client`, `sow_document`,
 requires the submitted current revision at the `sow` stage. An exact retry of a
 `won` record preserves its original document revision and account receipt;
 changing its client or document refuses without mutation. Current operator
-permission and client eligibility still apply on a retry.
+permission is evaluated against the freshly loaded, locked opportunity before
+conversion or replay; client eligibility still applies on a retry.
 
 The adapter supplies current authorization, current client eligibility and a
 preparation callback. Preparation locks and qualifies the existing client,
@@ -30,6 +31,6 @@ a caller rolls back a savepoint and later commits the root transaction.
 `CommercialConversionTest` exercises commit and exact replay, current access
 revocation, stale revision and stage, conflicting retry, unqualified documents,
 contact conflict, evidence failure, independent writer exclusion, deferred
-commit failure and caller-savepoint rollback. Ten cases and 134 assertions pass
+commit failure and caller-savepoint rollback. Eleven cases and 149 assertions pass
 on both Drupal 10.6 and 11.4 with PostgreSQL 16. CI requires the portable cases
 across supported lanes; the deferred-constraint case is PostgreSQL-specific.

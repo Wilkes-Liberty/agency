@@ -684,6 +684,7 @@ jobs:
               "testConversionEvidenceFailureRollsBack",
               "testConversionIndependentWriterExclusion",
               "testConversionCallerSavepointRollback",
+              "testConversionAuthorizesLockedRecord",
             ]);
             if (str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
               $required[] = "testConversionDeferredCommitFailureRecovers";

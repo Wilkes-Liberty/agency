@@ -293,6 +293,27 @@ final class CommercialConversionTest extends KernelTestBase {
   }
 
   /**
+   * Replay authorizes the current locked record, not a stale caller snapshot.
+   */
+  public function testConversionAuthorizesLockedRecord(): void {
+    $source = $this->source();
+    $won = $this->convert($source);
+    $restricted = $this->fresh('entity_test_rev', $source->id());
+    $restricted->set('name', 'Restricted current owner')->save();
+    $seen = NULL;
+    $writer = $this->writer(function (?ContentEntityInterface $record = NULL) use (&$seen): bool {
+      $seen = $record;
+      return $record === NULL || $record->label() !== 'Restricted current owner';
+    });
+    $this->refused(fn() => $writer->convert((int) $source->id(), (int) $source->getRevisionId(), (int) $this->client->id(), (int) $this->document->id(), 'synthetic-request'), AccessDeniedHttpException::class);
+    $this->assertInstanceOf(ContentEntityInterface::class, $seen);
+    $this->assertSame('Restricted current owner', $seen->label());
+    $this->assertSame($won->getRevisionId(), $this->fresh('entity_test_rev', $source->id())->getRevisionId());
+    $this->assertSame(1, $this->rows('conversion_accounts'));
+    $this->assertSame(1, $this->rows('conversion_evidence'));
+  }
+
+  /**
    * Counts actual local rows.
    */
   private function rows(string $table): int {
@@ -323,10 +344,10 @@ final class CommercialConversionTest extends KernelTestBase {
   /**
    * Supplies current policy, actual account writes and guarded persistence.
    */
-  private function writer(): OpportunityConversion {
+  private function writer(?\Closure $authorize = NULL): OpportunityConversion {
     $db = $this->container->get('database');
     return new OpportunityConversion($db, $this->container->get('entity_type.manager'), 'entity_test_rev', 'entity_test',
-      fn(): bool => $this->allowed,
+      $authorize ?? fn(): bool => $this->allowed,
       fn(int $client): bool => $this->eligible && $client === (int) $this->client->id(),
       function (int $client, int $document, string $request) use ($db): int {
         if (!$this->eligible || $client !== (int) $this->client->id() || $document !== (int) $this->document->id()) {
