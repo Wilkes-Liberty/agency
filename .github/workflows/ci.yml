@@ -676,6 +676,19 @@ jobs:
               "testAccountLockedEligibilityRefreshesCache",
               "testAccountLockedIdentityRefreshesCache",
             ]);
+            if (str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
+              $required = array_merge($required, [
+                "testInstructionReplayAndCurrentAuthority",
+                "testInstructionExactMoneyAndRetokenedInput",
+                "testInstructionChangedAndExpiredConfirmation",
+                "testInstructionEnrollmentAndSourceOutage",
+                "testInstructionEvidenceRollback",
+                "testInstructionDeferredCommitFailure",
+                "testInstructionCallerRollback",
+                "testInstructionIndependentWriter",
+                "testInstructionReadCommitFailures",
+              ]);
+            }
             $required = array_merge($required, [
               "testRecordValidationCurrentOwner",
               "testRecordValidationStageRequirements",
@@ -940,6 +953,15 @@ jobs:
             $allowedSkips = [];
             if (!str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
               $allowedSkips = [
+                "CommercialBillingInstructionsTest::testInstructionReplayAndCurrentAuthority",
+                "CommercialBillingInstructionsTest::testInstructionExactMoneyAndRetokenedInput",
+                "CommercialBillingInstructionsTest::testInstructionChangedAndExpiredConfirmation",
+                "CommercialBillingInstructionsTest::testInstructionEnrollmentAndSourceOutage",
+                "CommercialBillingInstructionsTest::testInstructionEvidenceRollback",
+                "CommercialBillingInstructionsTest::testInstructionDeferredCommitFailure",
+                "CommercialBillingInstructionsTest::testInstructionCallerRollback",
+                "CommercialBillingInstructionsTest::testInstructionIndependentWriter",
+                "CommercialBillingInstructionsTest::testInstructionReadCommitFailures",
                 "CommercialAccountNumbersTest::testAccountDeferredCommitFailureRecovers",
                 "CommercialConversionTest::testConversionDeferredCommitFailureRecovers",
                 "CommercialRecordEditsTest::testRecordEditDeferredCommitFailureRecovers",

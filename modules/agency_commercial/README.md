@@ -96,3 +96,8 @@ current access and client eligibility still apply. See
 current-authorization and guarded-save/evidence adapters. It preserves installed
 storage and field allowlists; it registers no replacement service or authority.
 See [the record edit contract](../../docs/RECORD_EDITS.md).
+
+The explicitly constructed [billing instruction writer](../../docs/BILLING_INSTRUCTIONS.md)
+records immutable one-off instructions, held dispatch and required audit through
+mapped storage and current source adapters. It does not execute payments or issue
+invoices, and current enrollment remains limited to test environments.
