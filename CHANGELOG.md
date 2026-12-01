@@ -6,6 +6,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha13] - 2026-12-01
+
+### Added
+- Preserve billing revocation when no opportunity evidence has been selected or the evidence source is unavailable; approvals still require a positive opportunity and current evidence.
+- Own durable operating-run claims, current credential checks, bounded context and draft receipts, retry fencing and required transactional evidence through explicit installed queue adapters.
+  Add mapped operating recommendation reviews with current operator authority, bounded credential-free projections, locked immutable decisions, exact retries and required transactional evidence.
+  Add mapped durable operating schedules with atomic queue/cursor persistence, bounded catchup, shared worker exclusion, preserved live claims and explicit transaction completion on repeated polls.
+  Current locking queue reads prevent stale MySQL caller snapshots from replacing active leases or modifying completed results. Scheduler coalescing locks all supported seats so a reassigned routine cannot race its former seat.
+
+### Changed
+- Move current signed billing evidence qualification into an explicitly mapped commercial owner, preserving revision and private-byte digests, current identity and file-access adapters, account reconciliation and locked source reads.
+- Move current billing review tokens, inspection and status into the commercial review owner, checking authorization under the subject lock and reporting transaction completion failures before returning a result.
+- Bind instruction evidence and machine collection eligibility to exact current review, subject, account and conditional facts without changing stored instruction snapshots or borrowing operator permissions.
+- Qualify existing conversion identities, signed document revisions, private files and account subjects through mapped current storage, preserving caller transactions and refusing stale cached approvals.
+
 ## [1.0.0-alpha12] - 2026-12-01
 
 ### Changed
