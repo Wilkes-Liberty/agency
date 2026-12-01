@@ -31,6 +31,8 @@ final class PipelineTransitions {
    *   Explicitly mapped revisioned opportunity type.
    * @param array<string, string> $stages
    *   Ordered source-language labels, with active stages preceding won.
+   * @param string $activityType
+   *   Activity storage whose observed rows must be invalidated on rollback.
    */
   public function __construct(
     private readonly Connection $database,
@@ -40,6 +42,7 @@ final class PipelineTransitions {
     private readonly \Closure $append,
     private readonly string $opportunityType,
     private readonly array $stages,
+    private readonly string $activityType,
   ) {}
 
   /**
@@ -115,6 +118,7 @@ final class PipelineTransitions {
     catch (\Throwable $error) {
       IntakeTransaction::rollBack($this->database, $transaction);
       $storage->resetCache();
+      $this->entities->getStorage($this->activityType)->resetCache();
       throw $error;
     }
   }
