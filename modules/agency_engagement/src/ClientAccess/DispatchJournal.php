@@ -74,10 +74,11 @@ final class DispatchJournal {
         && ($this->simulation || empty($payload['issuer']) || empty($payload['subject']))) {
         throw new \DomainException('Inbox execution requires an associated real subject.');
       }
+      $expired = self::expiredPreparation($operation, $this->now());
       if ($recoveryRevision !== NULL) {
         $sent = $this->database->select($this->tables['generation'], 'g')->condition('request_id', $id)->countQuery()->execute()->fetchField();
         if ($this->simulation || (int) $request['revision'] !== $recoveryRevision
-          || !in_array($operation['state'], ['conflict', 'unknown'], TRUE) || $sent
+          || (!in_array($operation['state'], ['conflict', 'unknown'], TRUE) && !$expired) || $sent
           || !empty($payload['issuer']) || !empty($payload['subject'])) {
           throw new \DomainException('Recovery requires an unsent unresolved preparation.');
         }
@@ -92,12 +93,25 @@ final class DispatchJournal {
         'executor' => $actor,
       ];
       $this->unchanged('operation', $operation);
+      if ($recoveryRevision !== NULL && $expired) {
+        ($this->evidence)('provisioning.unknown', $id, []);
+        $this->unchanged('operation', $operation);
+      }
       $this->update('operation', $id, $changes);
       ($this->evidence)($recoveryRevision === NULL ? 'provisioning.started' : 'provisioning.recovery_started', $id, []);
       $this->recheck($request, $grant, $actor);
       $this->unchanged('operation', $operation, $changes);
       return ['fence' => $changes['fence'], 'payload' => $payload];
     });
+  }
+
+  /**
+   * Display hint only; recovery still requires current authority and revision.
+   */
+  public static function expiredPreparation(array $operation, int $now): bool {
+    return ($operation['state'] ?? NULL) === 'in_progress'
+      && (int) ($operation['lease_until'] ?? 0) > 0
+      && (int) $operation['lease_until'] <= $now;
   }
 
   /**

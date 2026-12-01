@@ -139,6 +139,26 @@ final class ClientDispatchJournalTest extends KernelTestBase {
   }
 
   /**
+   * An expired preparation can recover explicitly without replaying the worker.
+   */
+  public function testExpiredPreparationRecovery(): void {
+    $journal = $this->journal();
+    $journal->begin('request');
+    $this->refused(fn() => $journal->begin('request', 3));
+    $this->now += 61;
+    $this->refused(fn() => $journal->begin('request'));
+    $this->refused(fn() => $journal->begin('request', 2));
+    $recovery = $journal->begin('request', 3);
+    $this->assertSame(2, $recovery['fence']);
+    $this->assertSame('in_progress', $this->row('operation', 'request')['state']);
+    $this->refused(fn() => $journal->fail('request', 1, 'unknown'));
+    $operations = $this->container->get('database')->select($this->tables['audit'], 'a')->fields('a', ['operation'])->execute()->fetchCol();
+    $this->assertContains('provisioning.unknown', $operations);
+    $this->assertContains('provisioning.recovery_started', $operations);
+    $this->assertSame(0, $this->countRows('generation'));
+  }
+
+  /**
    * Callback changes or missing evidence leave no lease or invitation behind.
    */
   public function testCallbackDriftAndEvidenceRollback(): void {
