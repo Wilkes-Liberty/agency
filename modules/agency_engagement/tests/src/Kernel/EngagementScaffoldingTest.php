@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\agency_engagement\Kernel;
 
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Drupal\agency_engagement\TimeRecords;
 use Drupal\agency_engagement\Exception\EngagementRefusal;
 use Drupal\agency_engagement\ReviewPathPolicy;
 use Drupal\agency_engagement\UnavailableEngagementPorts;
@@ -27,6 +29,7 @@ final class EngagementScaffoldingTest extends KernelTestBase {
    */
   protected static $modules = [
     'system',
+    'user',
     'agency',
     'agency_engagement',
   ];
@@ -38,12 +41,18 @@ final class EngagementScaffoldingTest extends KernelTestBase {
     parent::setUp();
     $this->container->get('module_handler')->loadInclude('agency_engagement', 'install');
     $this->installSchema('agency_engagement', array_keys(agency_engagement_schema()));
+    $this->installEntitySchema('user');
+    $this->installSchema('user', ['users_data']);
+    foreach (TimeRecords::TYPES as $type) {
+      $this->installEntitySchema($type);
+    }
+    agency_engagement_install();
   }
 
   /**
-   * Proposed Slice 4 types that must stay unregistered.
+   * Slice 4 types tracked by installation and removal checks.
    */
-  private const UNREGISTERED_TYPES = [
+  private const TRACKED_TYPES = [
     'agency_engagement',
     'agency_assignment',
     'agency_time_entry',
@@ -53,7 +62,7 @@ final class EngagementScaffoldingTest extends KernelTestBase {
   ];
 
   /**
-   * Enabling the module creates no proposed entity types or granting ports.
+   * Enabling native stores creates no records or granting environment.
    */
   public function testInstallCreatesNoAuthority(): void {
     $handler = $this->container->get('module_handler');
@@ -62,13 +71,11 @@ final class EngagementScaffoldingTest extends KernelTestBase {
     $definitions = $this->container
       ->get('entity_type.manager')
       ->getDefinitions();
-    foreach (self::UNREGISTERED_TYPES as $type) {
-      $this->assertArrayNotHasKey($type, $definitions);
-    }
-    $schema = $this->container->get('database')->schema();
-    foreach (self::UNREGISTERED_TYPES as $type) {
-      $this->assertFalse($schema->tableExists($type));
-      $this->assertFalse($schema->tableExists($type . '_revision'));
+    $this->assertArrayNotHasKey('agency_statement', $definitions);
+    foreach (TimeRecords::TYPES as $type) {
+      $this->assertArrayHasKey($type, $definitions);
+      $this->assertSame(0, (int) $this->container->get('entity_type.manager')
+        ->getStorage($type)->getQuery()->accessCheck(FALSE)->count()->execute());
     }
     foreach ($this->container->getDefinitions() as $id => $definition) {
       $class = $definition->getClass();
@@ -76,6 +83,8 @@ final class EngagementScaffoldingTest extends KernelTestBase {
         $this->fail($id . ' must not register ReviewPathPolicy.');
       }
     }
+    $this->expectException(AccessDeniedHttpException::class);
+    $this->container->get('agency_engagement.time')->createEngagement('unconfigured', 'Work');
   }
 
   /**
@@ -140,11 +149,11 @@ final class EngagementScaffoldingTest extends KernelTestBase {
     $definitions = $this->container
       ->get('entity_type.manager')
       ->getDefinitions();
-    foreach (self::UNREGISTERED_TYPES as $type) {
+    foreach (self::TRACKED_TYPES as $type) {
       $this->assertArrayNotHasKey($type, $definitions);
     }
     $schema = $this->container->get('database')->schema();
-    foreach (self::UNREGISTERED_TYPES as $type) {
+    foreach (self::TRACKED_TYPES as $type) {
       $this->assertFalse($schema->tableExists($type));
     }
     $this->assertFalse(

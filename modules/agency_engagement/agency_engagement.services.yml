@@ -7,3 +7,8 @@ services:
     alias: agency_engagement.unavailable_ports
   agency_engagement.statement_snapshot_reader:
     alias: agency_engagement.unavailable_ports
+  agency_engagement.time_environment:
+    class: Drupal\agency_engagement\UnavailableTimeEnvironment
+  agency_engagement.time:
+    class: Drupal\agency_engagement\TimeRecords
+    arguments: ['@database', '@entity_type.manager', '@agency_engagement.time_environment', '@datetime.time']
