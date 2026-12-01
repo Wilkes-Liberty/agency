@@ -20,7 +20,8 @@ function agency_inquiry_records_test_entity_base_field_info(EntityTypeInterface 
     'stage', 'first_touch', 'last_touch', 'next_action', 'next_action_at',
     'merge_token', 'external_reference', 'sow_revision',
   ] as $name) {
-    $fields[$name] = BaseFieldDefinition::create('string')->setSetting('max_length', 2048)->setRevisionable($type->isRevisionable());
+    $fieldType = in_array($name, ['first_touch', 'last_touch'], TRUE) ? 'string_long' : 'string';
+    $fields[$name] = BaseFieldDefinition::create($fieldType)->setRevisionable($type->isRevisionable());
   }
   foreach ([
     'owner' => 'user',
