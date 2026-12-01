@@ -62,10 +62,12 @@ final class OperatingRunQueue {
       ($this->lockSeat)($seat);
       $this->authorize($identity);
       $now = $this->time->getCurrentTime();
-      $expired = $this->database->select($this->table, 'r')->fields('r', ['id', 'attempts'])
+      $expiryQuery = $this->database->select($this->table, 'r')->fields('r', ['id', 'attempts'])
         ->condition('seat', $seat)->condition('status', 'running')
         ->condition('lease_until', $now, '<=')->condition('attempts', self::MAX_ATTEMPTS, '>=')
-        ->range(0, 100)->forUpdate()->execute()->fetchAll((enum_exists(FetchAs::class) ? FetchAs::Associative : \PDO::FETCH_ASSOC));
+        ->range(0, 100);
+      $expiryQuery->forUpdate();
+      $expired = $expiryQuery->execute()->fetchAll((enum_exists(FetchAs::class) ? FetchAs::Associative : \PDO::FETCH_ASSOC));
       foreach ($expired as $run) {
         $this->database->update($this->table)->fields([
           'status' => 'failed',
@@ -75,8 +77,10 @@ final class OperatingRunQueue {
         ])->condition('id', $run['id'])->execute();
         $this->record((int) $run['id'], (int) $run['attempts'], 'lease_expired');
       }
-      $active = $this->database->select($this->table, 'r')->fields('r', ['id'])->condition('seat', $seat)
-        ->condition('status', 'running')->condition('lease_until', $now, '>')->range(0, 1)->forUpdate()->execute()->fetchField();
+      $activeQuery = $this->database->select($this->table, 'r')->fields('r', ['id'])->condition('seat', $seat)
+        ->condition('status', 'running')->condition('lease_until', $now, '>')->range(0, 1);
+      $activeQuery->forUpdate();
+      $active = $activeQuery->execute()->fetchField();
       if ($active) {
         IntakeTransaction::commit($transaction);
         return NULL;
@@ -84,8 +88,10 @@ final class OperatingRunQueue {
       $query = $this->database->select($this->table, 'r')->fields('r');
       $expired = $query->andConditionGroup()->condition('status', 'running')->condition('lease_until', $now, '<=');
       $eligible = $query->orConditionGroup()->condition('status', 'queued')->condition($expired);
-      $row = $query->condition('seat', $seat)->condition($eligible)->condition('available_at', $now, '<=')
-        ->condition('attempts', self::MAX_ATTEMPTS, '<')->orderBy('scheduled_at')->orderBy('id')->range(0, 1)->forUpdate()->execute()->fetchAssoc();
+      $query->condition('seat', $seat)->condition($eligible)->condition('available_at', $now, '<=')
+        ->condition('attempts', self::MAX_ATTEMPTS, '<')->orderBy('scheduled_at')->orderBy('id')->range(0, 1);
+      $query->forUpdate();
+      $row = $query->execute()->fetchAssoc();
       if (!$row) {
         IntakeTransaction::commit($transaction);
         return NULL;
@@ -262,9 +268,11 @@ final class OperatingRunQueue {
     if (!preg_match('/^[a-f0-9]{64}$/D', $lease)) {
       throw new AccessDeniedHttpException('Invalid operating run lease.');
     }
-    $row = $this->database->select($this->table, 'r')->fields('r')
+    $query = $this->database->select($this->table, 'r')->fields('r')
       ->condition('id', $id)->condition('seat', $seat)
-      ->condition('claimant', $actorId)->forUpdate()->execute()->fetchAssoc();
+      ->condition('claimant', $actorId);
+    $query->forUpdate();
+    $row = $query->execute()->fetchAssoc();
     if (!$row || !hash_equals($row['lease_hash'], hash('sha256', $lease))) {
       throw new AccessDeniedHttpException('Invalid operating run lease.');
     }
