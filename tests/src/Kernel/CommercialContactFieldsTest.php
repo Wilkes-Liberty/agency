@@ -1,0 +1,323 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Drupal\Tests\agency\Kernel;
+
+use Drupal\agency_commercial\ContactMigration\ContactFieldDefinitions;
+use Drupal\agency_commercial\ContactMigration\ContactFieldUpgrade;
+use Drupal\Core\Entity\EntityDefinitionUpdateManagerInterface;
+use Drupal\Component\Serialization\PhpSerialize;
+use Drupal\Core\Database\Database;
+use Drupal\Core\Database\DatabaseExceptionWrapper;
+use Drupal\Core\DependencyInjection\ContainerBuilder;
+use Drupal\Core\Field\BaseFieldDefinition;
+use Drupal\Core\KeyValueStore\KeyValueDatabaseFactory;
+use Drupal\Core\Utility\UpdateException;
+use Drupal\KernelTests\KernelTestBase;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+
+/**
+ * Contact storage upgrade and typed fields on an actual revisioned entity.
+ *
+ * Failures: lost current/history values, accidental trimming, changed identity,
+ * unsupported type conversion, repeated update and wrong widgets/constraints.
+ *
+ * @group agency
+ * @runTestsInSeparateProcesses
+ */
+#[Group('agency')]
+#[RunTestsInSeparateProcesses]
+final class CommercialContactFieldsTest extends KernelTestBase {
+
+  /**
+   * {@inheritdoc}
+   */
+  protected static $modules = [
+    'system', 'user', 'field', 'text', 'entity_test', 'telephone', 'address',
+    'telephone_validation', 'agency', 'agency_commercial', 'agency_contact_fields_test',
+  ];
+
+  /**
+   * {@inheritdoc}
+   */
+  public function register(ContainerBuilder $container): void {
+    // Definition and deleted-field metadata must share the SQL transaction.
+    parent::register($container);
+    $container->set('keyvalue', new KeyValueDatabaseFactory(new PhpSerialize(), Database::getConnection()));
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  protected function setUp(): void {
+    parent::setUp();
+    $this->installEntitySchema('user');
+    $this->installEntitySchema('entity_test_rev');
+    $this->installConfig(['system', 'user', 'address']);
+  }
+
+  /**
+   * Installed field plugins, validation and widgets follow the typed contract.
+   */
+  public function testInstalledContactFieldTypesAndWidgets(): void {
+    $fields = $this->container->get('entity_field.manager')->getFieldDefinitions('entity_test_rev', 'entity_test_rev');
+    foreach (['email' => 'email', 'phone' => 'telephone', 'address' => 'address'] as $name => $type) {
+      $this->assertSame($type, $fields[$name]->getType());
+      $this->assertSame($type . '_default', $fields[$name]->getDisplayOptions('form')['type']);
+      $this->assertTrue($fields[$name]->getFieldStorageDefinition()->isRevisionable());
+    }
+    $this->assertArrayHasKey('Telephone', $fields['phone']->getConstraints());
+  }
+
+  /**
+   * Current storage tolerates repeated upgrades without replacing definitions.
+   */
+  public function testContactUpgradeIsIdempotent(): void {
+    $this->upgrade();
+    $this->upgrade();
+    $manager = $this->container->get('entity.definition_update_manager');
+    $this->assertSame('telephone', $manager->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
+    $this->assertSame('address', $manager->getFieldStorageDefinition('address', 'entity_test_rev')->getType());
+  }
+
+  /**
+   * Every revision and the current row keep exact phone bytes and identifiers.
+   */
+  public function testContactUpgradePreservesCurrentAndHistoricalValues(): void {
+    $this->legacyPhone();
+    $database = $this->container->get('database');
+    $uuid = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    $database->insert('entity_test_rev')->fields([
+      'id' => 17,
+      'revision_id' => 23,
+      'uuid' => $uuid,
+      'type' => 'entity_test_rev',
+      'langcode' => 'en',
+      'phone' => ' +1 202 555 0101 ',
+    ])->execute();
+    $values = [20 => NULL, 21 => '', 22 => '+1 202 555 0100', 23 => ' +1 202 555 0101 '];
+    foreach ($values as $revision => $phone) {
+      $database->insert('entity_test_rev_revision')->fields([
+        'id' => 17,
+        'revision_id' => $revision,
+        'langcode' => 'en',
+        'phone' => $phone,
+      ])->execute();
+    }
+    if ($database->driver() === 'pgsql') {
+      $this->upgrade();
+      $this->upgrade();
+      $this->assertSame('telephone', $this->container->get('entity.definition_update_manager')->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
+    }
+    else {
+      try {
+        $this->upgrade();
+        $this->fail('A nontransactional conversion must be refused.');
+      }
+      catch (UpdateException $error) {
+        $this->assertStringContainsString('PostgreSQL transactional DDL', $error->getMessage());
+        $this->assertSame('string', $this->container->get('entity.definition_update_manager')->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
+      }
+    }
+    $row = $database->select('entity_test_rev', 'c')->fields('c', ['id', 'revision_id', 'uuid', 'phone'])->execute()->fetchAssoc();
+    $this->assertSame(17, (int) $row['id']);
+    $this->assertSame(23, (int) $row['revision_id']);
+    $this->assertSame($uuid, $row['uuid']);
+    $this->assertSame($values[23], $row['phone']);
+    $this->assertSame($values, $database->select('entity_test_rev_revision', 'r')->fields('r', ['revision_id', 'phone'])->condition('id', 17)->orderBy('revision_id')->execute()->fetchAllKeyed());
+  }
+
+  /**
+   * A conversion outside the reviewed string-to-telephone pair is refused.
+   */
+  public function testContactUpgradeRefusesUnreviewedConversion(): void {
+    $this->legacyPhone('integer');
+    try {
+      $this->upgrade();
+      $this->fail('An unreviewed type conversion must be refused.');
+    }
+    catch (UpdateException) {
+      $this->assertSame('integer', $this->container->get('entity.definition_update_manager')->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
+    }
+  }
+
+  /**
+   * A failed install rolls back the old schema/data, then a retry can succeed.
+   */
+  public function testContactUpgradeRollsBackFailedReplacement(): void {
+    if ($this->container->get('database')->driver() !== 'pgsql') {
+      $this->markTestSkipped('Transactional field replacement requires PostgreSQL.');
+    }
+    $this->legacyPhone();
+    $database = $this->container->get('database');
+    $database->insert('entity_test_rev')->fields([
+      'id' => 17,
+      'revision_id' => 23,
+      'uuid' => 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      'type' => 'entity_test_rev',
+      'langcode' => 'en',
+      'phone' => '+1 202 555 0101',
+    ])->execute();
+    $database->insert('entity_test_rev_revision')->fields([
+      'id' => 17,
+      'revision_id' => 23,
+      'langcode' => 'en',
+      'phone' => '+1 202 555 0101',
+    ])->execute();
+    $manager = $this->container->get('entity.definition_update_manager');
+    $deletedBefore = serialize($this->container->get('state')->get('field.storage.deleted', []));
+    $failed = $this->createMock(EntityDefinitionUpdateManagerInterface::class);
+    $failed->method('getEntityType')->willReturnCallback($manager->getEntityType(...));
+    $failed->method('getFieldStorageDefinition')->willReturnCallback($manager->getFieldStorageDefinition(...));
+    $failed->method('uninstallFieldStorageDefinition')->willReturnCallback($manager->uninstallFieldStorageDefinition(...));
+    $failed->method('installFieldStorageDefinition')->willThrowException(new \RuntimeException('synthetic installation failure'));
+    $upgrade = new ContactFieldUpgrade($failed, $this->container->get('entity_type.manager'), $database, $this->container->get('entity.last_installed_schema.repository'), $this->container->get('state'));
+    try {
+      $upgrade->apply('entity_test_rev', 'agency_contact_fields_test', ContactFieldDefinitions::build());
+      $this->fail('Replacement must fail when field installation fails.');
+    }
+    catch (\RuntimeException $error) {
+      $this->assertSame('synthetic installation failure', $error->getMessage());
+    }
+    $this->assertSame('string', $manager->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
+    $this->assertSame($deletedBefore, serialize($this->container->get('state')->get('field.storage.deleted', [])));
+    foreach (['entity_test_rev', 'entity_test_rev_revision'] as $table) {
+      $this->assertSame('+1 202 555 0101', $database->select($table, 'c')->fields('c', ['phone'])->condition('id', 17)->execute()->fetchField());
+    }
+    $this->upgrade();
+    $this->assertSame('telephone', $manager->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
+    $this->assertSame('+1 202 555 0101', $database->select('entity_test_rev', 'c')->fields('c', ['phone'])->condition('id', 17)->execute()->fetchField());
+  }
+
+  /**
+   * Installs the old field definition without any source records.
+   */
+  private function legacyPhone(string $type = 'string'): void {
+    $manager = $this->container->get('entity.definition_update_manager');
+    $manager->uninstallFieldStorageDefinition($manager->getFieldStorageDefinition('phone', 'entity_test_rev'));
+    $legacy = BaseFieldDefinition::create($type)->setName('phone')->setTargetEntityTypeId('entity_test_rev')->setLabel('Phone')->setRevisionable(TRUE);
+    $manager->installFieldStorageDefinition('phone', 'entity_test_rev', 'agency_contact_fields_test', $legacy);
+  }
+
+  /**
+   * Another connection's table lock prevents conversion before any mutation.
+   */
+  public function testContactUpgradeWaitsForIndependentWriter(): void {
+    $database = $this->container->get('database');
+    if ($database->driver() !== 'pgsql') {
+      $this->markTestSkipped('The conversion writer fence requires PostgreSQL.');
+    }
+    $this->legacyPhone();
+    Database::addConnectionInfo('contact_writer', 'default', $database->getConnectionOptions());
+    $writer = Database::getConnection('default', 'contact_writer');
+    $transaction = $writer->startTransaction();
+    $writer->query('LOCK TABLE {entity_test_rev} IN ROW EXCLUSIVE MODE');
+    $database->query("SET lock_timeout = '100ms'");
+    try {
+      $this->upgrade();
+      $this->fail('The conversion must not pass an independent writer.');
+    }
+    catch (DatabaseExceptionWrapper) {
+      $this->assertSame('string', $this->container->get('entity.definition_update_manager')->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
+    }
+    finally {
+      $database->query('RESET lock_timeout');
+      $transaction->rollBack();
+      Database::closeConnection('default', 'contact_writer');
+      Database::removeConnection('contact_writer');
+    }
+    $this->upgrade();
+    $this->assertSame('telephone', $this->container->get('entity.definition_update_manager')->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
+  }
+
+  /**
+   * An outer rollback must never invalidate a reported successful conversion.
+   */
+  public function testContactUpgradeRefusesParentTransaction(): void {
+    $database = $this->container->get('database');
+    if ($database->driver() !== 'pgsql') {
+      $this->markTestSkipped('Transactional field replacement requires PostgreSQL.');
+    }
+    $this->legacyPhone();
+    $outer = $database->startTransaction();
+    try {
+      $this->upgrade();
+      $this->fail('A conversion cannot return inside an uncommitted parent.');
+    }
+    catch (UpdateException $error) {
+      $this->assertStringContainsString('active transaction', $error->getMessage());
+    }
+    finally {
+      $outer->rollBack();
+    }
+    $manager = $this->container->get('entity.definition_update_manager');
+    $this->assertSame('string', $manager->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
+    $this->upgrade();
+    $this->assertSame('telephone', $manager->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
+  }
+
+  /**
+   * A rejected COMMIT restores caches, failed callbacks and connection use.
+   */
+  public function testContactUpgradeDeferredCommitFailure(): void {
+    $database = $this->container->get('database');
+    if ($database->driver() !== 'pgsql') {
+      $this->markTestSkipped('The COMMIT-fault path requires PostgreSQL.');
+    }
+    $this->legacyPhone();
+    $database->schema()->createTable('upgrade_parent', [
+      'fields' => ['id' => ['type' => 'int', 'not null' => TRUE]],
+      'primary key' => ['id'],
+    ]);
+    $database->schema()->createTable('upgrade_child', [
+      'fields' => ['parent_id' => ['type' => 'int', 'not null' => TRUE]],
+    ]);
+    $database->query('ALTER TABLE {upgrade_child} ADD CONSTRAINT upgrade_deferred_fk FOREIGN KEY (parent_id) REFERENCES {upgrade_parent}(id) DEFERRABLE INITIALLY DEFERRED');
+    $callbacks = new \ArrayObject();
+    $manager = $this->container->get('entity.definition_update_manager');
+    $fault = $this->createMock(EntityDefinitionUpdateManagerInterface::class);
+    $fault->method('getEntityType')->willReturnCallback($manager->getEntityType(...));
+    $fault->method('getFieldStorageDefinition')->willReturnCallback($manager->getFieldStorageDefinition(...));
+    $fault->method('uninstallFieldStorageDefinition')->willReturnCallback($manager->uninstallFieldStorageDefinition(...));
+    $fault->method('installFieldStorageDefinition')->willReturnCallback(function (...$arguments) use ($manager, $database, $callbacks): void {
+      $manager->installFieldStorageDefinition(...$arguments);
+      $database->transactionManager()->addPostTransactionCallback(static function (bool $success) use ($callbacks): void {
+        $callbacks->append($success);
+      });
+      $database->insert('upgrade_child')->fields(['parent_id' => 1])->execute();
+    });
+    $upgrade = new ContactFieldUpgrade($fault, $this->container->get('entity_type.manager'), $database, $this->container->get('entity.last_installed_schema.repository'), $this->container->get('state'));
+    try {
+      $upgrade->apply('entity_test_rev', 'agency_contact_fields_test', ContactFieldDefinitions::build());
+      $this->fail('Deferred metadata failure must reject the conversion.');
+    }
+    catch (\Throwable $error) {
+      $this->assertStringContainsString('upgrade_deferred_fk', $error->getMessage());
+    }
+    $this->assertFalse($database->inTransaction());
+    $this->assertSame([FALSE], $callbacks->getArrayCopy());
+    $this->assertSame('string', $manager->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
+    $database->insert('upgrade_parent')->fields(['id' => 1])->execute();
+    $upgrade->apply('entity_test_rev', 'agency_contact_fields_test', ContactFieldDefinitions::build());
+    $this->assertSame('telephone', $manager->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
+    $this->assertSame([FALSE, TRUE], $callbacks->getArrayCopy());
+    $database->query('ALTER TABLE {upgrade_child} DROP CONSTRAINT upgrade_deferred_fk');
+  }
+
+  /**
+   * Runs the same adapter used by a host update hook.
+   */
+  private function upgrade(): void {
+    $upgrade = new ContactFieldUpgrade(
+      $this->container->get('entity.definition_update_manager'),
+      $this->container->get('entity_type.manager'),
+      $this->container->get('database'),
+      $this->container->get('entity.last_installed_schema.repository'),
+      $this->container->get('state'),
+    );
+    $upgrade->apply('entity_test_rev', 'agency_contact_fields_test', ContactFieldDefinitions::build());
+  }
+
+}

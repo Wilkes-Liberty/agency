@@ -29,6 +29,10 @@
         "issues": "https://www.drupal.org/project/issues/agency",
         "source": "https://git.drupalcode.org/project/agency"
     },
+    "require-dev": {
+        "drupal/address": "^2.0",
+        "drupal/telephone_validation": "^2.6"
+    },
     "require": {
         "php": ">=8.2",
         "drupal/core": "^10.6 || ^11.3",
