@@ -1,0 +1,25 @@
+agency_draft_test.policy:
+  type: config_object
+  label: 'Synthetic intake policy'
+  mapping:
+    enabled:
+      type: boolean
+      label: 'Enabled'
+    declared:
+      type: boolean
+      label: 'Declared'
+    mode:
+      type: string
+      label: 'Drafting mode'
+    trail:
+      type: string
+      label: 'Trail'
+    allow_opportunity:
+      type: boolean
+      label: 'Opportunity allowed'
+    merge_hint:
+      type: sequence
+      label: 'Ambiguous contacts'
+      sequence:
+        type: integer
+        label: 'Contact ID'

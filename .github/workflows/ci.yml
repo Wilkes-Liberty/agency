@@ -660,6 +660,14 @@ jobs:
             ]);
             if (str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
               $required = array_merge($required, [
+                "testIntakeDraftStoredSourceAndReplay",
+                "testIntakeDraftExcludedSourceWritesNothing",
+                "testIntakeDraftClaimOnly",
+                "testIntakeDraftReusesExistingInbound",
+                "testIntakeDraftRestrictionsAndAmbiguity",
+                "testIntakeDraftOwnerRefusalAndRetry",
+                "testIntakeDraftAuditRollback",
+                "testIntakeDraftIndependentWriter",
                 "testOpportunityReceiptReplaysOriginalRecord",
                 "testOpportunityReplayRechecksCurrentPermission",
                 "testOpportunityIntakeRejectsContactAndOwnedFields",
@@ -820,6 +828,14 @@ jobs:
             $allowedSkips = [];
             if (!str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
               $allowedSkips = [
+                "CommercialIntakeDraftTest::testIntakeDraftStoredSourceAndReplay",
+                "CommercialIntakeDraftTest::testIntakeDraftExcludedSourceWritesNothing",
+                "CommercialIntakeDraftTest::testIntakeDraftClaimOnly",
+                "CommercialIntakeDraftTest::testIntakeDraftReusesExistingInbound",
+                "CommercialIntakeDraftTest::testIntakeDraftRestrictionsAndAmbiguity",
+                "CommercialIntakeDraftTest::testIntakeDraftOwnerRefusalAndRetry",
+                "CommercialIntakeDraftTest::testIntakeDraftAuditRollback",
+                "CommercialIntakeDraftTest::testIntakeDraftIndependentWriter",
                 "CommercialOpportunityRequestsTest::testOpportunityReceiptReplaysOriginalRecord",
                 "CommercialOpportunityRequestsTest::testOpportunityReplayRechecksCurrentPermission",
                 "CommercialOpportunityRequestsTest::testOpportunityIntakeRejectsContactAndOwnedFields",

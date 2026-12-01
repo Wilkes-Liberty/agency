@@ -1,0 +1,32 @@
+<?php
+
+/**
+ * @file
+ * Synthetic entity fields for real intake storage qualification.
+ */
+
+use Drupal\Core\Entity\EntityTypeInterface;
+use Drupal\Core\Field\BaseFieldDefinition;
+
+/**
+ * Implements hook_entity_base_field_info().
+ */
+function agency_draft_test_entity_base_field_info(EntityTypeInterface $type): array {
+  if ($type->id() === 'webform_submission') {
+    return ['intake_state' => BaseFieldDefinition::create('string')->setDefaultValue('received')];
+  }
+  if (!in_array($type->id(), ['entity_test', 'entity_test_rev', 'entity_test_mulrev'], TRUE)) {
+    return [];
+  }
+  $fields = [];
+  foreach (['label', 'title', 'organization_name', 'email', 'email_match_key', 'source', 'stage', 'next_action', 'next_action_at', 'type', 'summary', 'occurred_at', 'idempotency_key', 'first_touch', 'converting_touch', 'content_context', 'intake_touch'] as $name) {
+    if ($name === $type->getKey('bundle')) {
+      continue;
+    }
+    $fields[$name] = BaseFieldDefinition::create('string')->setSetting('max_length', 1024)->setRevisionable($type->isRevisionable());
+  }
+  foreach (['owner' => 'user', 'client_user' => 'user', 'contact' => 'entity_test', 'opportunity' => 'entity_test_rev', 'merged_into' => 'entity_test', 'originating_content' => 'node'] as $name => $target) {
+    $fields[$name] = BaseFieldDefinition::create('entity_reference')->setSetting('target_type', $target)->setRevisionable($type->isRevisionable());
+  }
+  return $fields;
+}
