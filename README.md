@@ -219,3 +219,9 @@ Completed recommendations can use the explicit [operating review store](docs/OPE
 The [durable scheduler](docs/OPERATING_RUN_SCHEDULER.md) advances an installed queue and its cursor atomically, sharing seat locks with claim workers.
 
 The [commercial hygiene review](docs/COMMERCIAL_HYGIENE.md) provides bounded, resumable counts through explicit storage, lock and authorization adapters.
+
+[Commercial tool sessions](docs/COMMERCIAL_TOOL_SESSION.md) bind finite requests and disclosures to current credentials, explicit transactions and required evidence.
+
+Mapped commercial search adapters can use the [bounded private search owner](docs/PRIVATE_RECORD_SEARCH.md).
+
+Commercial tool adapters use [scoped record queries](docs/TOOL_RECORD_QUERIES.md) for listings and private checklist lookup.

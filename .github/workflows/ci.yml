@@ -1053,6 +1053,36 @@ jobs:
             if (str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
               $required[] = "testTimeSessionDeferredCommit";
             }
+            $required = array_merge($required, [
+              "testToolSessionStrictInputs",
+              "testToolSessionRequestAndResponseBudgets",
+              "testToolSessionEvidenceRollback",
+              "testToolSessionDisclosureBoundary",
+              "testToolSessionCredentialAndOuterTransaction",
+            ]);
+            if (str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
+              $required[] = "testToolSessionDeferredCommitFailure";
+              $required[] = "testToolSessionIndependentCredentialLock";
+            }
+            $required = array_merge($required, [
+              "testPersistedSearchMetadata",
+              "testPrivatePaginationAndDuplicateHits",
+              "testPrivateCandidateCeiling",
+              "testPrivateSearchBounds",
+              "testPrivateProviderFailure",
+              "testPrivateAuthorizationWithdrawal",
+            ]);
+            $required = array_merge($required, [
+              "testToolListingScope",
+              "testToolListingDenials",
+              "testToolChecklistFreshness",
+              "testToolChecklistDuplicateRefusal",
+              "testToolChecklistManagerScope",
+              "testToolQueryCredentialDrift",
+              "testToolListingRecordDrift",
+              "testToolListingCompletionDrift",
+              "testToolChecklistAuthorityDrift",
+            ]);
             $allowedSkips = [
               "CommercialOperatingRunQueueTest::testOperatingQueueCurrentClaimSnapshot",
               "CommercialOperatingRunQueueTest::testOperatingQueueCurrentOwnedSnapshot",
@@ -1064,6 +1094,8 @@ jobs:
               ]);
               $allowedSkips = [
                 "EngagementCommandSessionTest::testTimeSessionDeferredCommit",
+                "CommercialToolSessionTest::testToolSessionDeferredCommitFailure",
+                "CommercialToolSessionTest::testToolSessionIndependentCredentialLock",
                 "CommercialHygieneReviewTest::testHygieneIndependentLock",
                 "CommercialBillingInstructionsTest::testInstructionReplayAndCurrentAuthority",
                 "CommercialBillingInstructionsTest::testInstructionExactMoneyAndRetokenedInput",
