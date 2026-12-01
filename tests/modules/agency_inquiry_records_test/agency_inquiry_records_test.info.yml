@@ -1,0 +1,7 @@
+name: Agency inquiry records test
+core_version_requirement: ^10.6 || ^11
+package: Testing
+type: module
+dependencies:
+  - drupal:entity_test
+  - agency:agency_commercial

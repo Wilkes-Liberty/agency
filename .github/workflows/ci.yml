@@ -715,6 +715,12 @@ jobs:
               $required[] = "testRecordEditDeferredCommitFailureRecovers";
             }
             $required = array_merge($required, [
+              "testInquiryRecordDraftBounds",
+              "testInquiryRecordReferenceAndTransaction",
+              "testInquiryRecordClaimAndAttribution",
+              "testInquiryRecordCurrentAttributionCache",
+              "testInquiryRecordCurrentInbound",
+              "testInquiryRecordEvidenceRollback",
               "testConfiguredInquiryChoicesAndStoredSubject",
               "testInquiryValidationAndHistoricalReceipt",
               "testRemovedInquiryChoicesAreRejected",
@@ -729,6 +735,7 @@ jobs:
             if (str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
               $required = array_merge($required, [
                 "testAccountDeferredCommitFailureRecovers",
+                "testInquiryRecordIndependentWriter",
                 "testPipelineMoveAndStaleRevision",
                 "testPipelineActiveStagesRequireNextExit",
                 "testPipelineCommitFailureClearsObservedActivity",
@@ -941,6 +948,7 @@ jobs:
                 "CommercialRecordEditsTest::testRecordEditDeferredCommitFailureRecovers",
                 "IntakeQuarantineReceiptsTest::testQuarantineDeferredCommitFailureRecovers",
                 "CommercialPipelineWritesTest::testPipelineReasonedBackwardMove",
+                "CommercialInquiryRecordsTest::testInquiryRecordIndependentWriter",
                 "CommercialPipelineWritesTest::testPipelineMoveAndStaleRevision",
                 "CommercialPipelineWritesTest::testPipelineActiveStagesRequireNextExit",
                 "CommercialPipelineWritesTest::testPipelineCommitFailureClearsObservedActivity",

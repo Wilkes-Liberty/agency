@@ -89,3 +89,7 @@ current access and client eligibility still apply. See
 current-authorization and guarded-save/evidence adapters. It preserves installed
 storage and field allowlists; it registers no replacement service or authority.
 See [the record edit contract](../../docs/RECORD_EDITS.md).
+
+InquiryDraftRecords owns receipt-derived record bounds, contact attribution and
+current inbound flags through the existing draft-record interface. It requires the
+caller transaction and guarded host persistence. See [the intake record contract](../../docs/INQUIRY_DRAFT_RECORDS.md).
