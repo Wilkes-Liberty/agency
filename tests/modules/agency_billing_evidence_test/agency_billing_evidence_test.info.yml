@@ -1,0 +1,8 @@
+name: Agency billing evidence test
+type: module
+description: Synthetic mapped signed billing evidence storage.
+package: Testing
+core_version_requirement: ^10.6 || ^11.3
+dependencies:
+  - drupal:entity_test
+  - drupal:file
