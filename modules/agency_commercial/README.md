@@ -73,3 +73,8 @@ The registry retains historical first-key bindings; do not invent a request-key
 backfill. Both tables and required evidence share the issuance transaction.
 The writer installs no schema or service and does not replace the unavailable
 account-issuance hatch or grant business authority.
+
+RecordSaveGuard owns mapped storage presave invariants for direct writes,
+imports and controlled commands. Its adapters supply current authorization,
+parent policy and required transactional evidence. Trusted operation context
+never comes from entity input. See [the storage save guard](../../docs/RECORD_SAVE_GUARD.md).

@@ -1,0 +1,7 @@
+name: Agency record guard test
+type: module
+description: Synthetic storage-save guard wiring.
+package: Testing
+core_version_requirement: ^10.6 || ^11.3
+dependencies:
+  - drupal:entity_test
