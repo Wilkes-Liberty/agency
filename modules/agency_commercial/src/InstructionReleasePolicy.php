@@ -100,7 +100,7 @@ final class InstructionReleasePolicy {
     $version = $body['version'] ?? NULL;
     $valid = is_string($obligation)
       && preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/D', $obligation)
-      && is_int($version) && $version >= 1
+      && is_int($version) && $version >= 1 && $version <= 2147483647
       && isset($claim['id'], $claim['version'])
       && ($body['instructionId'] ?? NULL) === $claim['id']
       && ($body['instructionVersion'] ?? NULL) === $claim['version'];

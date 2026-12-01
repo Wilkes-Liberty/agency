@@ -98,11 +98,11 @@ final class InstructionDispatch {
       return $claim;
     }
     catch (\LogicException $refused) {
-      $transaction->rollBack();
+      $this->rollBack($transaction);
       throw $refused;
     }
     catch (\Throwable $error) {
-      $transaction?->rollBack();
+      $this->rollBack($transaction);
       throw new \RuntimeException('claim_unrecorded', 0, $error);
     }
   }
@@ -150,7 +150,7 @@ final class InstructionDispatch {
       self::commit($transaction);
     }
     catch (\Throwable $error) {
-      $transaction?->rollBack();
+      $this->rollBack($transaction);
       throw new \RuntimeException('outcome_unrecorded', 0, $error);
     }
   }
@@ -189,7 +189,8 @@ final class InstructionDispatch {
     if ($outcome['state'] === 'accepted') {
       if ($outcome['reason'] !== NULL || !is_string($outcome['obligation_id'])
         || !preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/D', $outcome['obligation_id'])
-        || !is_int($outcome['obligation_version']) || $outcome['obligation_version'] < 1) {
+        || !is_int($outcome['obligation_version']) || $outcome['obligation_version'] < 1
+        || $outcome['obligation_version'] > 2147483647) {
         throw new \LogicException('invalid_outcome');
       }
     }
@@ -202,6 +203,43 @@ final class InstructionDispatch {
       ], TRUE) && !preg_match('/^http_[1-5][0-9]{2}$/D', $outcome['reason']))
       || $outcome['obligation_id'] !== NULL || $outcome['obligation_version'] !== NULL) {
       throw new \LogicException('invalid_outcome');
+    }
+  }
+
+  /**
+   * Preserves the operation failure and recovers a failed PostgreSQL COMMIT.
+   *
+   * A deferred constraint may end the client transaction while Drupal still
+   * considers it active. Reopen and roll back to deliver failure callbacks;
+   * merely voiding the stack would incorrectly report successful commitment.
+   */
+  private function rollBack(?Transaction $transaction): void {
+    if ($transaction === NULL) {
+      return;
+    }
+    try {
+      $transaction->rollBack();
+      return;
+    }
+    catch (\Throwable) {
+      // Preserve the original operation error; try manager recovery below.
+    }
+    if (version_compare(\Drupal::VERSION, '11.3.0', '<')) {
+      return;
+    }
+    try {
+      $manager = $this->database->transactionManager();
+      if (!$manager->has($transaction->name()) || !$manager->inTransaction()) {
+        return;
+      }
+      $client = $this->database->getClientConnection();
+      if ($client instanceof \PDO && !$client->inTransaction()) {
+        $client->beginTransaction();
+        $transaction->rollBack();
+      }
+    }
+    catch (\Throwable) {
+      // The command still refuses; no transport authority is returned.
     }
   }
 

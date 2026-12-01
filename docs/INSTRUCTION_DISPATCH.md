@@ -38,3 +38,9 @@ observe committed claims. It injects failed evidence inserts, rejects concurrent
 claims, exercises late outcomes and retries, and refuses foreign or changed
 source facts. It runs on the Drupal 10.6 floor and the 11.x commercial matrices;
 the PostgreSQL lane exercises the supported host database as well as MySQL.
+
+Deferred PostgreSQL evidence constraints are also exercised at COMMIT. Cleanup
+preserves the original refusal, delivers failed transaction callbacks and leaves
+the connection reusable. MySQL has no deferred-constraint equivalent; that one
+engine-specific case is skipped there while every other dispatch proof runs.
+Response versions are bounded to the signed INT storage range before persistence.

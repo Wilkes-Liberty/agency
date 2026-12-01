@@ -215,11 +215,76 @@ final class InstructionDispatchTest extends KernelTestBase {
   public function testMalformedOutcomeAndForgedClaimRefuse(): void {
     $claim = $this->dispatch()->claim(7, self::ID, 1000);
     $this->refused(fn() => $this->dispatch()->record($claim, self::ACCEPTED + ['token' => 'synthetic-secret'], 1001), 'invalid_outcome');
+    $large = self::ACCEPTED;
+    $large['obligation_version'] = 2147483648;
+    $this->refused(fn() => $this->dispatch()->record($claim, $large, 1001), 'invalid_outcome');
     $forged = $claim;
     $forged['profile_id'] = 8;
     $this->refused(fn() => $this->dispatch()->record($forged, self::ACCEPTED, 1001), 'outcome_unrecorded');
     $this->assertSame('sending', $this->row()['state']);
     $this->assertNull($this->row()['obligation_id']);
+  }
+
+  /**
+   * A pre-send failure cannot erase possible delivery by an earlier attempt.
+   */
+  public function testRetryPreservesPriorDeliveryUncertainty(): void {
+    $database = $this->container->get('database');
+    foreach (['held' => 'failed', 'uncertain' => 'uncertain', 'sending' => 'uncertain'] as $prior => $expected) {
+      $database->update('dispatch_attempt')->fields(['state' => $prior, 'changed' => 1000])->execute();
+      $claim = $this->dispatch()->claim(7, self::ID, 1400);
+      $this->dispatch()->record($claim, [
+        'state' => 'failed',
+        'reason' => 'token_refused',
+        'obligation_id' => NULL,
+        'obligation_version' => NULL,
+      ], 1401);
+      $this->assertSame($expected, $this->row()['state']);
+      $this->assertSame('token_refused', $this->row()['outcome']);
+      $this->assertSame($expected, $database->select('dispatch_evidence', 'e')->fields('e', ['state'])->orderBy('id', 'DESC')->range(0, 1)->execute()->fetchField());
+    }
+  }
+
+  /**
+   * A deferred evidence failure preserves the error and connection reuse.
+   */
+  public function testDeferredEvidenceCommitFailure(): void {
+    $database = $this->container->get('database');
+    if ($database->driver() !== 'pgsql') {
+      $this->markTestSkipped('Deferred constraints are a PostgreSQL boundary.');
+    }
+    $database->query('CREATE TABLE {dispatch_commit_control} (id INT UNIQUE DEFERRABLE INITIALLY DEFERRED)');
+    $database->insert('dispatch_commit_control')->fields(['id' => 1])->execute();
+    $failState = 'sending';
+    $callbacks = new \ArrayObject();
+    $store = new InstructionDispatch($database, 'dispatch_source', 'dispatch_attempt', 'synthetic-release.', function (array $claim, array $outcome) use ($database, &$failState, $callbacks): void {
+      $database->transactionManager()->addPostTransactionCallback(static function (bool $success) use ($callbacks): void {
+        $callbacks->append($success);
+      });
+      $database->insert('dispatch_evidence')->fields(['state' => $outcome['state']])->execute();
+      if ($outcome['state'] === $failState) {
+        $database->insert('dispatch_commit_control')->fields(['id' => 1])->execute();
+      }
+    });
+    $this->refused(fn() => $store->claim(7, self::ID, 1000), 'claim_unrecorded');
+    $this->assertFalse($database->inTransaction());
+    $this->assertSame([FALSE], $callbacks->getArrayCopy());
+    $this->assertSame('held', $this->row()['state']);
+    $this->assertNull($this->row()['command_key']);
+    $failState = 'accepted';
+    $claim = $store->claim(7, self::ID, 1001);
+    $this->refused(fn() => $store->record($claim, self::ACCEPTED, 1002), 'outcome_unrecorded');
+    $this->assertFalse($database->inTransaction());
+    $this->assertSame([FALSE, TRUE, FALSE], $callbacks->getArrayCopy());
+    $this->assertSame('sending', $this->row()['state']);
+    $this->assertNull($this->row()['obligation_id']);
+    $this->assertSame(['sending'], $database->select('dispatch_evidence', 'e')->fields('e', ['state'])->execute()->fetchCol());
+    $failState = '';
+    $retry = $store->claim(7, self::ID, 1301);
+    $this->assertSame($claim['command_key'], $retry['command_key']);
+    $store->record($retry, self::ACCEPTED, 1302);
+    $this->assertSame('accepted', $this->row()['state']);
+    $this->assertSame([FALSE, TRUE, FALSE, TRUE, TRUE], $callbacks->getArrayCopy());
   }
 
   /**

@@ -223,12 +223,14 @@ final class InstructionReleasePolicyTest extends TestCase {
       ['obligationId' => 'invalid obligation'],
       ['version' => '2'],
       ['version' => 0],
+      ['version' => 2147483648],
     ] as $override) {
       $result = $policy->response(200, $override + $body, $claim);
       $this->assertSame('uncertain', $result['state']);
       $this->assertSame('unrecognized_response', $result['reason']);
       $this->assertNull($result['obligation_id']);
     }
+    $this->assertSame(2147483647, $policy->response(200, ['version' => 2147483647] + $body, $claim)['obligation_version']);
     $this->assertSame([
       'state' => 'accepted',
       'reason' => NULL,

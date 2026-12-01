@@ -1216,9 +1216,10 @@ jobs:
             $xml = simplexml_load_file("agency-dispatch-floor-junit.xml");
             if ($xml === false) { exit(1); }
             $cases = $xml->xpath("//testcase");
-            if (count($cases) !== 7) { exit(1); }
+            if (count($cases) !== 9) { exit(1); }
             foreach ($cases as $case) {
-              if (isset($case->failure) || isset($case->error) || isset($case->skipped)) { exit(1); }
+              if (isset($case->failure) || isset($case->error)) { exit(1); }
+              if (isset($case->skipped) && (string) $case["name"] !== "testDeferredEvidenceCommitFailure") { exit(1); }
             }
           '
       - name: Run agency_commercial kernel tests
@@ -1251,6 +1252,7 @@ jobs:
               $name = (string) $case["name"];
               if (isset($case->failure) || isset($case->error)) { exit(1); }
               if (isset($case->skipped)) {
+                if ($name === "testDeferredEvidenceCommitFailure" && !str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) { continue; }
                 $skipped[] = $name;
                 continue;
               }
@@ -1260,6 +1262,7 @@ jobs:
             echo "Skipped agency_commercial tests: " . count($skipped) . "\n";
             if ($skipped) { exit(1); }
             $required = [
+              "testRetryPreservesPriorDeliveryUncertainty",
               "testCommittedClaimAndConcurrentRefusal",
               "testIndependentConnectionLockBlocksClaim",
               "testEvidenceFailureRollsBackClaimAndOutcome",
@@ -1293,6 +1296,7 @@ jobs:
               "testHiddenSearchableFieldExcludesEntireHit",
               "testVisibleRecordUsesCurrentMetadata",
             ];
+            if (str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) { $required[] = "testDeferredEvidenceCommitFailure"; }
             echo "Executed commercial boundaries: " . count(array_intersect($required, $executed)) . "\n";
             if (array_diff($required, $executed)) { exit(1); }
           '
