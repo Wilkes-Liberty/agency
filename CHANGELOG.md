@@ -6,6 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha14] - 2026-12-01
+
+### Added
+- Add an explicitly composed, bounded commercial hygiene review with resumable checkpoints, private count projection and current profile validation. Share opportunity queue predicates while preserving caller access and result bounds. Installed coverage qualifies recovery, retry bounds, stale profile caches, visibility and queue scope, including independent PostgreSQL worker contention.
+- Own bounded commercial tool requests through explicit credential, lock, storage and evidence adapters. Enforce strict operation inputs and fixed disclosure fields, preserve persistent request budgets across denied mutations, and complete transactions inside the required denial boundary so deferred commit failures cannot bypass denial evidence.
+
+  Own bounded private commercial search, current metadata comparison and pagination after access checks through explicit backend and source-authority adapters. Refuse oversized provider batches and authorization withdrawal without disclosing partial results.
+
+  Own bounded commercial tool opportunity listing and current billing checklist lookup through explicit installed mappings. Preserve owner/prospect restrictions, reject duplicate or stale profile authority, and refuse credential, assignment, source-record or client-role drift before returning private projections.
+- Own private-time command transactions and durable retries through explicit installed storage, current authorization, serialization and evidence adapters. Recheck authority before replay, refuse changed input under the same scoped key, and roll back failed writes or deferred commits before returning a result. Validate exact receipt replay before commit, preserving float types and refusing unsupported shapes. Preserve caller-owned outer transactions and leave installed entity providers unchanged.
+
 ## [1.0.0-alpha13] - 2026-12-01
 
 ### Added
