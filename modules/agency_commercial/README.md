@@ -89,3 +89,7 @@ current access and client eligibility still apply. See
 current-authorization and guarded-save/evidence adapters. It preserves installed
 storage and field allowlists; it registers no replacement service or authority.
 See [the record edit contract](../../docs/RECORD_EDITS.md).
+
+BillingReviews owns mapped append-only commercial approvals and revocations,
+with current evidence/reviewer checks and required transactional audit adapters.
+It executes no payment. See [commercial billing reviews](../../docs/BILLING_REVIEWS.md).
