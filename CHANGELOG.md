@@ -6,6 +6,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha15] - 2026-12-01
+
+### Added
+- Own bounded private-time entry reads over explicit installed storage and current contributor authority. Bind historical revisions to the authorized current entry, freshly revalidate selected history, retain engagement/owner/voided filters and refuse changed authority or source during projection. Complete read transactions before returning, preserve PostgreSQL caller-owned outer scopes and require an explicitly configured owned MySQL root to exclude hidden isolation overrides.
+- Own signed-document state transitions and attach leases over explicit installed PostgreSQL/MySQL mappings. Preserve one-row expected-state CAS, database-clock expiry, live-lease exclusion, terminal slot release and caller-owned rollback; restrict supplemental writes to document evidence columns. Keep authorization, protected attachment and signed audit in required caller adapters.
+
+### Changed
+- Move durable client request preparation, exact retries, minimized inspection and cancellation into an explicitly mapped Agency journal. Preserve denial and queued evidence when audit delivery fails.
+
 ## [1.0.0-alpha14] - 2026-12-01
 
 ### Added
