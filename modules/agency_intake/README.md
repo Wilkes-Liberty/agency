@@ -32,3 +32,11 @@ QuarantineReceipts owns mapped receipt classification and atomic release into
 local action intent and required evidence. It installs no schema or service;
 host policy, proxy verification, permissions and delivery stay explicit adapters.
 See [the receipt contract](../../docs/QUARANTINE_RECEIPTS.md).
+
+OutboxReceipts is an explicitly mapped SQL persistence adapter. It preserves
+the original submission/action and actor metadata, joins receipt transactions,
+claims only due work outside an enclosing transaction, and compares the observed
+state plus attempt when recording an outcome. A late worker cannot overwrite a
+newer claim or terminal result. It performs no transport or authorization.
+The caller retains source eligibility, quarantine, current policy, advisory
+locking and uncertain-delivery reconciliation. See [receipt storage](../../docs/OUTBOX_RECEIPTS.md).
