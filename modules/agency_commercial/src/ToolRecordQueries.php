@@ -66,11 +66,18 @@ final class ToolRecordQueries {
       $query->notExists('won_client')->condition('stage', ['inbound', 'qualified'], 'IN');
     }
     $ids = $query->execute();
-    $storage->resetCache($ids);
-    $items = [];
-    foreach ($storage->loadMultiple($ids) as $record) {
+    $items = $snapshots = [];
+    foreach ($ids as $record_id) {
       $this->assertScope($scope);
+      $record = $this->opportunity((int) $record_id, $scope);
+      $snapshots[$record_id] = $record->toArray();
       $items[] = $project($record);
+    }
+    $this->assertScope($scope);
+    foreach ($snapshots as $record_id => $snapshot) {
+      if ($this->opportunity((int) $record_id, $scope)->toArray() !== $snapshot) {
+        throw new AccessDeniedHttpException('Commercial record changed during projection.');
+      }
     }
     $this->assertScope($scope);
     return ['items' => $items, 'after' => $items ? end($items)['id'] : NULL];
@@ -84,6 +91,49 @@ final class ToolRecordQueries {
   public function completeness(int $client): array {
     $scope = $this->scope();
     ToolSession::validate($scope['seat'], 'billing_completeness', ['client' => $client]);
+    $profile = $this->profile($client, $scope);
+    $snapshot = $profile->toArray();
+    $missing = ($this->missing)($profile);
+    if (!is_array($missing) || array_filter($missing, static fn($value): bool => !is_string($value))) {
+      throw new \UnexpectedValueException('Invalid commercial checklist projection.');
+    }
+    $this->assertScope($scope);
+    $current = $this->profile($client, $scope);
+    if ($current->id() !== $profile->id() || $current->toArray() !== $snapshot) {
+      throw new AccessDeniedHttpException('Client checklist changed during projection.');
+    }
+    $this->assertScope($scope);
+    return [
+      'required_fields_complete' => !$missing,
+      'missing_fields' => $missing,
+      'finance_review_required' => TRUE,
+      'tax_applicability_review_required' => TRUE,
+      'po_applicability_review_required' => TRUE,
+      'signed_sow_review_required' => TRUE,
+    ];
+  }
+
+  /**
+   * Rechecks current stored eligibility after selecting an opportunity ID.
+   */
+  private function opportunity(int $id, array $scope): ContentEntityInterface {
+    $storage = $this->entities->getStorage($this->mapping['opportunity']);
+    $storage->resetCache([$id]);
+    $record = $storage->loadUnchanged($id);
+    if (!$record instanceof ContentEntityInterface
+      || in_array($scope['seat'], ['engagement', 'outbound'], TRUE)
+        && !in_array((int) $record->get('owner')->target_id, $scope['owners'], TRUE)
+      || in_array($scope['seat'], ['outbound', 'marketing'], TRUE)
+        && (!$record->get('won_client')->isEmpty() || !in_array($record->get('stage')->value, ['inbound', 'qualified'], TRUE))) {
+      throw new AccessDeniedHttpException('Commercial record is no longer in scope.');
+    }
+    return $record;
+  }
+
+  /**
+   * Reloads the unique profile and its current client/manager authority.
+   */
+  private function profile(int $client, array $scope): ContentEntityInterface {
     $storage = $this->entities->getStorage($this->mapping['profile']);
     $bundle = $storage->getEntityType()->getKey('bundle');
     $ids = $storage->getQuery('AND')->accessCheck(FALSE)
@@ -99,19 +149,7 @@ final class ToolRecordQueries {
       || $scope['seat'] === 'engagement' && !in_array((int) $profile->get($this->mapping['manager'])->target_id, $scope['owners'], TRUE)) {
       throw new AccessDeniedHttpException('Client checklist is not available.');
     }
-    $missing = ($this->missing)($profile);
-    if (!is_array($missing) || array_filter($missing, static fn($value): bool => !is_string($value))) {
-      throw new \UnexpectedValueException('Invalid commercial checklist projection.');
-    }
-    $this->assertScope($scope);
-    return [
-      'required_fields_complete' => !$missing,
-      'missing_fields' => $missing,
-      'finance_review_required' => TRUE,
-      'tax_applicability_review_required' => TRUE,
-      'po_applicability_review_required' => TRUE,
-      'signed_sow_review_required' => TRUE,
-    ];
+    return $profile;
   }
 
   /**

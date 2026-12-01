@@ -49,6 +49,16 @@ final class CommercialToolQueriesTest extends KernelTestBase {
   private bool $drift = FALSE;
 
   /**
+   * Inject a persisted change at a current-authority read.
+   */
+  private ?\Closure $scopeChange = NULL;
+
+  /**
+   * Inject a persisted change while preparing a private checklist.
+   */
+  private ?\Closure $checklistChange = NULL;
+
+  /**
    * {@inheritdoc}
    */
   protected function setUp(): void {
@@ -150,6 +160,76 @@ final class CommercialToolQueriesTest extends KernelTestBase {
   }
 
   /**
+   * Selected rows must still qualify when their projection is prepared.
+   */
+  public function testToolListingRecordDrift(): void {
+    foreach ([['owner' => 12], ['stage' => 'proposal'], ['won_client' => 42]] as $change) {
+      $record = $this->record(['owner' => 11, 'stage' => 'inbound']);
+      $reads = 0;
+      $this->scopeChange = function () use (&$reads, $record, $change): void {
+        if (++$reads === 2) {
+          $this->container->get('database')->update('entity_test_rev')->fields($change)->condition('id', $record->id())->execute();
+        }
+      };
+      try {
+        $this->queries()->listing([], static fn($record): array => ['id' => (int) $record->id()]);
+        self::fail('A changed opportunity escaped its selected scope.');
+      }
+      catch (AccessDeniedHttpException) {
+        self::assertSame(2, $reads);
+      }
+      $this->scopeChange = NULL;
+      $record->delete();
+    }
+  }
+
+  /**
+   * A record changed during projection refuses the whole prepared response.
+   */
+  public function testToolListingCompletionDrift(): void {
+    $this->record(['owner' => 11, 'stage' => 'inbound']);
+    $project = function ($record): array {
+      $this->container->get('database')->update('entity_test_rev')->fields(['owner' => 12])->condition('id', $record->id())->execute();
+      return ['id' => (int) $record->id()];
+    };
+    $this->expectException(AccessDeniedHttpException::class);
+    $this->queries()->listing([], $project);
+  }
+
+  /**
+   * Current profile and client authority must survive checklist preparation.
+   */
+  public function testToolChecklistAuthorityDrift(): void {
+    $this->scope['seat'] = 'engagement';
+    foreach (['client', 'manager', 'owner', 'duplicate'] as $change) {
+      $profile = $this->record(['user_id' => 42, 'owner' => 11, 'name' => 'complete']);
+      $this->checklistChange = function () use ($change, $profile): void {
+        if ($change === 'client') {
+          $this->client = FALSE;
+        }
+        elseif ($change === 'duplicate') {
+          $this->record(['user_id' => 42, 'owner' => 11]);
+        }
+        else {
+          $fields = $change === 'manager' ? ['owner' => 12] : ['user_id' => 43];
+          $this->container->get('database')->update('entity_test_rev')->fields($fields)->condition('id', $profile->id())->execute();
+        }
+      };
+      try {
+        $this->queries()->completeness(42);
+        self::fail('A changed client/profile disclosed a prepared checklist.');
+      }
+      catch (AccessDeniedHttpException $error) {
+        self::assertStringContainsString('Client checklist', $error->getMessage());
+      }
+      $this->client = TRUE;
+      $this->checklistChange = NULL;
+      $storage = $this->container->get('entity_type.manager')->getStorage('entity_test_rev');
+      $storage->delete($storage->loadMultiple());
+    }
+  }
+
+  /**
    * Explicit synthetic storage and current authority adapters.
    */
   private function queries(): ToolRecordQueries {
@@ -159,9 +239,17 @@ final class CommercialToolQueriesTest extends KernelTestBase {
       'profile_bundle' => 'entity_test_rev',
       'client' => 'user_id',
       'manager' => 'owner',
-    ], fn(): array => $this->scope, static fn(): int => 1700000000, static fn(): int => 30,
+    ], function (): array {
+      if ($this->scopeChange !== NULL) {
+        ($this->scopeChange)();
+      }
+      return $this->scope;
+    }, static fn(): int => 1700000000, static fn(): int => 30,
       fn(int $id): bool => $id === 42 && $this->client,
       function ($profile): array {
+        if ($this->checklistChange !== NULL) {
+          ($this->checklistChange)();
+        }
         if ($this->drift) {
           $this->scope['owners'] = [12];
         }

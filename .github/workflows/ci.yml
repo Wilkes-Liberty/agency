@@ -1067,6 +1067,9 @@ jobs:
               "testToolChecklistDuplicateRefusal",
               "testToolChecklistManagerScope",
               "testToolQueryCredentialDrift",
+              "testToolListingRecordDrift",
+              "testToolListingCompletionDrift",
+              "testToolChecklistAuthorityDrift",
             ]);
             $allowedSkips = [
               "CommercialOperatingRunQueueTest::testOperatingQueueCurrentClaimSnapshot",
