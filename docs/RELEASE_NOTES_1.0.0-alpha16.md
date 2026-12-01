@@ -6,7 +6,7 @@ and corrects proposed time source contracts. It follows alpha15 at
 
 Inventory date: 2026-12-01. Candidate source tip:
 `631d5b35f5d3ebe7ba01d2274351596d2c785f23`. Time-contract correction #177
-is merged. Client access reader #178 must merge before this preparation merges.
+and client access reader #178 are merged on the default branch.
 
 ## Included changes
 
