@@ -74,6 +74,17 @@ backfill. Both tables and required evidence share the issuance transaction.
 The writer installs no schema or service and does not replace the unavailable
 account-issuance hatch or grant business authority.
 
+Account issuance and account presave guards invalidate persistent entity cache
+after acquiring their subject row lock. Current eligibility and immutable
+identity checks cannot reuse a snapshot from before the lock.
+
+Pipeline stage changes and activity retries also invalidate mapped entity caches
+before reading the serialized current state. Current stored authorization and won
+identity remain authoritative after another connection changes a record.
+RecordSaveGuard owns mapped storage presave invariants for direct writes,
+imports and controlled commands. Its adapters supply current authorization,
+parent policy and required transactional evidence. Trusted operation context
+never comes from entity input. See [the storage save guard](../../docs/RECORD_SAVE_GUARD.md).
 RecordValidation owns mapped commercial record invariants over real Drupal
 fields. Current owner eligibility, mapped reference access and provider metadata
 checks are required adapters. It grants no write or document authority. See

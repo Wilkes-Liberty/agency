@@ -673,6 +673,20 @@ jobs:
               "testAccountLegacyRegistrationAndSequenceCollision",
               "testAccountLegacyCollisionRollsBackRegistration",
               "testAccountIndependentWriterAndRetry",
+              "testAccountLockedEligibilityRefreshesCache",
+              "testAccountLockedIdentityRefreshesCache",
+            ]);
+            $required = array_merge($required, [
+              "testRecordSaveGuardCurrentAccess",
+              "testRecordSaveGuardStaleRevision",
+              "testRecordSaveGuardImmutableIdentity",
+              "testRecordSaveGuardProtectedFields",
+              "testRecordSaveGuardAttribution",
+              "testRecordSaveGuardContactTombstone",
+              "testRecordSaveGuardActivityCorrections",
+              "testRecordSaveGuardParentDenial",
+              "testRecordSaveGuardEvidenceRollback",
+              "testRecordSaveGuardIndependentWriter",
             ]);
             $required = array_merge($required, [
               "testRecordValidationCurrentOwner",
@@ -704,6 +718,7 @@ jobs:
             $required = array_merge($required, [
               "testRecordEditPreservesHistoryAndRejectsStale",
               "testRecordEditRechecksBothActorModes",
+              "testRecordEditRefreshesLockedSnapshot",
               "testRecordEditRefusesProtectedFields",
               "testRecordEditRefusesMissingAndUnmapped",
               "testRecordEditEvidenceFailureRollsBack",
@@ -737,6 +752,8 @@ jobs:
                 "testAccountDeferredCommitFailureRecovers",
                 "testInquiryRecordIndependentWriter",
                 "testPipelineMoveAndStaleRevision",
+                "testPipelineLockedStateRefreshesCache",
+                "testActivityReplayRefreshesCurrentAuthorization",
                 "testPipelineActiveStagesRequireNextExit",
                 "testPipelineCommitFailureClearsObservedActivity",
                 "testActivityReceiptFailureRollsBack",
@@ -950,6 +967,8 @@ jobs:
                 "CommercialPipelineWritesTest::testPipelineReasonedBackwardMove",
                 "CommercialInquiryRecordsTest::testInquiryRecordIndependentWriter",
                 "CommercialPipelineWritesTest::testPipelineMoveAndStaleRevision",
+                "CommercialPipelineWritesTest::testPipelineLockedStateRefreshesCache",
+                "CommercialPipelineWritesTest::testActivityReplayRefreshesCurrentAuthorization",
                 "CommercialPipelineWritesTest::testPipelineActiveStagesRequireNextExit",
                 "CommercialPipelineWritesTest::testPipelineCommitFailureClearsObservedActivity",
                 "CommercialPipelineWritesTest::testActivityReceiptFailureRollsBack",
