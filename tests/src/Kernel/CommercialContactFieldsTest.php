@@ -233,6 +233,80 @@ final class CommercialContactFieldsTest extends KernelTestBase {
   }
 
   /**
+   * An outer rollback must never invalidate a reported successful conversion.
+   */
+  public function testContactUpgradeRefusesParentTransaction(): void {
+    $database = $this->container->get('database');
+    if ($database->driver() !== 'pgsql') {
+      $this->markTestSkipped('Transactional field replacement requires PostgreSQL.');
+    }
+    $this->legacyPhone();
+    $outer = $database->startTransaction();
+    try {
+      $this->upgrade();
+      $this->fail('A conversion cannot return inside an uncommitted parent.');
+    }
+    catch (UpdateException $error) {
+      $this->assertStringContainsString('active transaction', $error->getMessage());
+    }
+    finally {
+      $outer->rollBack();
+    }
+    $manager = $this->container->get('entity.definition_update_manager');
+    $this->assertSame('string', $manager->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
+    $this->upgrade();
+    $this->assertSame('telephone', $manager->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
+  }
+
+  /**
+   * A rejected COMMIT restores caches, failed callbacks and connection use.
+   */
+  public function testContactUpgradeDeferredCommitFailure(): void {
+    $database = $this->container->get('database');
+    if ($database->driver() !== 'pgsql' || version_compare(\Drupal::VERSION, '11.3.0', '<')) {
+      $this->markTestSkipped('The explicit COMMIT-fault path requires Drupal 11.3+ and PostgreSQL.');
+    }
+    $this->legacyPhone();
+    $database->schema()->createTable('upgrade_parent', [
+      'fields' => ['id' => ['type' => 'int', 'not null' => TRUE]],
+      'primary key' => ['id'],
+    ]);
+    $database->schema()->createTable('upgrade_child', [
+      'fields' => ['parent_id' => ['type' => 'int', 'not null' => TRUE]],
+    ]);
+    $database->query('ALTER TABLE {upgrade_child} ADD CONSTRAINT upgrade_deferred_fk FOREIGN KEY (parent_id) REFERENCES {upgrade_parent}(id) DEFERRABLE INITIALLY DEFERRED');
+    $callbacks = [];
+    $manager = $this->container->get('entity.definition_update_manager');
+    $fault = $this->createMock(EntityDefinitionUpdateManagerInterface::class);
+    $fault->method('getEntityType')->willReturnCallback($manager->getEntityType(...));
+    $fault->method('getFieldStorageDefinition')->willReturnCallback($manager->getFieldStorageDefinition(...));
+    $fault->method('uninstallFieldStorageDefinition')->willReturnCallback($manager->uninstallFieldStorageDefinition(...));
+    $fault->method('installFieldStorageDefinition')->willReturnCallback(function (...$arguments) use ($manager, $database, &$callbacks): void {
+      $manager->installFieldStorageDefinition(...$arguments);
+      $database->transactionManager()->addPostTransactionCallback(static function (bool $success) use (&$callbacks): void {
+        $callbacks[] = $success;
+      });
+      $database->insert('upgrade_child')->fields(['parent_id' => 1])->execute();
+    });
+    $upgrade = new ContactFieldUpgrade($fault, $this->container->get('entity_type.manager'), $database, $this->container->get('entity.last_installed_schema.repository'), $this->container->get('state'));
+    try {
+      $upgrade->apply('entity_test_rev', 'agency_contact_fields_test', ContactFieldDefinitions::build());
+      $this->fail('Deferred metadata failure must reject the conversion.');
+    }
+    catch (\Throwable $error) {
+      $this->assertStringContainsString('upgrade_deferred_fk', $error->getMessage());
+    }
+    $this->assertFalse($database->inTransaction());
+    $this->assertSame([FALSE], $callbacks);
+    $this->assertSame('string', $manager->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
+    $database->insert('upgrade_parent')->fields(['id' => 1])->execute();
+    $upgrade->apply('entity_test_rev', 'agency_contact_fields_test', ContactFieldDefinitions::build());
+    $this->assertSame('telephone', $manager->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
+    $this->assertSame([FALSE, TRUE], $callbacks);
+    $database->query('ALTER TABLE {upgrade_child} DROP CONSTRAINT upgrade_deferred_fk');
+  }
+
+  /**
    * Runs the same adapter used by a host update hook.
    */
   private function upgrade(): void {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\agency_commercial\ContactMigration;
 
 use Drupal\Core\Database\Connection;
+use Drupal\Core\Database\Transaction;
 use Drupal\Core\Entity\EntityDefinitionUpdateManagerInterface;
 use Drupal\Core\Entity\EntityLastInstalledSchemaRepositoryInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
@@ -76,6 +77,9 @@ final class ContactFieldUpgrade {
    * Snapshots exact values under a writer lock and restores every revision.
    */
   private function replacePhone(string $entityTypeId, string $provider, FieldStorageDefinitionInterface $installed, FieldStorageDefinitionInterface $definition): void {
+    if ($this->database->inTransaction()) {
+      throw new UpdateException('Contact field conversion refuses an active transaction.');
+    }
     $entityType = $this->entities->getDefinition($entityTypeId);
     $storage = $this->entities->getStorage($entityTypeId);
     if (!$storage instanceof SqlEntityStorageInterface || !$entityType->isRevisionable() || $entityType->isTranslatable()
@@ -130,13 +134,43 @@ final class ContactFieldUpgrade {
     }
     catch (\Throwable $error) {
       if ($transaction !== NULL) {
-        $transaction->rollBack();
+        $this->rollBack($transaction);
       }
       // Database rollback does not reset the repository's in-memory cache.
       $this->state->resetCache();
       $this->installedSchema->setLastInstalledFieldStorageDefinition($installed);
       $this->entities->clearCachedDefinitions();
       throw $error;
+    }
+  }
+
+  /**
+   * Preserves the original error and clears a rejected root COMMIT safely.
+   */
+  private function rollBack(Transaction $transaction): void {
+    try {
+      $transaction->rollBack();
+      return;
+    }
+    catch (\Throwable) {
+      // COMMIT may already have ended the native transaction.
+    }
+    if (version_compare(\Drupal::VERSION, '11.3.0', '<')) {
+      return;
+    }
+    try {
+      $manager = $this->database->transactionManager();
+      if (!$manager->has($transaction->name()) || !$manager->inTransaction()) {
+        return;
+      }
+      $client = $this->database->getClientConnection();
+      if ($client instanceof \PDO && !$client->inTransaction()) {
+        $client->beginTransaction();
+        $transaction->rollBack();
+      }
+    }
+    catch (\Throwable) {
+      // The conversion still fails with its original cause.
     }
   }
 

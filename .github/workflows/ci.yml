@@ -151,12 +151,13 @@ jobs:
       matrix:
         include:
           - { minor: '10.6', core: '~10.6.0', php: '8.2', driver: mysql, suffix: '' }
+          - { minor: '10.6', core: '~10.6.0', php: '8.2', driver: pgsql, suffix: ' / PostgreSQL 16' }
           - { minor: '11.3', core: '~11.3.0', php: '8.3', driver: mysql, suffix: '' }
-          # Lock, savepoint and transaction behaviour differ by database engine,
-          # not by core minor. Repeat the 11.x floor on PostgreSQL 16 so domain
-          # transaction tests execute on both engines.
+          # Exercise destructor-based commits at the 10.x floor and explicit
+          # commit/recovery behavior on both supported 11.x minors.
           - { minor: '11.3', core: '~11.3.0', php: '8.3', driver: pgsql, suffix: ' / PostgreSQL 16' }
           - { minor: '11.4', core: '~11.4.0', php: '8.4', driver: mysql, suffix: '' }
+          - { minor: '11.4', core: '~11.4.0', php: '8.4', driver: pgsql, suffix: ' / PostgreSQL 16' }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -636,6 +637,7 @@ jobs:
       - name: Run domain transaction and concurrency tests
         working-directory: drupal
         env:
+          CORE_MINOR: ${{ matrix.minor }}
           SIMPLETEST_DB: ${{ matrix.driver }}://agency_test:test_only@127.0.0.1/agency_test
           SYMFONY_DEPRECATIONS_HELPER: disabled
         run: |
@@ -658,6 +660,10 @@ jobs:
             if (str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
               $required[] = "testContactUpgradeRollsBackFailedReplacement";
               $required[] = "testContactUpgradeWaitsForIndependentWriter";
+              $required[] = "testContactUpgradeRefusesParentTransaction";
+              if (version_compare(getenv("CORE_MINOR"), "11.3", ">=")) {
+                $required[] = "testContactUpgradeDeferredCommitFailure";
+              }
             }
             $required = array_merge($required, [
               "testDiscoveredCommandsUseTypedOptions",

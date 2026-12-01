@@ -22,6 +22,9 @@ temporarily excludes readers and writers.
 
 A failed replacement rolls back schema, values and installed-definition metadata.
 The adapter refreshes state and definition caches before permitting a retry.
+An enclosing transaction is refused before conversion. A deferred commit failure
+preserves its original cause, failed callbacks and connection reuse; it cannot
+return a successful receipt from a savepoint that an outer caller could undo.
 Drupal's normal deleted-field cleanup owns the retired definition's temporary
 storage; this helper does not purge historical data or reconstruct lost values
 from an earlier defective update. It is not a contact partition or authority
@@ -30,5 +33,6 @@ cutover mechanism.
 The integration proof uses actual entity schema and database-backed definition
 metadata. It covers typed fields/widgets, repeat updates, exact current/revision
 preservation, unreviewed type refusal, failed installation/retry and an independent
-writer lock. PostgreSQL-specific cases must execute in the PostgreSQL lane;
+writer lock. PostgreSQL-specific cases must execute on the 10.6, 11.3 and 11.4
+PostgreSQL lanes, with explicit commit rejection exercised on 11.3 and 11.4;
 other drivers also prove that conversion refusal leaves source values intact.
