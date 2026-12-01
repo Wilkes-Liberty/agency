@@ -142,8 +142,8 @@ final class CommercialOperatingRunSchedulerTest extends KernelTestBase {
     $this->now += 30 * 86400;
     $scheduler->tick($this->routines());
     $rows = $this->rows();
-    $this->assertSame(1, count(array_filter($rows, fn(array $r): bool => $r['failure_code'] === 'catchup_window_exceeded')));
-    $this->assertSame(1, count(array_filter($rows, fn(array $r): bool => $r['status'] === 'queued')));
+    $this->assertCount(1, array_filter($rows, fn(array $r): bool => $r['failure_code'] === 'catchup_window_exceeded'));
+    $this->assertCount(1, array_filter($rows, fn(array $r): bool => $r['status'] === 'queued'));
     $this->assertCount(13, $rows);
     $this->assertSame($claimed, $rows[0]);
   }
