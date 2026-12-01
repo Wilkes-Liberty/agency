@@ -174,6 +174,51 @@ final class CommercialRecordValidationTest extends KernelTestBase {
   }
 
   /**
+   * Activity metadata is checked after its single parent qualifies.
+   */
+  public function testRecordValidationActivityMetadata(): void {
+    $record = EntityTest::create([
+      'name' => 'Synthetic activity',
+      'client_user' => $this->owner->id(),
+    ]);
+    $this->metadataAllowed = FALSE;
+    $this->refused($record, 'Provider reference is invalid', $this->rules(TRUE));
+    $this->metadataAllowed = TRUE;
+    $this->rules(TRUE)->validate($record, TRUE);
+  }
+
+  /**
+   * Operator reference exemptions are exact and never exempt other constraints.
+   */
+  public function testRecordValidationVerifiedReferenceBoundary(): void {
+    $this->container->get('current_user')->setAccount($this->owner);
+    $record = EntityTest::create([
+      'name' => 'Synthetic activity',
+      'user_id' => $this->owner->id(),
+      'opportunity' => 999999,
+    ]);
+    $rules = $this->rules(TRUE);
+    foreach ([[], ['client_user']] as $verified) {
+      try {
+        $rules->validate($record, FALSE, $verified);
+        $this->fail('An unverified missing reference was accepted.');
+      }
+      catch (\InvalidArgumentException $error) {
+        $this->assertStringContainsString('required commercial fields', $error->getMessage());
+      }
+    }
+    $rules->validate($record, FALSE, ['opportunity']);
+    $record->set('name', str_repeat('x', 300));
+    try {
+      $rules->validate($record, FALSE, ['opportunity', 'name']);
+      $this->fail('Verified references suppressed an unrelated constraint.');
+    }
+    catch (\InvalidArgumentException $error) {
+      $this->assertStringContainsString('required commercial fields', $error->getMessage());
+    }
+  }
+
+  /**
    * Unmapped content types fail closed before invoking field access.
    */
   public function testRecordValidationUnknownMapping(): void {

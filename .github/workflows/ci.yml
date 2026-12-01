@@ -682,6 +682,8 @@ jobs:
               "testRecordValidationConstraintBoundary",
               "testRecordValidationActivityParent",
               "testRecordValidationMetadataAdapter",
+              "testRecordValidationActivityMetadata",
+              "testRecordValidationVerifiedReferenceBoundary",
               "testRecordValidationUnknownMapping",
             ]);
             $required = array_merge($required, [

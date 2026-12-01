@@ -86,7 +86,6 @@ final class RecordValidation {
       if (in_array($stage, ['lost', 'parked'], TRUE) && $record->get('outcome_reason')->isEmpty()) {
         throw new \InvalidArgumentException('Lost and parked opportunities require a reason.');
       }
-      ($this->metadata)($record);
       if ($stage === 'won' && ($record->get('won_client')->isEmpty() || $record->get('sow_document')->isEmpty() || (int) $record->get('sow_revision')->value < 1)) {
         throw new \InvalidArgumentException('Won requires a client and verified signed SOW.');
       }
@@ -96,6 +95,7 @@ final class RecordValidation {
         throw new \InvalidArgumentException('Choose exactly one activity parent.');
       }
     }
+    ($this->metadata)($record);
   }
 
 }
