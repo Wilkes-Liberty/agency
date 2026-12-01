@@ -199,6 +199,20 @@ final class CommercialBillingReviewsTest extends KernelTestBase {
     catch (\InvalidArgumentException) {
       $this->assertSame(0, $this->rows('billing_reviews'));
     }
+    foreach (['allowed', 'subjectAllowed'] as $permission) {
+      $this->{$permission} = FALSE;
+      try {
+        $this->writer()->review(11, 0, '', 0, 'revoke', FALSE, '', '');
+        $this->fail('Revocation still requires current reviewer and subject access.');
+      }
+      catch (AccessDeniedHttpException) {
+        $this->assertSame(0, $this->rows('billing_reviews'));
+        $this->assertSame(0, $this->rows('billing_review_evidence'));
+      }
+      finally {
+        $this->{$permission} = TRUE;
+      }
+    }
     $this->available = FALSE;
     $this->writer()->review(11, 0, '', 0, 'revoke', FALSE, '', '');
     $this->assertSame('revoke', $this->writer()->latest(11)['decision']);
