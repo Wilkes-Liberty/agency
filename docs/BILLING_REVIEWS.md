@@ -1,0 +1,35 @@
+# Commercial billing reviews
+
+`BillingReviews` owns the mapped append-only approval/revocation record and its
+current-evidence decision. It neither creates invoices nor executes payments.
+Install the explicit review table with the documented fields already used by the
+host, and supply current authorization, signed-evidence snapshot, profile access,
+reviewer eligibility, actor identity and required-evidence adapters. No default
+service, schema owner or financial authority is registered.
+
+Review writes use PostgreSQL subject-wide transaction advisory locks, so two
+opportunities for one profile cannot bypass each other. Optimistic review IDs
+reject intervening decisions. An exact retry must preserve actor, opportunity,
+decision and evidence; it creates no second row. Revocation retains current
+profile access requirements but can proceed when signed evidence or policy is
+unavailable. Required evidence shares the transaction; statement errors, deferred
+COMMIT failures and outer rollback cannot leave a successful partial approval.
+
+A stored approval is not continuing authority. `isCurrent` compares a well-formed
+nonempty evidence digest, the current reviewer's eligibility, and explicit tax/PO
+applicability against a fresh snapshot. Missing conditional facts deny a `provided`
+choice; `not_applicable` remains an explicit operator decision. Callers obtain the
+latest record and current source facts under their documented consistent locks.
+The `latest` reader itself is an internal storage port, not an access grant.
+
+Host adapters retain field permissions, exact client/profile identity, private
+signed-document access, current policy configuration and evidence construction.
+Current entity reads and reviewer reads must invalidate stale cache before those
+checks. The Agency invoice lifecycle and the selected payment engine's execution
+and settlement remain distinct responsibilities.
+
+`CommercialBillingReviewsTest` uses real SQL review/evidence tables and independent
+connections, covering retries, stale/current evidence, permission denial, reviewer
+revocation, conditional facts, outage revocation, audit failure, failed COMMIT,
+caller rollback and subject-wide writer exclusion. PostgreSQL-specific cases are
+explicitly required in CI and are not represented as MySQL qualification.

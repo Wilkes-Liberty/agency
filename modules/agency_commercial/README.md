@@ -109,3 +109,6 @@ invoices, and current enrollment remains limited to test environments.
 InquiryDraftRecords owns receipt-derived record bounds, contact attribution and
 current inbound flags through the existing draft-record interface. It requires the
 caller transaction and guarded host persistence. See [the intake record contract](../../docs/INQUIRY_DRAFT_RECORDS.md).
+BillingReviews owns mapped append-only commercial approvals and revocations,
+with current evidence/reviewer checks and required transactional audit adapters.
+It executes no payment. See [commercial billing reviews](../../docs/BILLING_REVIEWS.md).
