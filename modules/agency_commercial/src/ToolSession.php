@@ -82,10 +82,11 @@ final class ToolSession {
     }
     try {
       $this->active = $identity;
-      $this->assertIdentity();
-      $this->consume('requests', 'requests_per_minute', 60, 'request');
-      $transaction = $this->database->startTransaction();
+      $transaction = NULL;
       try {
+        $this->assertIdentity();
+        $this->consume('requests', 'requests_per_minute', 60, 'request');
+        $transaction = $this->database->startTransaction();
         self::validate($seat, $operation, $input);
         $result = ($this->execute)($this, $operation, $input);
         if (!is_array($result) || strlen(json_encode($result, JSON_THROW_ON_ERROR)) > $this->budget('response_bytes', 65536)) {
@@ -166,17 +167,12 @@ final class ToolSession {
         throw new \InvalidArgumentException('Invalid CRM page or queue.');
       }
     }
-    if (in_array($operation, ['contact_create', 'contact_update', 'opportunity_update'], TRUE)) {
+    if (in_array('fields', $keys, TRUE)) {
       $fields = $input['fields'];
-      $allowed = str_starts_with($operation, 'contact_') ? [
-        'label', 'organization_name', 'email', 'phone', 'source', 'contact_restriction', 'owner',
-      ] : ['next_action', 'next_action_at', 'source'];
       if (str_ends_with($operation, '_update') && array_key_exists('owner', $fields)) {
         throw new AccessDeniedHttpException('Tools cannot reassign record ownership.');
       }
-      if (array_diff(array_keys($fields), $allowed)) {
-        throw new \InvalidArgumentException('Unknown or protected CRM field.');
-      }
+      ToolOperations::validateFields($operation, $fields);
     }
     if (!in_array($operation, ToolOperations::forSeat($seat), TRUE)) {
       throw new AccessDeniedHttpException();

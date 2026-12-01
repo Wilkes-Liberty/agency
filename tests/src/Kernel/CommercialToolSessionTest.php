@@ -108,6 +108,8 @@ final class CommercialToolSessionTest extends KernelTestBase {
       ['opportunity_update', ['id' => 1, 'revision' => 1, 'fields' => ['owner' => NULL]]],
       ['contact_create', ['fields' => ['principal' => 1]]],
       ['activity_create', ['fields' => [], 'request' => ['invalid']]],
+      ['activity_create', ['fields' => ['client_user' => 99], 'request' => 'synthetic-retry-key']],
+      ['opportunity_create', ['fields' => ['won_client' => 99], 'request' => 'synthetic-retry-key']],
       ['opportunity_transition', ['id' => 1, 'revision' => 1, 'stage' => []]],
       ['contact_create', ['fields' => 'invalid']],
       ['unknown', []],
@@ -157,6 +159,7 @@ final class CommercialToolSessionTest extends KernelTestBase {
       $this->assertStringContainsString('request budget', $error->getMessage());
       $this->assertSame(1, $this->persistedCount('tool_writes'));
       $this->assertSame(3, $this->released);
+      $this->assertSame(2, $this->persistedCount('tool_evidence', 'denied'));
     }
   }
 
@@ -280,7 +283,7 @@ final class CommercialToolSessionTest extends KernelTestBase {
     }
     catch (AccessDeniedHttpException) {
       $this->assertSame(0, $this->persistedCount('tool_writes'));
-      $this->assertSame(1, $this->persistedCount('tool_evidence', 'denied'));
+      $this->assertSame(2, $this->persistedCount('tool_evidence', 'denied'));
     }
     $outer = $this->container->get('database')->startTransaction();
     try {

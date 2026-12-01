@@ -21,14 +21,17 @@ request counter is persisted before the owned transaction, so a failed mutation
 still consumes a request. Record counters and domain effects join the transaction.
 Required completion evidence failure, response overflow, credential drift and
 failed root commits roll back domain writes and reset mapped entity caches.
-Required denial evidence is written after rollback. Evidence failures propagate.
+Required denial evidence is written after rollback, including credential drift
+and exhausted request budgets after obtaining the lock. Evidence failures
+propagate.
 
 Current identity is checked after obtaining the lock, before every record
 projection and before recording completion. Projections outside an active
 request are refused. The fixed contact/opportunity projection omits private
 contact details and billing facts. Mapped activity and billing-checklist adapters
 retain their own current access and safe result contracts. Agency validates
-operation scope and scalar input shape before dispatch; domain writers still
+operation scope, scalar input shape and every nested create/update field
+against the same vocabulary as flat tool discovery before dispatch; domain writers still
 own field semantics, revisions and retry identity.
 
 Configured ceilings are 60 requests, 50 disclosed records per minute and 65,536
