@@ -240,6 +240,108 @@ final class ClientRequestJournalTest extends KernelTestBase {
   }
 
   /**
+   * Reviewed numeric payload types cannot collapse into the same retry digest.
+   */
+  public function testClientRequestExactPayloadTypes(): void {
+    $journal = $this->journal();
+    $payload = ($this->payload())() + ['rate' => 1.0];
+    $id = $journal->prepare('fixture-request-key', fn() => $payload);
+    self::assertSame(1.0, json_decode($this->row('request', $id)['payload'], TRUE, 512, JSON_THROW_ON_ERROR)['rate']);
+    $payload['rate'] = 1;
+    try {
+      $journal->prepare('fixture-request-key', fn() => $payload);
+      self::fail('Changed numeric payload type replayed as exact.');
+    }
+    catch (\DomainException) {
+      self::assertSame(1, $this->rowCount('audit'));
+    }
+  }
+
+  /**
+   * A transaction-wide MySQL evidence deadlock must escape for a full retry.
+   */
+  public function testClientRequestEvidenceDeadlock(): void {
+    $database = $this->container->get('database');
+    if ($database->driver() !== 'mysql') {
+      $this->markTestSkipped('InnoDB transaction-wide deadlock behavior.');
+    }
+    $id = $this->journal()->prepare('fixture-request-key', $this->payload());
+    $this->pending($id);
+    $database->schema()->createTable('client_deadlock_weight', [
+      'fields' => ['id' => ['type' => 'int', 'not null' => TRUE], 'value' => ['type' => 'int']],
+      'primary key' => ['id'],
+    ]);
+    for ($i = 1; $i <= 100; $i++) {
+      $database->insert('client_deadlock_weight')->fields(['id' => $i, 'value' => 0])->execute();
+    }
+    $options = $database->getConnectionOptions();
+    $worker = <<<'PHP'
+    $input = json_decode(fgets(STDIN), true, 512, JSON_THROW_ON_ERROR);
+    $pdo = new PDO($input['dsn'], $input['username'], $input['password'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $pdo->exec('SET innodb_lock_wait_timeout = 10');
+    $pdo->exec("SET SESSION sql_mode = 'ANSI_QUOTES'");
+    $pdo->beginTransaction();
+    $pdo->exec($input['weight']);
+    fwrite(STDOUT, "ready\n");
+    fflush(STDOUT);
+    stream_set_timeout(STDIN, 10);
+    if (trim((string) fgets(STDIN)) !== 'go') {
+      throw new RuntimeException('Deadlock fixture was not released.');
+    }
+    $statement = $pdo->prepare($input['request']);
+    $statement->execute([$input['id']]);
+    $pdo->commit();
+    fwrite(STDOUT, "committed\n");
+    PHP;
+    $process = proc_open([PHP_BINARY, '-r', $worker], [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']], $pipes);
+    self::assertIsResource($process);
+    try {
+      fwrite($pipes[0], json_encode([
+        'dsn' => 'mysql:host=' . $options['host'] . ';port=' . ($options['port'] ?? '3306') . ';dbname=' . $options['database'],
+        'username' => $options['username'],
+        'password' => $options['password'],
+        'weight' => $database->prefixTables('UPDATE {client_deadlock_weight} SET value = value + 1'),
+        'request' => $database->prefixTables('UPDATE {client_fixture_request} SET revision = revision WHERE id = ?'),
+        'id' => $id,
+      ], JSON_THROW_ON_ERROR) . "\n");
+      fflush($pipes[0]);
+      stream_set_timeout($pipes[1], 15);
+      $ready = fgets($pipes[1]);
+      if ($ready !== "ready\n") {
+        throw new \RuntimeException("Deadlock fixture startup failed: " . stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]));
+      }
+      $journal = new RequestJournal($database, array_diff_key($this->tables, ['audit' => 1]), fn() => 7,
+        function () use ($database, $pipes): void {
+          fwrite($pipes[0], "go\n");
+          fflush($pipes[0]);
+          $database->update('client_deadlock_weight')->expression('value', 'value + 1')->condition('id', 1)->execute();
+        }, fn() => 123456);
+      try {
+        $journal->cancel($id, 1);
+        self::fail('Whole-transaction evidence failure returned cancellation success.');
+      }
+      catch (DatabaseExceptionWrapper $error) {
+        self::assertMatchesRegularExpression('/Deadlock found|1213/', $error->getMessage());
+      }
+      self::assertSame("committed\n", fgets($pipes[1]));
+      self::assertSame('needs_context', $this->row('request', $id)['state']);
+      self::assertSame('pending', $this->row('grant', $id)['state']);
+      self::assertSame(1, (int) $this->row('grant', $id)['version']);
+      // The unchanged command can now retry the entire cancelled transaction.
+      $this->journal()->cancel($id, 1);
+      self::assertSame('cancelled', $this->row('request', $id)['state']);
+      self::assertSame('revoked', $this->row('grant', $id)['state']);
+    }
+    finally {
+      foreach ($pipes as $pipe) {
+        fclose($pipe);
+      }
+      proc_terminate($process);
+      proc_close($process);
+    }
+  }
+
+  /**
    * Successful newer evidence cannot erase an older undelivered denial.
    */
   public function testClientRequestOlderIntent(): void {

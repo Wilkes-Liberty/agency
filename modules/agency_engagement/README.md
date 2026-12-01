@@ -125,7 +125,11 @@ retry returns its original ID without another evidence row.
 Cancellation revokes pending access and active/consumed generations, cancels
 queued work and persists immutable denial intent before attempting audit
 delivery. The delivery attempt has its own savepoint so a database error does
-not poison the surrounding denial commit. Older queued audit intents keep the
+not poison the surrounding denial commit. A transaction-wide deadlock is
+propagated for a complete command retry; it cannot return cancellation success.
+Suppression requires a successful rollback to the original SQL savepoint.
+Reviewed payload encoding preserves decimal types and rejects lossy round trips.
+Older queued audit intents keep the
 grant's pending marker set. Caller-owned outer transactions remain provisional.
 
 This is an internal mapped-storage owner, not a public invitation endpoint or

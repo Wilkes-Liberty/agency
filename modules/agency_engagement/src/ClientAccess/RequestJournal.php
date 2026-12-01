@@ -74,7 +74,10 @@ final class RequestJournal {
         || !is_string($value['destination'] ?? NULL)) {
         throw new \InvalidArgumentException('Invalid client request payload.');
       }
-      $encoded = json_encode($value, JSON_THROW_ON_ERROR);
+      $encoded = json_encode($value, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION);
+      if (json_decode($encoded, TRUE, 512, JSON_THROW_ON_ERROR) !== $value) {
+        throw new \InvalidArgumentException('Client request payload cannot replay exactly.');
+      }
       $digest = hash('sha256', $encoded);
       $keyHash = hash('sha256', $key);
       $query = $this->database->select($this->tables['request'], 'r')->fields('r');
@@ -184,15 +187,26 @@ final class RequestJournal {
       $this->update('grant', $id, ['audit_pending' => 1, 'denied_by' => $actor, 'denied_at' => $now]);
       $this->database->update($this->tables['outbox'])->fields(['state' => 'cancelled'])
         ->condition('request_id', $id)->condition('kind', 'prepare')->condition('state', 'queued')->execute();
+      // Suppress delivery errors only after SQL confirms rollback to this
+      // original savepoint. Best-effort Drupal scope cleanup can recover a
+      // connection after a deadlock but cannot prove the denial survived.
+      $savepoint = 'agency_client_audit_' . bin2hex(random_bytes(8));
+      $this->database->query('SAVEPOINT ' . $savepoint);
       try {
-        // A failed SQL statement must not poison the surrounding denial commit.
-        $this->transaction(function () use ($id, $metadata, $intent): void {
-          ($this->evidence)('invite.revoked', $id, $metadata);
-          $this->update('outbox', $intent, ['state' => 'observed']);
-        });
+        ($this->evidence)('invite.revoked', $id, $metadata);
+        $this->update('outbox', $intent, ['state' => 'observed']);
+        $this->database->query('RELEASE SAVEPOINT ' . $savepoint);
       }
-      catch (\Throwable) {
-        // Durable denial and its intent survive an unavailable audit sink.
+      catch (\Throwable $error) {
+        try {
+          $this->database->query('ROLLBACK TO SAVEPOINT ' . $savepoint);
+          $this->database->query('RELEASE SAVEPOINT ' . $savepoint);
+        }
+        catch (\Throwable) {
+          // The original transaction did not survive. Retry the whole command.
+          throw $error;
+        }
+        // The original transaction survived; denial and its intent may commit.
       }
       $pending = $this->database->select($this->tables['outbox'], 'o')->condition('request_id', $id)
         ->condition('kind', 'audit_intent')->condition('state', 'queued')->countQuery()->execute()->fetchField();
