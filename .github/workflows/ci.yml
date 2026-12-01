@@ -817,8 +817,32 @@ jobs:
               "testFailedBatchIsAtomic with data set \"cursor before outbox\"",
               "testFailedBatchIsAtomic with data set \"outbox insert failure\"",
             ];
+            $allowedSkips = [];
+            if (!str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
+              $allowedSkips = [
+                "CommercialOpportunityRequestsTest::testOpportunityReceiptReplaysOriginalRecord",
+                "CommercialOpportunityRequestsTest::testOpportunityReplayRechecksCurrentPermission",
+                "CommercialOpportunityRequestsTest::testOpportunityIntakeRejectsContactAndOwnedFields",
+                "CommercialOpportunityRequestsTest::testOpportunityIntakeEvidenceFailureRollsBack",
+                "CommercialOpportunityRequestsTest::testOpportunityIntakeIndependentWriterLock",
+                "CommercialOpportunityRequestsTest::testOpportunityIntakeCommitFailureRecovers",
+                "CommercialInquirySourceTest::testReviewedInquiryRejectsChangedSourceAndLinkage",
+                "CommercialInquirySourceTest::testReviewedInquiryEvidenceRollbackAndRetry",
+              ];
+            }
+            elseif (version_compare(getenv("CORE_MINOR"), "11.3", "<")) {
+              $allowedSkips[] = "CommercialOpportunityRequestsTest::testOpportunityIntakeCommitFailureRecovers";
+            }
             foreach ($xml->xpath("//testcase") as $case) {
-              if (isset($case->skipped)) { exit(1); }
+              if (isset($case->skipped)) {
+                $identity = (string) $case["class"] . "::" . (string) $case["name"];
+                $allowed = array_map(static fn($name) => "Drupal\\Tests\\agency\\Kernel\\" . $name, $allowedSkips);
+                if (!in_array($identity, $allowed, true)) {
+                  fwrite(STDERR, "Unexpected skipped test: " . $identity . "\n");
+                  exit(1);
+                }
+                continue;
+              }
               $executed[] = (string) $case["name"];
             }
             $authorityRequired = [
