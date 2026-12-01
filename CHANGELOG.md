@@ -6,6 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha16] - 2026-12-01
+
+### Changed
+- Extract current client-grant and invitation-status reads behind explicit storage and host eligibility adapters, preserving simulation isolation and current approval predicates.
+
+### Fixed
+- Correct the unregistered time ontology to preserve exact integer seconds and session revision history. Align transfer guidance with those accepted source constraints and contributor-wide timer exclusivity; provider registration and migration authority remain unchanged.
+
 ## [1.0.0-alpha15] - 2026-12-01
 
 ### Added
