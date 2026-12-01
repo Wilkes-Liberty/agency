@@ -675,6 +675,16 @@ jobs:
               "testAccountIndependentWriterAndRetry",
             ]);
             $required = array_merge($required, [
+              "testRecordValidationCurrentOwner",
+              "testRecordValidationStageRequirements",
+              "testRecordValidationWonEvidence",
+              "testRecordValidationAgentReferences",
+              "testRecordValidationConstraintBoundary",
+              "testRecordValidationActivityParent",
+              "testRecordValidationMetadataAdapter",
+              "testRecordValidationUnknownMapping",
+            ]);
+            $required = array_merge($required, [
               "testConfiguredInquiryChoicesAndStoredSubject",
               "testInquiryValidationAndHistoricalReceipt",
               "testRemovedInquiryChoicesAreRejected",

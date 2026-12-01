@@ -73,3 +73,8 @@ The registry retains historical first-key bindings; do not invent a request-key
 backfill. Both tables and required evidence share the issuance transaction.
 The writer installs no schema or service and does not replace the unavailable
 account-issuance hatch or grant business authority.
+
+RecordValidation owns mapped commercial record invariants over real Drupal
+fields. Current owner eligibility, mapped reference access and provider metadata
+checks are required adapters. It grants no write or document authority. See
+[record validation](../../docs/RECORD_VALIDATION.md).
