@@ -6,6 +6,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha18] - 2026-12-01
+
+### Added
+- Add mapped verified-inbox association with exact identity preservation, current authorization and identity-collision checks, and atomic draft/evidence persistence. Keep provider authentication and local account/profile policy in explicit host adapters; association never binds, sends or grants access.
+- Add mapped client dispatch and resend phases with worker fences, immutable identity binding, durable unknown delivery before transport and bounded invitation replacement. Hosts retain external effects, current policy and authentication.
+- Install private client-access journals with exact principal uniqueness and
+  retention protection, and compose approval validation inside owned dispatch
+  and acceptance transactions on PostgreSQL and MySQL.
+- Preserve exact opaque subjects when classifying invitation status, including
+  across case-insensitive database comparisons.
+- Added a mapped client Profile replacement journal that preserves prior context, revokes old invitations and requires fresh approval without changing the verified identity or reactivating a terminal grant.
+- Add hourly invoice draft rules for exact-second integer pricing, complete revision claims and public-only entry projections. Hosts retain current authorization, transactional claim persistence and frozen presentation; payment execution stays behind an independent engine.
+
+### Changed
+- Move invitation consumption and existing-grant activation behind an explicitly mapped acceptance journal with current principal/approval callbacks, terminal-state and expiry refusal, atomic required evidence and callback-drift rollback. Identity binding, transport and provider registration remain outside the journal.
+
 ## [1.0.0-alpha17] - 2026-12-01
 
 ### Added
