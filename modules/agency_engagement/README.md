@@ -272,6 +272,7 @@ Nested PostgreSQL results remain provisional until the caller commits. All
 positive writes and required evidence roll back together on failure. This helper
 registers no provider, installs no tables and changes no storage authority.
 
+
 ### Invitation acceptance journal
 
 `ClientAccess\AcceptanceJournal` consumes an existing invitation, verifies its
@@ -368,6 +369,7 @@ A live private savepoint witnesses the original scope so a completed or replaced
 transaction cannot inherit its permission. Required evidence shares the same
 connection and rolls back with acceptance; external delivery remains between
 committed dispatch phases.
+
 ## Hourly invoice drafts
 
 `TimeInvoiceDraft` validates explicit merchant terms and builds immutable draft
