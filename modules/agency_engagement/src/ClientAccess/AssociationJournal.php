@@ -92,7 +92,10 @@ final class AssociationJournal {
       }
       $signal = (array) $signals[0];
       $this->recheck($actor);
-      $next = $context($request, $signal);
+      // Keep comparison/receipt baselines across by-reference adapters.
+      $contextRequest = $request;
+      $contextSignal = $signal;
+      $next = $context($contextRequest, $contextSignal);
       $this->recheck($actor);
       if (!is_array($next) || !is_int($next['uid'] ?? NULL) || $next['uid'] <= 1
         || !is_int($next['profile_id'] ?? NULL) || $next['profile_id'] < 1

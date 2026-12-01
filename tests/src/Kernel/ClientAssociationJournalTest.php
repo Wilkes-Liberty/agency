@@ -370,6 +370,18 @@ final class ClientAssociationJournalTest extends KernelTestBase {
   }
 
   /**
+   * A by-reference context cannot replace the verified signal baseline.
+   */
+  public function testReferenceSignalSubstitution(): void {
+    $this->refuses(fn() => $this->journal()->associate('request', 1, function (array &$request, array &$signal): array {
+      $signal['subject'] = 'substituted';
+      return $this->payload($signal);
+    }));
+    $this->assertSame('needs_context', $this->row('request', 'request')['state']);
+    $this->assertSame('needs_context', $this->row('inbox', 'signal')['state']);
+  }
+
+  /**
    * Associates with the current synthetic host context.
    */
   private function associate(): void {
