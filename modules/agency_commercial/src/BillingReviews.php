@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\agency_commercial;
 
 use Drupal\Core\Database\Connection;
+use Drupal\Component\Uuid\Uuid;
 
 /**
  * Serializes commercial review decisions without executing payments.
@@ -116,29 +117,120 @@ final class BillingReviews {
    */
   public function status(int $profileId): bool {
     return $this->read($profileId, function () use ($profileId): bool {
+      $result = FALSE;
       try {
         $review = $this->latest($profileId);
-        if (!$review || $review['decision'] !== 'approve') {
-          return FALSE;
+        if ($review && $review['decision'] === 'approve') {
+          $snapshot = ($this->snapshot)($profileId, (int) $review['opportunity_id']);
+          $latest = $this->latest($profileId);
+          $result = $latest && $latest['id'] === $review['id'] && $this->isCurrent($review, $snapshot);
         }
-        $snapshot = ($this->snapshot)($profileId, (int) $review['opportunity_id']);
-        $latest = $this->latest($profileId);
-        return $latest && $latest['id'] === $review['id'] && $this->isCurrent($review, $snapshot);
       }
       catch (\LogicException | \InvalidArgumentException) {
-        return FALSE;
+        // Policy refusal leaves the status false; subject access still follows.
       }
+      // Preserve evidence lock order while checking access on every result.
+      // Subject denial must propagate even when no review or policy exists.
+      ($this->profileAccess)($profileId);
+      return $result;
     });
+  }
+
+  /**
+   * Binds exact current approval to private instruction facts in caller scope.
+   *
+   * The source returns facts plus separately authorized tax_present/po_present.
+   * Facts retain their existing serialized shape; presence is never appended.
+   */
+  public function instructionEvidence(int $profileId, int $opportunityId, int $expectedReview, bool $operator, \Closure $source): array {
+    $this->lock($profileId);
+    if ($operator) {
+      ($this->authorize)(FALSE);
+    }
+    $review = $this->latest($profileId);
+    if (!$review || $review['decision'] !== 'approve' || (int) $review['id'] !== $expectedReview
+      || (int) $review['opportunity_id'] !== $opportunityId) {
+      throw new \LogicException('Current approval for this opportunity is required.');
+    }
+    $projection = $source($profileId, $opportunityId, $operator);
+    if ($operator) {
+      ($this->snapshot)($profileId, $opportunityId);
+    }
+    if (!$this->currentProjection($review, $projection)) {
+      throw new \LogicException('Commercial review is no longer current.');
+    }
+    return $projection['facts'] + ['review' => $review];
+  }
+
+  /**
+   * Rechecks collection without impersonating the stored operator reviewer.
+   *
+   * Subject lookup returns the uniquely resolved profile ID or zero. Source
+   * projection includes current profile_uuid and canonical account_number.
+   */
+  public function collection(string $profileUuid, string $accountNumber, \Closure $subject, \Closure $source): string {
+    if (!Uuid::isValid($profileUuid)
+      || !preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/D', $accountNumber)) {
+      return 'deny';
+    }
+    try {
+      return $this->transaction(function () use ($profileUuid, $accountNumber, $subject, $source): string {
+        $profileId = $subject($profileUuid);
+        if (!is_int($profileId) || $profileId < 1) {
+          return 'deny';
+        }
+        $this->lock($profileId);
+        $review = $this->latest($profileId);
+        if (!$review || $review['decision'] !== 'approve') {
+          return 'deny';
+        }
+        $projection = $source($profileId, (int) $review['opportunity_id']);
+        $facts = $projection['facts'] ?? [];
+        if (($facts['profile_uuid'] ?? NULL) !== $profileUuid
+          || !is_string($facts['account_number'] ?? NULL)
+          || mb_strtoupper($facts['account_number']) !== mb_strtoupper($accountNumber)
+          || !$this->currentProjection($review, $projection)) {
+          return 'deny';
+        }
+        return 'allow';
+      });
+    }
+    catch (\LogicException | \InvalidArgumentException) {
+      return 'deny';
+    }
+    catch (\Throwable) {
+      return 'unavailable';
+    }
+  }
+
+  /**
+   * Combines evidence and current permitted presence without changing facts.
+   */
+  private function currentProjection(array $review, array $projection): bool {
+    return is_array($projection['facts'] ?? NULL)
+      && $this->isCurrent($review, array_replace($projection['facts'], [
+        'tax_present' => $projection['tax_present'] ?? NULL,
+        'po_present' => $projection['po_present'] ?? NULL,
+      ]));
   }
 
   /**
    * Holds current authorization under the lock and finishes before returning.
    */
   private function read(int $profileId, \Closure $operation): mixed {
-    $transaction = $this->database->startTransaction();
-    try {
+    return $this->transaction(function () use ($profileId, $operation): mixed {
       $this->lock($profileId);
       ($this->authorize)(FALSE);
+      return $operation();
+    });
+  }
+
+  /**
+   * Completes the owned scope before any caller can observe a result.
+   */
+  private function transaction(\Closure $operation): mixed {
+    $transaction = $this->database->startTransaction();
+    try {
       $result = $operation();
       IntakeTransaction::commit($transaction);
       return $result;

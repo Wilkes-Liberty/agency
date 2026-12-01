@@ -40,6 +40,11 @@ final class CommercialBillingReviewsTest extends KernelTestBase {
   private bool $allowed = TRUE;
 
   /**
+   * Current subject-specific view authorization.
+   */
+  private bool $subjectAllowed = TRUE;
+
+  /**
    * Current eligibility of the stored reviewer.
    */
   private bool $reviewerAllowed = TRUE;
@@ -299,6 +304,32 @@ final class CommercialBillingReviewsTest extends KernelTestBase {
   }
 
   /**
+   * Subject denial propagates for absent, approved, revoked and failed policy.
+   */
+  public function testBillingStatusSubjectAccessEveryPath(): void {
+    foreach (['absent', 'approved', 'outage', 'revoked'] as $state) {
+      $this->subjectAllowed = TRUE;
+      if ($state === 'approved') {
+        $this->approve();
+      }
+      elseif ($state === 'outage') {
+        $this->available = FALSE;
+      }
+      elseif ($state === 'revoked') {
+        $this->writer()->review(11, 21, '', 1, 'revoke', FALSE, '', '');
+      }
+      $this->subjectAllowed = FALSE;
+      try {
+        $this->writer()->status(11);
+        $this->fail('Subject denial must propagate for ' . $state);
+      }
+      catch (AccessDeniedHttpException $error) {
+        $this->assertSame('Subject access denied.', $error->getMessage());
+      }
+    }
+  }
+
+  /**
    * Every read completes its transaction before exposing a successful result.
    */
   public function testBillingReadCommitFailures(): void {
@@ -370,6 +401,126 @@ final class CommercialBillingReviewsTest extends KernelTestBase {
   }
 
   /**
+   * Exact review/opportunity binding preserves the private instruction shape.
+   */
+  public function testBillingInstructionEvidenceBinding(): void {
+    $this->approve();
+    $db = $this->container->get('database');
+    $transaction = $db->startTransaction();
+    try {
+      $source = fn(): array => $this->projection();
+      $result = $this->writer()->instructionEvidence(11, 21, 1, TRUE, $source);
+      $this->assertSame($this->projection()['facts'] + ['review' => $this->writer()->latest(11)], $result);
+      $this->assertArrayNotHasKey('tax_present', $result);
+      foreach ([[11, 22, 1], [11, 21, 2], [12, 21, 1]] as [$profile, $opportunity, $review]) {
+        try {
+          $this->writer()->instructionEvidence($profile, $opportunity, $review, TRUE, $source);
+          $this->fail('Changed review binding must be refused.');
+        }
+        catch (\LogicException $error) {
+          $this->assertStringContainsString('Current approval', $error->getMessage());
+        }
+      }
+      $this->allowed = FALSE;
+      $this->assertSame($result, $this->writer()->instructionEvidence(11, 21, 1, FALSE, $source));
+      $this->reviewerAllowed = FALSE;
+      try {
+        $this->writer()->instructionEvidence(11, 21, 1, FALSE, $source);
+        $this->fail('Machine checks must retain current reviewer authority.');
+      }
+      catch (\LogicException $error) {
+        $this->assertStringContainsString('no longer current', $error->getMessage());
+      }
+      IntakeTransaction::commit($transaction);
+    }
+    finally {
+      IntakeTransaction::rollBack($db, $transaction);
+    }
+  }
+
+  /**
+   * Collection binds current subject/account and never borrows caller roles.
+   */
+  public function testBillingCollectionCurrentSubject(): void {
+    $uuid = '11111111-1111-4111-8111-111111111111';
+    $subject = static fn(): int => 11;
+    $source = fn(): array => $this->projection();
+    $this->assertSame('deny', $this->writer()->collection($uuid, 'AC-001', $subject, $source));
+    $this->approve();
+    $this->allowed = FALSE;
+    $this->assertSame('allow', $this->writer()->collection($uuid, 'ac-001', $subject, $source));
+    $this->assertSame('deny', $this->writer()->collection($uuid, 'OTHER', $subject, $source));
+    $this->assertSame('deny', $this->writer()->collection('invalid', 'AC-001', $subject, $source));
+    $this->assertSame('deny', $this->writer()->collection($uuid, 'AC-001', static fn(): int => 0, $source));
+    $this->assertSame('deny', $this->writer()->collection('22222222-2222-4222-8222-222222222222', 'AC-001', $subject, $source));
+    $this->reviewerAllowed = FALSE;
+    $this->assertSame('deny', $this->writer()->collection($uuid, 'AC-001', $subject, $source));
+    $this->reviewerAllowed = TRUE;
+    $this->facts['token'] = hash('sha256', 'Changed current evidence');
+    $this->assertSame('deny', $this->writer()->collection($uuid, 'AC-001', $subject, $source));
+    $this->assertSame('unavailable', $this->writer()->collection($uuid, 'AC-001', $subject, static fn() => throw new \RuntimeException('Source outage')));
+    $this->assertSame('deny', $this->writer()->collection($uuid, 'AC-001', $subject, static fn() => throw new \LogicException('Source refused')));
+  }
+
+  /**
+   * Conditional presence cannot be smuggled into the immutable facts object.
+   */
+  public function testBillingCollectionConditionalPresence(): void {
+    $this->facts['tax_present'] = TRUE;
+    $this->facts['po_present'] = TRUE;
+    $this->writer()->review(11, 21, $this->facts['token'], 0, 'approve', TRUE, 'provided', 'provided');
+    $uuid = '11111111-1111-4111-8111-111111111111';
+    $subject = static fn(): int => 11;
+    $source = fn(): array => $this->projection();
+    $this->assertSame('allow', $this->writer()->collection($uuid, 'AC-001', $subject, $source));
+    $this->facts['tax_present'] = FALSE;
+    $this->assertSame('deny', $this->writer()->collection($uuid, 'AC-001', $subject, $source));
+    $spoof = $this->projection();
+    $spoof['facts']['tax_present'] = TRUE;
+    $this->assertSame('deny', $this->writer()->collection($uuid, 'AC-001', $subject, static fn(): array => $spoof));
+  }
+
+  /**
+   * A failed collection commit returns unavailable and recovers its connection.
+   */
+  public function testBillingCollectionCommitFailure(): void {
+    $this->approve();
+    $db = $this->container->get('database');
+    $db->query('CREATE TABLE {billing_collection_parent} (id integer PRIMARY KEY)');
+    $db->query('CREATE TABLE {billing_collection_child} (id integer REFERENCES {billing_collection_parent}(id) DEFERRABLE INITIALLY DEFERRED)');
+    try {
+      $source = function () use ($db): array {
+        $db->insert('billing_collection_child')->fields(['id' => 99])->execute();
+        return $this->projection();
+      };
+      $uuid = '11111111-1111-4111-8111-111111111111';
+      $this->assertSame('unavailable', $this->writer()->collection($uuid, 'AC-001', static fn(): int => 11, $source));
+      $this->assertSame(0, $this->rows('billing_collection_child'));
+      $this->assertSame('allow', $this->writer()->collection($uuid, 'AC-001', static fn(): int => 11, fn(): array => $this->projection()));
+    }
+    finally {
+      $db->schema()->dropTable('billing_collection_child');
+      $db->schema()->dropTable('billing_collection_parent');
+    }
+  }
+
+  /**
+   * Separates private stable facts from currently permitted conditional facts.
+   */
+  private function projection(): array {
+    return [
+      'facts' => [
+        'token' => $this->facts['token'],
+        'profile_uuid' => '11111111-1111-4111-8111-111111111111',
+        'account_number' => 'AC-001',
+        'billing' => ['legal_name' => 'Synthetic client'],
+      ],
+      'tax_present' => $this->facts['tax_present'],
+      'po_present' => $this->facts['po_present'],
+    ];
+  }
+
+  /**
    * Uses production SQL with synthetic current policy and required evidence.
    */
   private function writer(?\Closure $readProbe = NULL): BillingReviews {
@@ -388,7 +539,11 @@ final class CommercialBillingReviewsTest extends KernelTestBase {
         }
         return $this->facts;
       },
-      static function (): void {},
+      function (): void {
+        if (!$this->subjectAllowed) {
+          throw new AccessDeniedHttpException('Subject access denied.');
+        }
+      },
       fn(int $id): bool => $id === 7 && $this->reviewerAllowed,
       static fn(): int => 7,
       function (int $profile, int $id): void {
