@@ -287,37 +287,94 @@ final class TimeRecords {
     return $this->command('submission_reviewed', $key, [$id, $revision, $approve], 'review',
       fn(TimeActor $actor) => $this->reviewable($id, $actor),
       function (TimeActor $actor) use ($id, $revision, $approve): array {
-        $submission = $this->reviewable($id, $actor);
-        $this->expected($submission, $revision, 'submitted');
-        $pins = json_decode($submission->get('entry_revisions')->value, TRUE, 16, JSON_THROW_ON_ERROR);
-        if (!is_array($pins) || !array_is_list($pins) || $pins === [] || count($pins) > 100) {
-          throw new ConflictHttpException('Submission pins are unavailable.');
-        }
-        $records = [];
-        foreach ($pins as $pin) {
-          if (!is_array($pin) || count($pin) !== 3 || array_diff(array_keys($pin), ['id', 'uuid', 'revision'])
-            || !is_int($pin['id']) || !is_int($pin['revision']) || !is_string($pin['uuid'])
-            || isset($records[$pin['id']])) {
-            throw new ConflictHttpException('Submission pins are invalid.');
-          }
-          $record = $this->load('agency_time_entry', $pin['id'], $actor);
-          $this->expected($record, $pin['revision'], 'submitted');
-          if ($record->uuid() !== $pin['uuid']
-            || $record->get('assignment_uuid')->value !== $submission->get('assignment_uuid')->value
-            || $record->get('person_uuid')->value !== $submission->get('person_uuid')->value) {
-            throw new ConflictHttpException('Submission pins no longer match their owner.');
-          }
-          $records[$pin['id']] = $record;
-        }
-        $state = $approve ? 'accepted' : 'rejected';
-        foreach ($records as $record) {
-          $record->set('status', $state);
-          $this->save($record, $actor, 'entry_reviewed');
-        }
-        $submission->set('status', $state)->set('reviewer_uuid', $actor->person)
-          ->set('reviewed_at', $this->clock->getCurrentTime());
-        return $this->save($submission, $actor, 'submission_reviewed');
+        [$submission, $records] = $this->reviewPlan($id, $revision, $actor);
+        return $this->applyReview($submission, $records, $approve, $actor);
       });
+  }
+
+  /**
+   * Reviews at most 25 inspected submissions atomically, or changes none.
+   */
+  public function reviewSubmissions(string $key, array $versions, bool $approve): array {
+    if (!array_is_list($versions) || $versions === [] || count($versions) > 25) {
+      throw new \InvalidArgumentException('Use one to 25 distinct inspected submissions.');
+    }
+    $seen = [];
+    foreach ($versions as $version) {
+      if (!is_array($version) || count($version) !== 2 || array_diff(array_keys($version), ['id', 'revision'])
+        || !is_int($version['id']) || $version['id'] < 1 || !is_int($version['revision']) || $version['revision'] < 1
+        || isset($seen[$version['id']])) {
+        throw new \InvalidArgumentException('Use distinct current submission revisions.');
+      }
+      $seen[$version['id']] = TRUE;
+    }
+    return $this->command('submissions_reviewed', $key, [$versions, $approve], 'review',
+      function (TimeActor $actor) use ($versions): void {
+        foreach ($versions as $version) {
+          $this->reviewable($version['id'], $actor);
+        }
+      }, function (TimeActor $actor) use ($versions, $approve): array {
+        $plans = [];
+        $entries = [];
+        foreach ($versions as $version) {
+          $plan = $this->reviewPlan($version['id'], $version['revision'], $actor);
+          foreach ($plan[1] as $id => $record) {
+            if (isset($entries[$id])) {
+              throw new ConflictHttpException('An entry cannot belong to two reviewed submissions.');
+            }
+            $entries[$id] = TRUE;
+          }
+          $plans[] = $plan;
+        }
+        $result = [];
+        foreach ($plans as [$submission, $records]) {
+          $result[] = $this->applyReview($submission, $records, $approve, $actor);
+        }
+        return $result;
+      });
+  }
+
+  /**
+   * Snapshots exact inspected pins before any review writes or evidence.
+   */
+  private function reviewPlan(int $id, int $revision, TimeActor $actor): array {
+    $submission = $this->reviewable($id, $actor);
+    $this->expected($submission, $revision, 'submitted');
+    $pins = json_decode($submission->get('entry_revisions')->value, TRUE, 16, JSON_THROW_ON_ERROR);
+    if (!is_array($pins) || !array_is_list($pins) || $pins === [] || count($pins) > 100) {
+      throw new ConflictHttpException('Submission pins are unavailable.');
+    }
+    $records = [];
+    foreach ($pins as $pin) {
+      if (!is_array($pin) || count($pin) !== 3 || array_diff(array_keys($pin), ['id', 'uuid', 'revision'])
+        || !is_int($pin['id']) || !is_int($pin['revision']) || !is_string($pin['uuid'])
+        || isset($records[$pin['id']])) {
+        throw new ConflictHttpException('Submission pins are invalid.');
+      }
+      $record = $this->load('agency_time_entry', $pin['id'], $actor);
+      $this->expected($record, $pin['revision'], 'submitted');
+      if ($record->uuid() !== $pin['uuid']
+        || $record->get('assignment_uuid')->value !== $submission->get('assignment_uuid')->value
+        || $record->get('person_uuid')->value !== $submission->get('person_uuid')->value) {
+        throw new ConflictHttpException('Submission pins no longer match their owner.');
+      }
+      $records[$pin['id']] = $record;
+    }
+    return [$submission, $records];
+  }
+
+  /**
+   * Applies one detached plan inside the command's shared root transaction.
+   */
+  private function applyReview(TimeRecord $submission, array $records, bool $approve, TimeActor $actor): array {
+    $state = $approve ? 'accepted' : 'rejected';
+    foreach ($records as $record) {
+      $record->set('status', $state);
+      $this->save($record, $actor, 'entry_reviewed');
+    }
+    $submission->set('status', $state)->set('reviewer_uuid', $actor->person)
+      ->set('reviewed_at', $this->clock->getCurrentTime());
+    return $this->save($submission, $actor, 'submission_reviewed');
   }
 
   /**
