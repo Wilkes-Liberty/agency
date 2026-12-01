@@ -60,6 +60,7 @@ final class AccessReads {
    */
   public function invitationStatus(string $generation, string $subject): string {
     try {
+      $this->assertCurrentRead();
       $generation = trim($generation);
       $subject = trim($subject);
       if ($generation === '' || $subject === '' || strlen($subject) > 255
@@ -121,32 +122,65 @@ final class AccessReads {
    * propagate; no application or identity-provider effects are performed here.
    */
   public function protectedRead(string $issuer, string $subject, int $profileId, bool $simulation = FALSE): bool {
+    return $this->grantReadable($issuer, $subject, $profileId, $simulation, NULL);
+  }
+
+  /**
+   * Re-derives delegated authority using the host's current issuer and UID.
+   */
+  public function readableSubject(int $uid, string $subject, string $issuer): bool {
+    try {
+      return $this->grantReadable($issuer, $subject, NULL, FALSE, $uid);
+    }
+    catch (\Throwable) {
+      return FALSE;
+    }
+  }
+
+  /**
+   * Evaluates only qualifying grants for the exact requested identity.
+   */
+  private function grantReadable(string $issuer, string $subject, ?int $profileId, bool $simulation, ?int $intendedUid): bool {
+    $this->assertCurrentRead();
     $query = $this->database->select($this->tables['identity'], 'i');
     $query->join($this->tables['grant'], 'g', 'g.uid = i.uid');
     $query->join($this->tables['request'], 'r', 'r.id = g.request_id');
     $query->join($this->tables['approval'], 'a', 'a.request_id = r.id AND a.digest = r.digest AND a.revision = r.revision');
     $query->join($this->tables['generation'], 'n', 'n.request_id = r.id');
-    $uid = $query->fields('g', ['uid'])->condition('i.issuer', $issuer)->condition('i.subject', $subject)
+    $query->fields('i', ['issuer', 'subject'])->fields('g', ['uid', 'profile_id'])
+      ->condition('i.issuer', $issuer)->condition('i.subject', $subject)
       ->condition('i.verified', 1)->condition('i.simulation', (int) $simulation)->condition('g.simulation', (int) $simulation)
-      ->condition('g.profile_id', $profileId)->condition('g.state', 'active')->condition('r.state', 'approved')->condition('n.state', 'consumed')->execute()->fetchField();
-    return $uid !== FALSE && (($this->readable)((int) $uid, $profileId, $simulation) === TRUE);
+      ->condition('g.state', 'active')->condition('r.state', 'approved')->condition('n.state', 'consumed');
+    if ($profileId !== NULL) {
+      $query->condition('g.profile_id', $profileId);
+    }
+    if ($intendedUid !== NULL) {
+      $query->condition('g.uid', $intendedUid);
+    }
+    $rows = $query->distinct()->execute();
+    while ($row = $rows->fetchAssoc()) {
+      // SQL may match case variants. OIDC identifiers are exact bytes.
+      if ($row['issuer'] === $issuer && $row['subject'] === $subject
+        && ($this->readable)((int) $row['uid'], (int) $row['profile_id'], $simulation) === TRUE) {
+        return TRUE;
+      }
+    }
+    return FALSE;
   }
 
   /**
-   * Re-derives delegated read authority using the host's current issuer.
+   * Refuses caller snapshots that can conceal independently committed denial.
    */
-  public function readableSubject(int $uid, string $subject, string $issuer): bool {
-    try {
-      $link = $this->database->select($this->tables['identity'], 'i')->fields('i')
-        ->condition('uid', $uid)->condition('subject', $subject)->condition('simulation', 0)->execute()->fetchAssoc();
-      $profile = $this->database->select($this->tables['grant'], 'g')->fields('g', ['profile_id'])
-        ->condition('uid', $uid)->condition('simulation', 0)->execute()->fetchField();
-      return $link && $profile !== FALSE && $issuer === $link['issuer']
-        && $this->protectedRead($issuer, $subject, (int) $profile);
+  private function assertCurrentRead(): void {
+    if (!$this->database->inTransaction()) {
+      return;
     }
-    catch (\Throwable) {
-      return FALSE;
+    // MySQL session variables cannot prove a transaction-only isolation change.
+    if ($this->database->driver() === 'pgsql'
+      && strtolower((string) $this->database->query('SHOW transaction_isolation')->fetchField()) === 'read committed') {
+      return;
     }
+    throw new \LogicException('Client access reads require autocommit or PostgreSQL READ COMMITTED.');
   }
 
 }

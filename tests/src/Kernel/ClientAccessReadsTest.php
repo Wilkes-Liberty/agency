@@ -6,6 +6,7 @@ namespace Drupal\Tests\agency\Kernel;
 
 use Drupal\agency_engagement\ClientAccess\AccessReads;
 use Drupal\KernelTests\KernelTestBase;
+use Drupal\Core\Database\Database;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
@@ -194,6 +195,94 @@ final class ClientAccessReadsTest extends KernelTestBase {
       'simulation' => 0,
     ]);
     self::assertSame('ALREADY_BOUND', $reads->invitationStatus($generation, 'other'));
+  }
+
+  /**
+   * Case-insensitive SQL collation cannot authenticate another OIDC identifier.
+   */
+  public function testIdentityBytes(): void {
+    $reads = $this->reads();
+    self::assertFalse($reads->protectedRead('https://issuer.example.invalid', 'SUBJECT', 9));
+    self::assertFalse($reads->protectedRead('https://ISSUER.example.invalid', 'subject', 9));
+    self::assertFalse($reads->readableSubject(7, 'SUBJECT', 'https://issuer.example.invalid'));
+  }
+
+  /**
+   * An unverified UID cannot borrow another UID's valid grant or host policy.
+   */
+  public function testSuppliedUidCannotBorrowGrant(): void {
+    $this->insert('identity', [
+      'id' => 'other',
+      'uid' => 8,
+      'issuer' => 'https://issuer.example.invalid',
+      'subject' => 'subject',
+      'verified' => 0,
+      'simulation' => 0,
+    ]);
+    $this->insert('grant', [
+      'id' => 'other',
+      'request_id' => 'request',
+      'uid' => 8,
+      'profile_id' => 9,
+      'state' => 'pending',
+      'simulation' => 0,
+    ]);
+    self::assertFalse($this->reads()->readableSubject(8, 'subject', 'https://issuer.example.invalid'));
+  }
+
+  /**
+   * Historical denied grants cannot mask a current eligible profile.
+   */
+  public function testHistoricalGrantDoesNotHideActiveGrant(): void {
+    $database = $this->container->get('database');
+    $database->delete($this->tables['grant'])->execute();
+    $this->insert('grant', [
+      'id' => 'a-history',
+      'request_id' => 'old',
+      'uid' => 7,
+      'profile_id' => 8,
+      'state' => 'revoked',
+      'simulation' => 0,
+    ]);
+    $this->insert('grant', [
+      'id' => 'request',
+      'request_id' => 'request',
+      'uid' => 7,
+      'profile_id' => 9,
+      'state' => 'active',
+      'simulation' => 0,
+    ]);
+    self::assertTrue($this->reads()->readableSubject(7, 'subject', 'https://issuer.example.invalid'));
+  }
+
+  /**
+   * A committed revocation cannot be hidden by a caller's prior snapshot.
+   */
+  public function testCommittedRevocationRejectsOldSnapshot(): void {
+    $database = $this->container->get('database');
+    Database::addConnectionInfo('access_revoker', 'default', $database->getConnectionOptions());
+    $other = Database::getConnection('default', 'access_revoker');
+    if ($database->driver() === 'mysql') {
+      $database->query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    }
+    $transaction = $database->startTransaction();
+    try {
+      if ($database->driver() === 'pgsql') {
+        $database->getClientConnection()->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+      }
+      $state = fn() => $database->select($this->tables['grant'], 'g')->fields('g', ['state'])->execute()->fetchField();
+      self::assertSame('active', $state());
+      $other->update($this->tables['grant'])->fields(['state' => 'suspended'])->execute();
+      self::assertSame('suspended', $other->select($this->tables['grant'], 'g')->fields('g', ['state'])->execute()->fetchField());
+      self::assertSame('active', $state(), 'The caller really retains its stale snapshot.');
+      self::assertFalse($this->reads()->readableSubject(7, 'subject', 'https://issuer.example.invalid'));
+      $this->expectException(\LogicException::class);
+      $this->reads()->protectedRead('https://issuer.example.invalid', 'subject', 9);
+    }
+    finally {
+      $transaction->rollBack();
+      Database::closeConnection('default', 'access_revoker');
+    }
   }
 
   /**

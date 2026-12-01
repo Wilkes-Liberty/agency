@@ -170,7 +170,16 @@ binding, matching request revision/digest approval, an active grant and a consum
 generation. The host supplies current account/profile eligibility and qualifies
 any simulation mode before calling. Production reads exclude simulation rows.
 Delegated reads additionally use the host's current configured issuer and UID.
-Each call re-reads current records; no permission result is cached.
+Each call re-reads current records; no permission result is cached. Queries
+bind the intended UID and evaluate qualifying active grants, so an old denied
+grant cannot mask another eligible profile. Issuer and subject matching is
+byte-exact even when the underlying SQL collation is case-insensitive.
+
+Use autocommit or PostgreSQL READ COMMITTED. Caller-owned repeatable snapshots
+are refused because they can hide an independently committed revocation.
+Nested MySQL reads are refused because session settings cannot establish a
+transaction-only isolation override. Refusal does not commit or roll back the
+caller's transaction.
 
 The minimized invitation display preserves its existing subject-only contract
 and closed status vocabulary. It does not authenticate a subject, consume a
