@@ -111,3 +111,22 @@ explicit adapters. The real-storage kernel cases cover replay, revoked access,
 changed input, actor separation, evidence rollback and recovery, nested rollback,
 invalid scope and PostgreSQL deferred root-commit failure. The database-specific
 case is explicitly skipped on MySQL; all other cases execute on both databases.
+
+## Private entry reads
+
+`TimeEntryReads` owns bounded listing and historical revision selection through
+explicit installed entity/base-column mappings. Supply the shared transaction
+lifetime serialization lock, current account permission reader, current
+engagement/assignment guard and private projection. Parent authorization precedes
+entry locking. A revision must belong to the currently authorized entry; a known
+revision ID never supplies access. Listings preserve engagement, contributor,
+voided and cursor bounds, with a maximum of 100 results.
+
+Configure PostgreSQL READ COMMITTED or MySQL READ COMMITTED/SERIALIZABLE before
+starting the caller transaction. Repeatable snapshots are refused because they
+can retain obsolete private values after waiting for current writer exclusion.
+The reader reloads persisted entities, pins both current entity and physical
+base-row state and rechecks authority/source before returning. Failed projections
+or root commits roll back the owned scope and invalidate mapped caches. A
+caller-owned outer transaction remains provisional. It registers no providers,
+grants no permissions and does not change installed record authority.
