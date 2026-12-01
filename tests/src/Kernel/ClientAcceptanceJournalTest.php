@@ -200,6 +200,33 @@ final class ClientAcceptanceJournalTest extends KernelTestBase {
   }
 
   /**
+   * By-reference callbacks cannot substitute the immutable intended principal.
+   */
+  public function testPrincipalReferenceSubstitution(): void {
+    $journal = new AcceptanceJournal($this->container->get('database'), array_diff_key($this->tables, ['audit' => TRUE]), FALSE,
+      static function (array &$request): int {
+        $request['uid'] = 9;
+        return 9;
+      }, static function (): void {}, static function (): void {}, fn(): int => $this->now);
+    $this->refuses(fn() => $journal->accept('generation', 'POST'));
+    $this->assertUnchanged();
+  }
+
+  /**
+   * Policy callbacks cannot replace ownership and its comparison baseline.
+   */
+  public function testPolicyReferenceSubstitution(): void {
+    $journal = $this->journal(validate: function (array &$request): void {
+      $request['uid'] = 9;
+      $this->change('request', 'request', ['uid' => 9]);
+      $this->actor = 9;
+    });
+    $this->refuses(fn() => $journal->accept('generation', 'POST'));
+    $this->assertUnchanged();
+    $this->assertSame(7, (int) $this->row('request', 'request')['uid']);
+  }
+
+  /**
    * Supplies an authenticated principal and same-connection required evidence.
    */
   private function journal(bool $simulation = FALSE, ?\Closure $validate = NULL): AcceptanceJournal {
@@ -237,11 +264,12 @@ final class ClientAcceptanceJournalTest extends KernelTestBase {
   private function refuses(\Closure $operation): void {
     try {
       $operation();
-      $this->fail('Acceptance must refuse.');
     }
-    catch (\DomainException | \LogicException | \RuntimeException) {
-      $this->addToAssertionCount(1);
+    catch (\LogicException | \RuntimeException) {
+      $this->assertTrue(TRUE);
+      return;
     }
+    $this->fail('Acceptance must refuse.');
   }
 
   /**

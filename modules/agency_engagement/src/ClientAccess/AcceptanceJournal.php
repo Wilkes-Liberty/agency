@@ -106,7 +106,7 @@ final class AcceptanceJournal {
       if ($invite['state'] !== 'active' || $grant['state'] !== 'pending' || $request['state'] !== 'approved') {
         throw new \DomainException('revoked');
       }
-      ($this->validate)($request);
+      $this->validateContext($request);
       $this->context($request, $grant, $identity);
       $this->unexpired($invite);
       $this->unchanged('request', $request);
@@ -120,7 +120,7 @@ final class AcceptanceJournal {
       ($this->evidence)('invite.accepted', $request['id'], $metadata);
       ($this->evidence)('grant.activated', $request['id'], $metadata);
       $this->context($request, $grant, $identity);
-      ($this->validate)($request);
+      $this->validateContext($request);
       $this->context($request, $grant, $identity);
       $this->unexpired($invite);
       $this->unchanged('request', $request);
@@ -139,10 +139,18 @@ final class AcceptanceJournal {
    * Requires the same intended principal after all host callbacks.
    */
   private function context(array $request, array $grant, array $identity): void {
+    $intended = (int) $request['uid'];
     $uid = ($this->principal)($request, $grant, $identity);
-    if (!is_int($uid) || $uid <= 1 || $uid !== (int) $request['uid']) {
+    if (!is_int($uid) || $uid <= 1 || $uid !== $intended) {
       throw new \DomainException('wrong-account');
     }
+  }
+
+  /**
+   * By-reference policy callbacks cannot rewrite the stored snapshot baseline.
+   */
+  private function validateContext(array $request): void {
+    ($this->validate)($request);
   }
 
   /**
