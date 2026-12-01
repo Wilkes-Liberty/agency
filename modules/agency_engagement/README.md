@@ -387,3 +387,11 @@ A live private savepoint witnesses the original scope so a completed or replaced
 transaction cannot inherit its permission. Required evidence shares the same
 connection and rolls back with acceptance; external delivery remains between
 committed dispatch phases.
+
+`TimeStatementSnapshot` builds ordered public statement groups and exact time
+budget totals from fresh authorized entry projections. It refuses duplicate
+entries, inconsistent work titles and fields outside the public projection.
+Zero-second work and negative remaining balances stay exact. Hosts verify one
+current client identity and approved revisions, then preserve the snapshot and
+its sources atomically. Statements do not create invoice or settlement facts;
+localized presentation and PDF rendering remain host adapters.
