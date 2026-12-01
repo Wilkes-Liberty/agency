@@ -206,6 +206,63 @@ final class InstructionReleasePolicyTest extends TestCase {
   }
 
   /**
+   * A response for another instruction or malformed obligation is uncertain.
+   */
+  public function testResponseMustMatchExactInstruction(): void {
+    $policy = new InstructionReleasePolicy();
+    $body = [
+      'instructionId' => self::ID,
+      'instructionVersion' => 1,
+      'obligationId' => 'synthetic-obligation',
+      'version' => 2,
+    ];
+    $claim = ['id' => self::ID, 'version' => 1];
+    foreach ([
+      ['instructionId' => 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'],
+      ['instructionVersion' => 2],
+      ['obligationId' => 'invalid obligation'],
+      ['version' => '2'],
+      ['version' => 0],
+      ['version' => 2147483648],
+    ] as $override) {
+      $result = $policy->response(200, $override + $body, $claim);
+      $this->assertSame('uncertain', $result['state']);
+      $this->assertSame('unrecognized_response', $result['reason']);
+      $this->assertNull($result['obligation_id']);
+    }
+    $this->assertSame(2147483647, $policy->response(200, ['version' => 2147483647] + $body, $claim)['obligation_version']);
+    $this->assertSame([
+      'state' => 'accepted',
+      'reason' => NULL,
+      'obligation_id' => 'synthetic-obligation',
+      'obligation_version' => 2,
+    ], $policy->response(200, $body, $claim));
+  }
+
+  /**
+   * Unrecognized remote errors and extra secrets cannot become stored reasons.
+   */
+  public function testResponseMappingMinimizesUntrustedBody(): void {
+    $policy = new InstructionReleasePolicy();
+    $claim = ['id' => self::ID, 'version' => 1];
+    foreach ([
+      400 => ['refused', 'fault_invalid_request'],
+      401 => ['failed', 'issuer_unauthorized'],
+      404 => ['failed', 'not_found_or_denied'],
+      409 => ['uncertain', 'http_409'],
+      503 => ['uncertain', 'http_503'],
+    ] as $status => [$state, $reason]) {
+      $this->assertSame([
+        'state' => $state,
+        'reason' => $reason,
+        'obligation_id' => NULL,
+        'obligation_version' => NULL,
+      ], $policy->response($status, ['error' => 'synthetic-secret', 'access_token' => 'synthetic-token'], $claim));
+    }
+    $this->assertSame('refused', $policy->response(409, ['error' => 'ineligible'], $claim)['state']);
+  }
+
+  /**
    * Enrolled held instruction with a valid obligation.
    *
    * @param array<string, mixed> $override
