@@ -61,3 +61,9 @@ reviewer and conditional facts. It returns only allow, deny or unavailable.
 Infrastructure or deferred commit failure returns unavailable, never allow.
 Status checks subject access before exposing every result, including absent or
 revoked approval and policy refusal, while preserving evidence lock order.
+
+Revocation accepts opportunity ID zero when the operator has not loaded evidence.
+Current reviewer authorization, profile access, optimistic review identity and
+required audit remain mandatory. Approval requires a positive opportunity and
+current evidence. Revocation can therefore proceed during evidence outages and
+its exact retry preserves the original zero-opportunity receipt.

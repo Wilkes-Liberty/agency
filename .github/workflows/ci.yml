@@ -762,6 +762,24 @@ jobs:
               "testInquirySourceRejectsUncertainDelivery",
             ]);
             $required = array_merge($required, [
+              "testOperatingSchedulerFirstPollAndReplay",
+              "testOperatingSchedulerCatchupPreservesClaims",
+              "testOperatingSchedulerInvalidConfiguration",
+              "testOperatingSchedulerOrderAndEnclosingRollback",
+              "testOperatingSchedulerPartialWriteRollback",
+              "testOperatingReviewsReadsAndDenial",
+              "testOperatingReviewsExactDecision",
+              "testOperatingReviewsDecisionDenials",
+              "testOperatingReviewsEvidenceFailure",
+              "testOperatingReviewsEnclosingRollback",
+              "testOperatingQueueUnreclaimedExpiry",
+              "testOperatingQueueClaimAndCompletion",
+              "testOperatingQueueLeaseAndCredential",
+              "testOperatingQueueContextBindingAndBudget",
+              "testOperatingQueueRetryBounds",
+              "testOperatingQueueExpiredAttemptLimit",
+              "testOperatingQueueRequiredEvidenceRollback",
+              "testOperatingQueueEnclosingRollback",
               "testConversionPreparationRejectsSnapshotIsolation",
               "testConversionPreparationAtomicIssuance",
               "testConversionPreparationCurrentIdentity",
@@ -781,6 +799,13 @@ jobs:
               $required = array_merge($required, [
                 "testAccountDeferredCommitFailureRecovers",
                 "testInquiryRecordIndependentWriter",
+                "testOperatingSchedulerSeatReassignment",
+                "testOperatingSchedulerCommitFailure",
+                "testOperatingSchedulerIndependentWriter",
+                "testOperatingReviewsCommitFailure",
+                "testOperatingReviewsIndependentWriter",
+                "testOperatingQueueCommitFailureRecovery",
+                "testOperatingQueueIndependentWriter",
                 "testConversionPreparationIndependentWriter",
                 "testSignedEvidenceIndependentWriter",
                 "testBillingStatusSubjectAccessEveryPath",
@@ -794,6 +819,7 @@ jobs:
                 "testBillingReviewReplayAndSubject",
                 "testBillingReviewDenialAndFacts",
                 "testBillingReviewCurrentEvidenceAndReviewer",
+                "testBillingReviewZeroOpportunityScope",
                 "testBillingReviewRevocationDuringOutage",
                 "testBillingReviewEvidenceRollback",
                 "testBillingReviewDeferredCommitFailure",
@@ -1005,8 +1031,15 @@ jobs:
               "testFailedBatchIsAtomic with data set \"cursor before outbox\"",
               "testFailedBatchIsAtomic with data set \"outbox insert failure\"",
             ];
-            $allowedSkips = [];
+            $allowedSkips = [
+              "CommercialOperatingRunQueueTest::testOperatingQueueCurrentClaimSnapshot",
+              "CommercialOperatingRunQueueTest::testOperatingQueueCurrentOwnedSnapshot",
+            ];
             if (!str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
+              $required = array_merge($required, [
+                "testOperatingQueueCurrentClaimSnapshot",
+                "testOperatingQueueCurrentOwnedSnapshot",
+              ]);
               $allowedSkips = [
                 "CommercialBillingInstructionsTest::testInstructionReplayAndCurrentAuthority",
                 "CommercialBillingInstructionsTest::testInstructionExactMoneyAndRetokenedInput",
@@ -1024,6 +1057,13 @@ jobs:
                 "IntakeQuarantineReceiptsTest::testQuarantineDeferredCommitFailureRecovers",
                 "CommercialPipelineWritesTest::testPipelineReasonedBackwardMove",
                 "CommercialInquiryRecordsTest::testInquiryRecordIndependentWriter",
+                "CommercialOperatingRunSchedulerTest::testOperatingSchedulerSeatReassignment",
+                "CommercialOperatingRunSchedulerTest::testOperatingSchedulerCommitFailure",
+                "CommercialOperatingRunSchedulerTest::testOperatingSchedulerIndependentWriter",
+                "CommercialOperatingRunReviewsTest::testOperatingReviewsCommitFailure",
+                "CommercialOperatingRunReviewsTest::testOperatingReviewsIndependentWriter",
+                "CommercialOperatingRunQueueTest::testOperatingQueueCommitFailureRecovery",
+                "CommercialOperatingRunQueueTest::testOperatingQueueIndependentWriter",
                 "CommercialConversionPreparationTest::testConversionPreparationIndependentWriter",
                 "CommercialBillingEvidenceTest::testSignedEvidenceIndependentWriter",
                 "CommercialBillingReviewsTest::testBillingStatusSubjectAccessEveryPath",
@@ -1037,6 +1077,7 @@ jobs:
                 "CommercialBillingReviewsTest::testBillingReviewReplayAndSubject",
                 "CommercialBillingReviewsTest::testBillingReviewDenialAndFacts",
                 "CommercialBillingReviewsTest::testBillingReviewCurrentEvidenceAndReviewer",
+                "CommercialBillingReviewsTest::testBillingReviewZeroOpportunityScope",
                 "CommercialBillingReviewsTest::testBillingReviewRevocationDuringOutage",
                 "CommercialBillingReviewsTest::testBillingReviewEvidenceRollback",
                 "CommercialBillingReviewsTest::testBillingReviewDeferredCommitFailure",
