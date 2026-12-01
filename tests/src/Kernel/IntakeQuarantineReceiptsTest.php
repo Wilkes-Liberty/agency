@@ -211,6 +211,41 @@ final class IntakeQuarantineReceiptsTest extends KernelTestBase {
   }
 
   /**
+   * A draft cycle cannot renew the timestamp of an existing quarantine.
+   */
+  public function testQuarantineDraftCyclePreservesQuarantine(): void {
+    $this->draftCycle('quarantined');
+  }
+
+  /**
+   * A draft cycle cannot re-quarantine a receipt that was already released.
+   */
+  public function testQuarantineDraftCyclePreservesRelease(): void {
+    $this->draftCycle('released');
+  }
+
+  /**
+   * Exercises two real saves through the classification seam.
+   */
+  private function draftCycle(string $state): void {
+    $receipt = EntityTest::create([
+      'name' => 'Synthetic historic receipt',
+      'intake_state' => $state,
+      'intake_quarantined_at' => 123,
+    ]);
+    $receipt->save();
+    foreach ([TRUE, FALSE] as $draft) {
+      $transaction = $this->container->get('database')->startTransaction();
+      $receipt->set('in_draft', $draft);
+      $this->store()->classify($receipt, TRUE, TRUE);
+      $receipt->save();
+      unset($transaction);
+    }
+    $this->assertSame($state, $this->fresh($receipt)->get('intake_state')->value);
+    $this->assertSame(123, (int) $this->fresh($receipt)->get('intake_quarantined_at')->value);
+  }
+
+  /**
    * Creates a real quarantined receipt.
    */
   private function receipt(): ContentEntityInterface {

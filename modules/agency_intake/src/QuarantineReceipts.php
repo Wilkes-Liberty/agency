@@ -69,7 +69,7 @@ final class QuarantineReceipts {
     $draft = $this->fields['draft'];
     $receipt->set($state, $original?->get($state)->value ?? 'received');
     $receipt->set($timestamp, $original?->get($timestamp)->value);
-    if ($original && !$original->get($draft)->value) {
+    if (($original && !$original->get($draft)->value) || $receipt->get($state)->value !== 'received') {
       return;
     }
     if (!$receipt->get($draft)->value && $eligible && $suspected) {

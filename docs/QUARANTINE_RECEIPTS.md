@@ -19,9 +19,10 @@ Duplicate release returns false. Drafts and non-quarantined rows cannot release.
 A failed write or deferred commit rolls back receipt, intent and evidence and
 resets the entity cache. Mail ownership and delivery remain outside this writer.
 
-Seven real entity/SQL tests cover forged edits, draft completion, current denial,
+Nine real entity/SQL tests cover forged edits, draft completion, current denial,
 replay, evidence rollback, independent writer locks, enclosing transaction refusal
-and failed PostgreSQL commit recovery. The six portable cases are required on
-all supported CI lanes; deferred constraints are additionally required on
+and failed PostgreSQL commit recovery. Draft cycles preserve the original
+classification and timestamp. The eight portable cases are required on all
+supported CI lanes; deferred constraints are additionally required on
 PostgreSQL. Existing commercial transaction callers retain their API through
 `IntakeTransaction`, which delegates to the shared base `TransactionScope`.

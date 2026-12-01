@@ -722,6 +722,8 @@ jobs:
               "testQuarantineEvidenceFailureRollsBackReceiptAndIntent",
               "testQuarantineIndependentWriterLock",
               "testQuarantineOuterTransactionRefusesRelease",
+              "testQuarantineDraftCyclePreservesQuarantine",
+              "testQuarantineDraftCyclePreservesRelease",
             ]);
             if (str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
               $required[] = "testQuarantineDeferredCommitFailureRecovers";
@@ -888,6 +890,7 @@ jobs:
             if (!str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
               $allowedSkips = [
                 "CommercialAccountNumbersTest::testAccountDeferredCommitFailureRecovers",
+                "IntakeQuarantineReceiptsTest::testQuarantineDeferredCommitFailureRecovers",
                 "CommercialPipelineWritesTest::testPipelineReasonedBackwardMove",
                 "CommercialPipelineWritesTest::testPipelineMoveAndStaleRevision",
                 "CommercialPipelineWritesTest::testPipelineActiveStagesRequireNextExit",
