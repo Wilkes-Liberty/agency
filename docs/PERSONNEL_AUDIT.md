@@ -27,6 +27,8 @@ The Kernel proof ports the existing collector cases using actual Field Guard,
 entity storage and signed Audit Chain rows with a synthetic subject adapter.
 It covers deduplication, deny separation, field-name union, subject identity,
 key outage, definition/base-field access, edit reads and role grant/revoke.
+The denied-read limit is also exercised with a non-SQL flood backend and no
+local flood table; only the database backend requires that local relation.
 Host Profile storage, existing service aliases and installed-role ceremony are
 also verified against the consuming adapter. Source history is not re-chained,
 and no file or person data is copied as part of this change.

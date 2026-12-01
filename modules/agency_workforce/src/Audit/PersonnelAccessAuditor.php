@@ -11,7 +11,7 @@ use Drupal\field_guard\ExplicitPermissionChecker;
 use Drupal\Core\Field\FieldDefinitionInterface;
 use Drupal\Core\Field\FieldItemListInterface;
 use Drupal\Core\Flood\FloodInterface;
-use Drupal\Core\Flood\MemoryBackend;
+use Drupal\Core\Flood\DatabaseBackend;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\field_guard\HostChainWalker;
 use Drupal\field_guard\ProtectedFieldMap;
@@ -399,11 +399,11 @@ class PersonnelAccessAuditor {
    * Whether the flood backend can be queried without a missing-table error.
    *
    * Drupal 11.4 no longer installs a flood table from system_schema(). A
-   * MemoryBackend does not need one. A catalog check avoids SELECT/INSERT
-   * on a relation that does not exist.
+   * Non-SQL backends do not need one. For the database backend, a catalog
+   * check avoids SELECT/INSERT on a relation that does not exist.
    */
   private function floodStorageReady(): bool {
-    if ($this->flood instanceof MemoryBackend) {
+    if (!$this->flood instanceof DatabaseBackend) {
       return TRUE;
     }
     try {

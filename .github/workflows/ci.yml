@@ -651,6 +651,7 @@ jobs:
               "testMultipleProtectedFieldsProduceOneRow",
               "testDeniedWritesOneRowAndUnprotectedWritesNone",
               "testDeniedFieldsUnionPerActorAndSubject",
+              "testNonSqlFloodBackendLimitsDeniedRows",
               "testKeyedFailureDoesNotBlockTheRead",
               "testDefinitionLevelCheckProducesNoRow",
               "testEditAccessLogsAsRead",

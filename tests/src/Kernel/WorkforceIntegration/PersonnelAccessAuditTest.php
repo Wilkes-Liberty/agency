@@ -6,6 +6,7 @@ namespace Drupal\Tests\agency\Kernel\WorkforceIntegration;
 
 use Drupal\Core\DependencyInjection\ContainerBuilder;
 use Drupal\Core\Flood\MemoryBackend;
+use Drupal\Core\Flood\FloodInterface;
 use Drupal\entity_test\Entity\EntityTest;
 use Drupal\field\Entity\FieldConfig;
 use Drupal\field\Entity\FieldStorageConfig;
@@ -14,6 +15,7 @@ use Drupal\KernelTests\KernelTestBase;
 use Drupal\Tests\user\Traits\UserCreationTrait;
 use Drupal\user\Entity\Role;
 use Drupal\agency_workforce\Audit\PersonnelAccessAuditor;
+use Drupal\agency_personnel_audit_test\SyntheticPersonnelAuditor;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use Symfony\Component\DependencyInjection\Reference;
@@ -216,6 +218,38 @@ final class PersonnelAccessAuditTest extends KernelTestBase {
     $this->assertSame(1, $this->auditor->pendingDeniedCount());
     $this->assertSame(1, $this->auditor->flushReads());
     $this->assertCount(1, $this->rows(PersonnelAccessAuditor::OP_READ_DENIED));
+  }
+
+  /**
+   * Non-SQL flood backends enforce the limit without a local flood table.
+   */
+  public function testNonSqlFloodBackendLimitsDeniedRows(): void {
+    $database = $this->container->get('database');
+    $this->assertFalse($database->schema()->tableExists('flood'));
+    $memory = new MemoryBackend($this->container->get('request_stack'));
+    $backend = $this->createMock(FloodInterface::class);
+    $backend->method('isAllowed')->willReturnCallback($memory->isAllowed(...));
+    $backend->method('register')->willReturnCallback($memory->register(...));
+    $auditor = new SyntheticPersonnelAuditor(
+      $this->container->get('field_guard.field_map'),
+      $this->container->get('field_guard.host_chain_walker'),
+      $this->container->get('audit_chain.logger'),
+      $this->container->get('request_stack'),
+      $backend,
+      $this->container->get('logger.channel.default'),
+      $this->container->get('field_guard.explicit_permission_checker'),
+      $database,
+    );
+    $denied = $this->createUser();
+    $this->setCurrentUser($denied);
+    $entity = EntityTest::create(['name' => 'subject', 'field_guarded_a' => 'secret']);
+    $entity->save();
+    for ($attempt = 0; $attempt < 31; $attempt++) {
+      $auditor->onDeniedValueAccess($entity, $denied, 'field_guarded_a');
+      $this->assertSame($attempt < 30 ? 1 : 0, $auditor->flushReads());
+    }
+    $this->assertCount(30, $this->rows(PersonnelAccessAuditor::OP_READ_DENIED));
+    $this->assertTrue($this->container->get('audit_chain.logger')->verify()['ok']);
   }
 
   /**
