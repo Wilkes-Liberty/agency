@@ -112,6 +112,33 @@ changed input, actor separation, evidence rollback and recovery, nested rollback
 invalid scope and PostgreSQL deferred root-commit failure. The database-specific
 case is explicitly skipped on MySQL; all other cases execute on both databases.
 
+## Local client request journal
+
+`ClientAccess\RequestJournal` owns immutable request/retry identity, minimized
+local inspection, preparer receipts and expected-revision cancellation over
+explicitly installed PostgreSQL or MySQL tables. The host supplies current
+command authorization, the reviewed proposal payload, required transactional
+evidence and wall time. The request key is unique; concurrent new preparation
+may refuse until the winning transaction finishes, after which an unchanged
+retry returns its original ID without another evidence row.
+
+Cancellation revokes pending access and active/consumed generations, cancels
+queued work and persists immutable denial intent before attempting audit
+delivery. The delivery attempt has its own savepoint so a database error does
+not poison the surrounding denial commit. A transaction-wide deadlock is
+propagated for a complete command retry; it cannot return cancellation success.
+Suppression requires a successful rollback to the original SQL savepoint.
+Reviewed payload encoding preserves decimal types and rejects lossy round trips.
+Older queued audit intents keep the
+grant's pending marker set. Caller-owned outer transactions remain provisional.
+
+This is an internal mapped-storage owner, not a public invitation endpoint or
+a complete invitation coordinator. Hosts still own configured language/package
+policy, provider-pinned identity lookup, transport integration and presentation.
+Approval, issuer/subject acceptance, dispatch and per-read entitlement decisions
+require their existing qualified owners. Installing Agency creates no client
+request tables, enables no host module and sends no notification.
+
 ## Private entry reads
 
 `TimeEntryReads` owns bounded listing and historical revision selection through
