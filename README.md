@@ -215,3 +215,5 @@ Module bugs and feature requests belong in the
 - Wilkes & Liberty, LLC — [wilkesliberty.com](https://wilkesliberty.com)
 
 Completed recommendations can use the explicit [operating review store](docs/OPERATING_RUN_REVIEWS.md). Review dispositions do not approve business actions.
+
+The [durable scheduler](docs/OPERATING_RUN_SCHEDULER.md) advances an installed queue and its cursor atomically, sharing seat locks with claim workers.
