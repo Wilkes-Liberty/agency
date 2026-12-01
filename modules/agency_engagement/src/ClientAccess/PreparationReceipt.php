@@ -55,8 +55,9 @@ final class PreparationReceipt {
     if (!preg_match('/^[a-z][a-z0-9_]{0,62}$/D', $historyTable)) {
       throw new \InvalidArgumentException('Invalid preparation history table.');
     }
-    $history = $this->database->select($historyTable, 'h')->fields('h', ['previous_request'])
-      ->condition('request_id', $request['id'])->orderBy('revision')->range(0, 1)->forUpdate()->execute()->fetchField();
+    $query = $this->database->select($historyTable, 'h')->fields('h', ['previous_request']);
+    $query->condition('request_id', $request['id'])->orderBy('revision')->range(0, 1)->forUpdate();
+    $history = $query->execute()->fetchField();
     $original = $history === FALSE ? $request : json_decode($history, TRUE, 512, JSON_THROW_ON_ERROR);
     if (!is_array($original) || ($original['id'] ?? NULL) !== $request['id']
       || ($original['key_hash'] ?? NULL) !== $request['key_hash']
