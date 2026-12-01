@@ -762,6 +762,7 @@ jobs:
               "testInquirySourceRejectsUncertainDelivery",
             ]);
             $required = array_merge($required, [
+              "testOperatingQueueUnreclaimedExpiry",
               "testOperatingQueueClaimAndCompletion",
               "testOperatingQueueLeaseAndCredential",
               "testOperatingQueueContextBindingAndBudget",

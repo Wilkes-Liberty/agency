@@ -180,6 +180,33 @@ final class CommercialOperatingRunQueueTest extends KernelTestBase {
   }
 
   /**
+   * Expired workers refuse all mutations before another worker reclaims them.
+   */
+  public function testOperatingQueueUnreclaimedExpiry(): void {
+    $queue = $this->queue();
+    $run = $queue->claim();
+    $queue->context($run['id'], $run['lease'], []);
+    $this->now = $run['lease_until'];
+    $receipt = $this->row();
+    $evidence = $this->evidenceCount();
+    foreach (['context', 'complete', 'fail'] as $operation) {
+      try {
+        match ($operation) {
+          'context' => $queue->context($run['id'], $run['lease'], []),
+          'complete' => $queue->complete($run['id'], $run['lease'], $this->draft(), []),
+          'fail' => $queue->fail($run['id'], $run['lease'], 'timeout'),
+        };
+        $this->fail('Expired workers cannot mutate an unreclaimed attempt.');
+      }
+      catch (\LogicException $error) {
+        $this->assertStringContainsString('lease is no longer active', $error->getMessage());
+        $this->assertSame($receipt, $this->row());
+        $this->assertSame($evidence, $this->evidenceCount());
+      }
+    }
+  }
+
+  /**
    * Only the disclosed bounded context can produce a result.
    */
   public function testOperatingQueueContextBindingAndBudget(): void {
@@ -192,7 +219,18 @@ final class CommercialOperatingRunQueueTest extends KernelTestBase {
     catch (\LogicException $error) {
       $this->assertStringContainsString('context', $error->getMessage());
     }
-    for ($n = 0; $n < 4; $n++) {
+    $this->assertSame([], $queue->context($run['id'], $run['lease'], []));
+    $receipt = $this->row();
+    $evidence = $this->evidenceCount();
+    try {
+      $queue->context($run['id'], $run['lease'], ['changed' => TRUE]);
+      $this->fail('A changed context must refuse before the read budget is used.');
+    }
+    catch (\LogicException) {
+      $this->assertSame($receipt, $this->row());
+      $this->assertSame($evidence, $this->evidenceCount());
+    }
+    for ($n = 1; $n < 4; $n++) {
       $this->assertSame([], $queue->context($run['id'], $run['lease'], []));
     }
     foreach ([[], ['changed' => TRUE], ['oversized' => str_repeat('x', 32768)]] as $context) {
