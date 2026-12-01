@@ -677,6 +677,18 @@ jobs:
               "testAccountLockedIdentityRefreshesCache",
             ]);
             $required = array_merge($required, [
+              "testRecordSaveGuardCurrentAccess",
+              "testRecordSaveGuardStaleRevision",
+              "testRecordSaveGuardImmutableIdentity",
+              "testRecordSaveGuardProtectedFields",
+              "testRecordSaveGuardAttribution",
+              "testRecordSaveGuardContactTombstone",
+              "testRecordSaveGuardActivityCorrections",
+              "testRecordSaveGuardParentDenial",
+              "testRecordSaveGuardEvidenceRollback",
+              "testRecordSaveGuardIndependentWriter",
+            ]);
+            $required = array_merge($required, [
               "testRecordValidationCurrentOwner",
               "testRecordValidationStageRequirements",
               "testRecordValidationWonEvidence",

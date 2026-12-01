@@ -1,0 +1,59 @@
+<?php
+
+/**
+ * @file
+ * Synthetic mapped storage definitions and actual presave guard wiring.
+ */
+
+use Drupal\Core\Entity\EntityInterface;
+use Drupal\Core\Entity\EntityTypeInterface;
+use Drupal\Core\Field\BaseFieldDefinition;
+
+/**
+ * Implements hook_entity_base_field_info().
+ */
+function agency_record_guard_test_entity_base_field_info(EntityTypeInterface $type): array {
+  if (!in_array($type->id(), ['entity_test', 'entity_test_rev', 'entity_test_mulrev'], TRUE)) {
+    return [];
+  }
+  $fields = [];
+  foreach ([
+    'stage', 'email', 'email_original', 'email_match_key', 'email_merge_hint',
+    'mailbox_kind', 'merge_token', 'first_touch', 'last_touch', 'converting_touch',
+    'content_context', 'originating_content', 'intake_touch', 'idempotency_key',
+    'revision_reason',
+  ] as $name) {
+    $fields[$name] = BaseFieldDefinition::create('string')->setRevisionable($type->isRevisionable());
+  }
+  foreach (['created', 'sow_revision'] as $name) {
+    $fields[$name] = BaseFieldDefinition::create('integer')->setRevisionable($type->isRevisionable());
+  }
+  foreach ([
+    'won_client' => 'user',
+    'client_user' => 'user',
+    'created_by' => 'user',
+    'contact' => 'entity_test',
+    'merged_into' => 'entity_test',
+    'opportunity' => 'entity_test_rev',
+    'sow_document' => 'entity_test_rev',
+  ] as $name => $target) {
+    $fields[$name] = BaseFieldDefinition::create('entity_reference')->setSetting('target_type', $target)
+      ->setRevisionable($type->isRevisionable());
+    if ($name === 'contact') {
+      $fields[$name]->setCardinality(-1);
+    }
+  }
+  return $fields;
+}
+
+/**
+ * Implements hook_entity_presave().
+ */
+function agency_record_guard_test_entity_presave(EntityInterface $entity): void {
+  if (!in_array($entity->getEntityTypeId(), ['entity_test', 'entity_test_rev', 'entity_test_mulrev'], TRUE)
+    || !\Drupal::hasService('agency.record_guard_test_context')) {
+    return;
+  }
+  $context = \Drupal::service('agency.record_guard_test_context');
+  $context->guard->beforeSave($entity, $context->operation, $context->draftActor, $context->actorId);
+}
