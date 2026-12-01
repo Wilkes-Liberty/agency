@@ -6,6 +6,38 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha9] - 2026-11-30
+
+### Added
+- Provide typed contact source fields and a PostgreSQL field-upgrade adapter
+  that preserves current and historical phone values using Drupal's actual
+  column mapping, with transactional rollback and writer exclusion.
+- Recover rejected PostgreSQL COMMITs on the Drupal 10.6 lifecycle for contact
+  upgrades and instruction dispatch, preserving failure callbacks and retry.
+- Add saved inquiry authorization and tokens, durable opportunity receipts and
+  transactional source review adapters, with host-supplied permission, storage,
+  delivery-observation and required-evidence ports.
+
+- Preserve the original deferred PostgreSQL COMMIT error and recover the intake
+  connection before retry, without exposing a success receipt.
+- Add an instruction-dispatch storage adapter that commits retry claims and
+  required evidence before transport, rolls back failed evidence writes, and
+  rejects outcomes from expired attempts after another sender has reclaimed the
+  instruction. Existing source IDs and external command keys are preserved.
+- Add a saved-receipt intake draft coordinator with PostgreSQL writer exclusion,
+  original receipt replay, claim-only and restriction handling, existing inbound
+  reuse, attribution and transactional required-evidence writes through explicit
+  host policy and Entity API adapters.
+
+- Refuse missing claim results without committing a receipt, and keep ambiguous
+  contacts out of client activity histories.
+- Add revision-locked pipeline transitions and actor-bound activity append with current replay authorization, required evidence, concurrent-writer exclusion and failed-commit recovery.
+- Require an original activity input receipt for exact retries; preserve historical rows without inventing their request input. Reject same-stage and backward active transitions while preserving reasoned reopening.
+- Extract personnel read and role-change audit collection into Agency Workforce,
+  retaining Field Guard verdicts and minimized signed Audit Chain events.
+  Adapters declare audited permissions and resolve personnel subjects explicitly.
+- Accept source-language configured inquiry choices through the shared validation and saved-subject contract, with bounded label sanitization and real Webform receipt coverage.
+
 ## [1.0.0-alpha8] - 2026-11-30
 
 ### Added
