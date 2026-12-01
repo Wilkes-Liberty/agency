@@ -138,21 +138,58 @@ final class NotificationJournal {
   }
 
   /**
+   * Captures the originating attempt while the generation transaction is held.
+   *
+   * Call immediately after generation creation, before committing or sending.
+   * This internal receipt context is retained by the worker, never accepted
+   * from a provider or browser. It grants no authority to send or activate.
+   */
+  public function preparationAttempt(string $id, string $generation, int $fence): array {
+    $actor = $this->actor('receipt');
+    return $this->transaction(function () use ($id, $generation, $fence, $actor): array {
+      $request = $this->row('request', $id);
+      $invite = $this->row('generation', $generation);
+      $operation = $this->row('operation', $id);
+      $query = $this->database->select($this->tables['outbox'], 'o')->fields('o', ['id']);
+      $query->condition('request_id', $id)->condition('kind', 'prepare')
+        ->condition('state', 'queued')->range(0, 101)->forUpdate();
+      $ids = $query->execute()->fetchCol();
+      $this->recheck('receipt', $actor);
+      if ($fence < 1 || (int) $operation['fence'] !== $fence || $operation['state'] !== 'notifying'
+        || $request['state'] !== 'approved' || $invite['request_id'] !== $id
+        || !in_array($invite['state'], ['active', 'consumed'], TRUE)
+        || !$ids || count($ids) > 100) {
+        throw new \DomainException('Preparation receipt attempt is unavailable.');
+      }
+      return [
+        'generation' => $generation,
+        'revision' => (int) $request['revision'],
+        'fence' => $fence,
+        'outbox_ids' => $ids,
+      ];
+    });
+  }
+
+  /**
    * Records a synchronous send result without erasing an earlier observation.
    *
-   * An initial send also closes the prepare outbox and updates its operation
-   * only while still notifying. An explicit resend records only its receipt.
+   * Initial sends supply the exact context captured before the effect. Only
+   * that unchanged revision and worker fence may complete its captured queued
+   * outbox IDs. Resends omit the context and record only their own receipt.
    */
-  public function receipt(string $id, string $generation, string $outcome, bool $completePreparation): void {
+  public function receipt(string $id, string $generation, string $outcome, ?array $attempt = NULL): void {
     if (!in_array($outcome, ['accepted', 'unknown', 'failed', 'bounced'], TRUE)) {
       throw new \DomainException('Invalid notification outcome.');
     }
+    if ($attempt !== NULL) {
+      $this->validateAttempt($attempt, $generation);
+    }
     $actor = $this->actor('receipt');
-    $this->transaction(function () use ($id, $generation, $outcome, $completePreparation, $actor): void {
-      $this->row('request', $id);
+    $this->transaction(function () use ($id, $generation, $outcome, $attempt, $actor): void {
+      $request = $this->row('request', $id);
       $invite = $this->row('generation', $generation);
       $notification = $this->row('notification', $generation);
-      $operation = $completePreparation ? $this->row('operation', $id) : NULL;
+      $operation = $attempt !== NULL ? $this->row('operation', $id) : NULL;
       $this->recheck('receipt', $actor);
       if ($invite['request_id'] !== $id || $notification['generation_id'] !== $generation) {
         throw new \DomainException('Notification belongs to another request.');
@@ -162,15 +199,37 @@ final class NotificationJournal {
         throw new \DomainException('Invalid stored notification state.');
       }
       $this->update('notification', $generation, ['state' => $outcome]);
-      if ($completePreparation) {
+      // A late receipt is still evidence about its own notification. It must
+      // never complete a replacement approval or a later worker attempt.
+      if ($attempt !== NULL && (int) $request['revision'] === $attempt['revision']
+        && (int) $operation['fence'] === $attempt['fence']) {
         if ($operation['state'] === 'notifying') {
           $this->update('operation', $id, ['state' => $outcome === 'accepted' ? 'succeeded' : 'unknown']);
         }
         $this->database->update($this->tables['outbox'])->fields(['state' => 'observed'])
-          ->condition('request_id', $id)->condition('kind', 'prepare')->execute();
+          ->condition('request_id', $id)->condition('kind', 'prepare')
+          ->condition('id', $attempt['outbox_ids'], 'IN')->condition('state', 'queued')->execute();
       }
       ($this->evidence)('notify.' . $outcome, $id, []);
     });
+  }
+
+  /**
+   * Refuses malformed worker context rather than broadening completion scope.
+   */
+  private function validateAttempt(array $attempt, string $generation): void {
+    if (array_keys($attempt) !== ['generation', 'revision', 'fence', 'outbox_ids']
+      || $attempt['generation'] !== $generation || !is_int($attempt['revision'])
+      || $attempt['revision'] < 1 || !is_int($attempt['fence']) || $attempt['fence'] < 1
+      || !is_array($attempt['outbox_ids']) || !$attempt['outbox_ids']
+      || count($attempt['outbox_ids']) > 100) {
+      throw new \InvalidArgumentException('Invalid preparation receipt attempt.');
+    }
+    foreach ($attempt['outbox_ids'] as $id) {
+      if (!is_string($id) || $id === '' || strlen($id) > 64) {
+        throw new \InvalidArgumentException('Invalid preparation outbox identity.');
+      }
+    }
   }
 
   /**
@@ -209,11 +268,12 @@ final class NotificationJournal {
   /**
    * Completes only this scope; an enclosing transaction remains provisional.
    */
-  private function transaction(\Closure $callback): void {
+  private function transaction(\Closure $callback): mixed {
     $transaction = $this->database->startTransaction();
     try {
-      $callback();
+      $result = $callback();
       TransactionScope::commit($transaction);
+      return $result;
     }
     catch (\Throwable $error) {
       TransactionScope::rollBack($this->database, $transaction);

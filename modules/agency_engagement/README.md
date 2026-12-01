@@ -210,8 +210,11 @@ capture signatures and supplies its exact expected transport reference. Provider
 payloads do not supply authority.
 
 Event identities and receipt digests retain their existing capture/SMTP formats.
-Queued preparation completion, notification state and required evidence share
-one transaction. Late synchronous results preserve an already observed outcome;
+The worker captures its request revision, operation fence, generation and exact
+queued outbox IDs inside the generation transaction, before sending. A receipt
+may complete only that same attempt and its still-queued captured rows; a late
+receipt cannot complete a new approval. Notification state and required evidence
+share one transaction. Late synchronous results preserve an already observed outcome;
 terminal failures and bounces cannot be overwritten by stale capture events.
 Operator evidence remains recordable after cancellation or a pilot window ends.
 Locking current reads preserve those decisions under MySQL repeatable-read

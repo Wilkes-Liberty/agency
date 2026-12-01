@@ -33,6 +33,11 @@ final class ClientNotificationJournalTest extends KernelTestBase {
    * Explicit installed fixture mappings.
    */
   private array $tables = [];
+
+  /**
+   * Original worker context captured before any external effect.
+   */
+  private array $attempt = [];
   /**
    * Controllable current wall clock.
    */
@@ -76,7 +81,7 @@ final class ClientNotificationJournalTest extends KernelTestBase {
         'state' => $state,
         'provider_ref' => ['type' => 'varchar', 'length' => 128, 'not null' => TRUE],
       ],
-      'operation' => ['id' => $id, 'state' => $state],
+      'operation' => ['id' => $id, 'state' => $state, 'fence' => $integer],
       'outbox' => [
         'id' => $id,
         'request_id' => $id,
@@ -104,7 +109,7 @@ final class ClientNotificationJournalTest extends KernelTestBase {
       'state' => 'unknown',
       'provider_ref' => 'fixture-reference',
     ]);
-    $this->insert('operation', ['id' => 'request', 'state' => 'notifying']);
+    $this->insert('operation', ['id' => 'request', 'state' => 'notifying', 'fence' => 1]);
     $this->insert('outbox', [
       'id' => 'prepare',
       'request_id' => 'request',
@@ -112,6 +117,8 @@ final class ClientNotificationJournalTest extends KernelTestBase {
       'state' => 'queued',
       'payload' => '{}',
     ]);
+    $this->attempt = $this->journal()->preparationAttempt('request', str_repeat('a', 32), 1);
+    $this->calls = 0;
   }
 
   /**
@@ -198,16 +205,16 @@ final class ClientNotificationJournalTest extends KernelTestBase {
   public function testSynchronousReceiptPreservesObservation(): void {
     $journal = $this->journal();
     $journal->capture($this->event('bounced'), 'fixture-reference');
-    $journal->receipt('request', str_repeat('a', 32), 'accepted', TRUE);
+    $journal->receipt('request', str_repeat('a', 32), 'accepted', $this->attempt);
     self::assertSame('bounced', $this->state('notification'));
     self::assertSame('unknown', $this->state('operation'));
     self::assertSame('observed', $this->state('outbox', 'prepare'));
     $this->set('notification', ['state' => 'unknown']);
     $this->set('operation', ['state' => 'notifying']);
-    $journal->receipt('request', str_repeat('a', 32), 'accepted', FALSE);
+    $journal->receipt('request', str_repeat('a', 32), 'accepted');
     self::assertSame('notifying', $this->state('operation'));
     $this->set('generation', ['request_id' => 'other']);
-    $this->refuses(fn() => $journal->receipt('request', str_repeat('a', 32), 'accepted', TRUE));
+    $this->refuses(fn() => $journal->receipt('request', str_repeat('a', 32), 'accepted', $this->attempt));
     self::assertSame('pending', $this->state('grant'));
   }
 
@@ -232,6 +239,66 @@ final class ClientNotificationJournalTest extends KernelTestBase {
   }
 
   /**
+   * A late old receipt cannot complete a newly reapproved preparation.
+   */
+  public function testOldReceiptCannotCompleteReapproval(): void {
+    $journal = $this->journal();
+    // The first send is still awaiting its synchronous result. Its transport
+    // observation allows cancellation and then a separate approval attempt.
+    $this->set('notification', ['state' => 'accepted']);
+    $this->set('request', ['state' => 'cancelled', 'revision' => 4]);
+    $this->set('generation', ['state' => 'revoked']);
+    $this->set('outbox', ['state' => 'cancelled']);
+    $this->set('request', ['state' => 'approved', 'revision' => 5]);
+    $this->insert('outbox', [
+      'id' => 'new-prepare',
+      'request_id' => 'request',
+      'kind' => 'prepare',
+      'state' => 'queued',
+      'payload' => '{}',
+    ]);
+    $this->set('operation', ['state' => 'notifying', 'fence' => 2]);
+    $journal->receipt('request', str_repeat('a', 32), 'accepted', $this->attempt);
+    self::assertSame('notifying', $this->state('operation'));
+    self::assertSame('queued', $this->state('outbox', 'new-prepare'));
+    self::assertSame('cancelled', $this->state('outbox', 'prepare'));
+    self::assertSame('pending', $this->state('grant'));
+    // Either a different approval revision or a different worker fence alone
+    // must protect replacement work.
+    $this->set('operation', ['state' => 'notifying', 'fence' => 1]);
+    $journal->receipt('request', str_repeat('a', 32), 'accepted', $this->attempt);
+    self::assertSame('notifying', $this->state('operation'));
+    $this->set('request', ['revision' => 3]);
+    $this->set('operation', ['state' => 'notifying', 'fence' => 2]);
+    $journal->receipt('request', str_repeat('a', 32), 'accepted', $this->attempt);
+    self::assertSame('notifying', $this->state('operation'));
+    self::assertSame('queued', $this->state('outbox', 'new-prepare'));
+  }
+
+  /**
+   * Completion touches only originally captured work that is still queued.
+   */
+  public function testReceiptCompletesOnlyCapturedQueuedWork(): void {
+    $journal = $this->journal();
+    $this->insert('outbox', [
+      'id' => 'unrelated',
+      'request_id' => 'request',
+      'kind' => 'prepare',
+      'state' => 'queued',
+      'payload' => '{}',
+    ]);
+    $journal->receipt('request', str_repeat('a', 32), 'accepted', $this->attempt);
+    self::assertSame('observed', $this->state('outbox', 'prepare'));
+    self::assertSame('queued', $this->state('outbox', 'unrelated'));
+    self::assertSame('succeeded', $this->state('operation'));
+    $this->container->get('database')->update($this->tables['outbox'])
+      ->fields(['state' => 'cancelled'])->condition('id', 'prepare')->execute();
+    $journal->receipt('request', str_repeat('a', 32), 'accepted', $this->attempt);
+    self::assertSame('cancelled', $this->state('outbox', 'prepare'));
+    self::assertSame('queued', $this->state('outbox', 'unrelated'));
+  }
+
+  /**
    * Authority refusal and evidence failure cannot leave partial receipts.
    */
   public function testAuthorityAndAtomicTransportReceipt(): void {
@@ -241,7 +308,7 @@ final class ClientNotificationJournalTest extends KernelTestBase {
     $this->refuses(fn() => $journal->transport('request', 3, $generation, 'accepted', 'receipt-0001', 'fixture-reference'));
     $this->actor = -1;
     $this->refuses(fn() => $journal->capture($this->event(), 'fixture-reference'));
-    $this->refuses(fn() => $journal->receipt('request', $generation, 'accepted', TRUE));
+    $this->refuses(fn() => $journal->receipt('request', $generation, 'accepted', $this->attempt));
     $this->actor = 7;
     $this->calls = 0;
     $this->changeActor = TRUE;
@@ -249,7 +316,7 @@ final class ClientNotificationJournalTest extends KernelTestBase {
     $this->changeActor = FALSE;
     $this->failEvidence = TRUE;
     $this->refuses(fn() => $journal->transport('request', 3, $generation, 'accepted', 'receipt-0001', 'fixture-reference'));
-    $this->refuses(fn() => $journal->receipt('request', $generation, 'accepted', TRUE));
+    $this->refuses(fn() => $journal->receipt('request', $generation, 'accepted', $this->attempt));
     self::assertSame('unknown', $this->state('notification'));
     self::assertSame('notifying', $this->state('operation'));
     self::assertSame('queued', $this->state('outbox', 'prepare'));
@@ -272,7 +339,7 @@ final class ClientNotificationJournalTest extends KernelTestBase {
     $outer = $database->startTransaction();
     self::assertSame('unknown', $this->state('notification'));
     $other->update($this->tables['notification'])->fields(['state' => 'bounced'])->condition('id', str_repeat('a', 32))->execute();
-    $this->journal()->receipt('request', str_repeat('a', 32), 'accepted', TRUE);
+    $this->journal()->receipt('request', str_repeat('a', 32), 'accepted', $this->attempt);
     TransactionScope::commit($outer);
     self::assertSame('bounced', $this->state('notification'));
     self::assertSame('unknown', $this->state('operation'));
