@@ -1550,7 +1550,7 @@ objects:
       - name: assignment_uuid
         type: uuid
         marking: internal
-      - name: minutes
+      - name: seconds
         type: integer
         marking: financial
       - name: billable
@@ -1573,8 +1573,8 @@ objects:
     identifiers:
       integer_id: true
       uuid: true
-      revision_id: false
-    revisionable: false
+      revision_id: true
+    revisionable: true
     lifecycle:
       states:
         - id: open
@@ -1597,6 +1597,9 @@ objects:
       - name: changed
         type: timestamp
         marking: internal
+      - name: revision_id
+        type: integer
+        marking: internal
       - name: assignment_uuid
         type: uuid
         marking: internal
@@ -1612,6 +1615,7 @@ objects:
     tenant_scope: *tenant_scope
     legacy_sources:
       - wl_time_session
+    notes: Preserve source revision history. Only one open timer per contributor; assignment boundaries do not create extra timer capacity.
   - id: TimeSubmission
     machine_name: agency_time_submission
     label: Time submission
