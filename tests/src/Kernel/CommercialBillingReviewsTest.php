@@ -18,7 +18,9 @@ use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
  *
  * Failure modes: stale review, changed evidence, denied/revoked reviewer,
  * missing conditional facts, changed replay, unavailable audit, failed COMMIT,
- * outer rollback and a competing subject-wide writer.
+ * outer rollback and a competing subject-wide writer. Read paths must reject
+ * current permission/evidence changes, hold the same lock during authorization,
+ * and report deferred commit failure before returning a token or status.
  *
  * @group agency
  * @runTestsInSeparateProcesses
@@ -263,11 +265,119 @@ final class CommercialBillingReviewsTest extends KernelTestBase {
   }
 
   /**
+   * Read tokens and current status never authorize stale policy or reviewers.
+   */
+  public function testBillingReadCurrentAuthorization(): void {
+    $this->assertSame(0, $this->writer()->reviewId(11));
+    $this->assertFalse($this->writer()->status(11));
+    $this->approve();
+    $this->assertSame(1, $this->writer()->reviewId(11));
+    $this->assertSame($this->facts, $this->writer()->inspect(11, 21));
+    $this->assertTrue($this->writer()->status(11));
+    $this->reviewerAllowed = FALSE;
+    $this->assertFalse($this->writer()->status(11));
+    $this->reviewerAllowed = TRUE;
+    $this->available = FALSE;
+    $this->assertFalse($this->writer()->status(11));
+    $this->available = TRUE;
+    $this->allowed = FALSE;
+    foreach (['reviewId', 'inspect', 'status'] as $method) {
+      try {
+        $reader = $this->writer();
+        if ($method === 'inspect') {
+          $reader->inspect(11, 21);
+        }
+        else {
+          $reader->$method(11);
+        }
+        $this->fail('Denied reads must not return commercial evidence.');
+      }
+      catch (AccessDeniedHttpException) {
+        $this->assertSame(1, $this->rows('billing_reviews'));
+      }
+    }
+  }
+
+  /**
+   * Every read completes its transaction before exposing a successful result.
+   */
+  public function testBillingReadCommitFailures(): void {
+    $this->approve();
+    $db = $this->container->get('database');
+    $db->query('CREATE TABLE {billing_read_parent} (id integer PRIMARY KEY)');
+    $db->query('CREATE TABLE {billing_read_child} (id integer REFERENCES {billing_read_parent}(id) DEFERRABLE INITIALLY DEFERRED)');
+    try {
+      foreach (['reviewId', 'inspect', 'status'] as $method) {
+        $reader = $this->writer(static function () use ($db): void {
+          $db->insert('billing_read_child')->fields(['id' => 99])->execute();
+        });
+        try {
+          if ($method === 'inspect') {
+            $reader->inspect(11, 21);
+          }
+          else {
+            $reader->$method(11);
+          }
+          $this->fail('Read commit failure must not return success.');
+        }
+        catch (\PDOException | IntegrityConstraintViolationException $error) {
+          $this->assertStringContainsString('billing_read_child', $error->getMessage());
+        }
+        $this->assertSame(0, $this->rows('billing_read_child'));
+        $this->assertTrue($this->writer()->status(11));
+      }
+    }
+    finally {
+      $db->schema()->dropTable('billing_read_child');
+      $db->schema()->dropTable('billing_read_parent');
+    }
+  }
+
+  /**
+   * Reads acquire the subject lock before checking current caller authority.
+   */
+  public function testBillingReadAuthorizationUnderLock(): void {
+    $db = $this->container->get('database');
+    Database::addConnectionInfo('read_competitor', 'default', $db->getConnectionOptions());
+    $other = Database::getConnection('default', 'read_competitor');
+    $other->query("SET lock_timeout = '100ms'");
+    try {
+      foreach (['reviewId', 'inspect', 'status'] as $method) {
+        $reader = $this->writer(function () use ($db, $other): void {
+          $this->assertTrue($db->inTransaction());
+          try {
+            $other->query('SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))', [':key' => 'synthetic.billing:11']);
+            $this->fail('Authorization must occur under the subject lock.');
+          }
+          catch (\Exception $error) {
+            $this->assertStringContainsString('lock timeout', $error->getMessage());
+          }
+        });
+        if ($method === 'inspect') {
+          $reader->inspect(11, 21);
+        }
+        else {
+          $reader->$method(11);
+        }
+        // The owned read scope must release its lock before returning.
+        $other->query('SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))', [':key' => 'synthetic.billing:11']);
+      }
+    }
+    finally {
+      Database::closeConnection('default', 'read_competitor');
+      Database::removeConnection('read_competitor');
+    }
+  }
+
+  /**
    * Uses production SQL with synthetic current policy and required evidence.
    */
-  private function writer(): BillingReviews {
+  private function writer(?\Closure $readProbe = NULL): BillingReviews {
     return new BillingReviews($this->container->get('database'), 'billing_reviews', 'synthetic.billing:',
-      function (): void {
+      function (bool $write) use ($readProbe): void {
+        if (!$write && $readProbe !== NULL) {
+          $readProbe();
+        }
         if (!$this->allowed) {
           throw new AccessDeniedHttpException();
         }

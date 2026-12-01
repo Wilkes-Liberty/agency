@@ -95,6 +95,61 @@ final class BillingReviews {
   }
 
   /**
+   * Current review token under subject access, including policy outages.
+   */
+  public function reviewId(int $profileId): int {
+    return $this->read($profileId, function () use ($profileId): int {
+      ($this->profileAccess)($profileId);
+      return (int) ($this->latest($profileId)['id'] ?? 0);
+    });
+  }
+
+  /**
+   * Current permission-filtered snapshot under the approval lock protocol.
+   */
+  public function inspect(int $profileId, int $opportunityId): array {
+    return $this->read($profileId, fn(): array => ($this->snapshot)($profileId, $opportunityId));
+  }
+
+  /**
+   * Rechecks the latest approval, current evidence and current reviewer.
+   */
+  public function status(int $profileId): bool {
+    return $this->read($profileId, function () use ($profileId): bool {
+      try {
+        $review = $this->latest($profileId);
+        if (!$review || $review['decision'] !== 'approve') {
+          return FALSE;
+        }
+        $snapshot = ($this->snapshot)($profileId, (int) $review['opportunity_id']);
+        $latest = $this->latest($profileId);
+        return $latest && $latest['id'] === $review['id'] && $this->isCurrent($review, $snapshot);
+      }
+      catch (\LogicException | \InvalidArgumentException) {
+        return FALSE;
+      }
+    });
+  }
+
+  /**
+   * Holds current authorization under the lock and finishes before returning.
+   */
+  private function read(int $profileId, \Closure $operation): mixed {
+    $transaction = $this->database->startTransaction();
+    try {
+      $this->lock($profileId);
+      ($this->authorize)(FALSE);
+      $result = $operation();
+      IntakeTransaction::commit($transaction);
+      return $result;
+    }
+    catch (\Throwable $error) {
+      IntakeTransaction::rollBack($this->database, $transaction);
+      throw $error;
+    }
+  }
+
+  /**
    * Reads the current append-only receipt for an already-authorized caller.
    *
    * @return array<string, mixed>|false
