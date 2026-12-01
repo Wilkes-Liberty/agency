@@ -7,8 +7,9 @@ organization. Existing assignment flags do not establish participant consent
 or an offered/accepted history. Statement snapshots preserve their actual source
 identity and frozen content; they do not imply invoice or payment settlement.
 
-Record types remain unregistered until G2 expand and its required security and
-qualification checks. Design acceptance does not authorize shadow writes,
+Five native time record types are registered for explicit new-record commands;
+[the native contract](NATIVE_TIME.md) defines their authority and evidence boundary.
+Source transfer and its security/qualification checks remain incomplete. Design acceptance does not authorize shadow writes,
 real-data migration, a production authority change or host removal. The
 remaining proposed details below must not override these accepted source
 constraints. Host source and runtime consumers require current qualification
@@ -17,7 +18,7 @@ for each installation.
 See the [ontology](ONTOLOGY.md) and [migration contract](MIGRATION.md).
 Authority remains `legacy`; later states are `shadow`, `agency` and `removed`.
 ID-preserving transfer requires separate tenant-neutral Agency types and a
-qualified lineage map. This document registers no records or copier plugins.
+qualified lineage map. No source copier or automatic authority handover is registered.
 
 No tenant name, policy period, operating record or credential belongs in
 this package. Host identity, File Gate, Field Guard and Audit Chain remain
@@ -55,11 +56,12 @@ commands do not create Discovery, workforce or CRM authority.
 
 ## 2. Target object types and actions
 
-Accepted type set with proposed, unregistered implementations. Machine names
-are in `ontology/ontology.yml`. G2 must preserve the accepted source contracts
-before registering durable providers.
+Engagement, Assignment, TimeEntry, TimeSession and TimeSubmission have native
+providers. Statement remains proposed. Machine names and property markings
+are in `ontology/ontology.yml`. Source transfer must preserve the accepted
+source contracts independently of native provider installation.
 Existing Discovery storage names are observed and must not be reused as
-engagement or time paths. This document does not add record types.
+engagement or time paths. Native creation is not a source-history migration.
 
 | Proposed object | Observed related storage | Slice 4 role |
 | --- | --- | --- |

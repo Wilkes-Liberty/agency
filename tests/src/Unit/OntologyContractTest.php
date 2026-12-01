@@ -198,7 +198,7 @@ final class OntologyContractTest extends TestCase {
     $this->assertSame('integer', $properties['seconds']['type']);
     $this->assertSame('financial', $properties['seconds']['marking']);
     $this->assertArrayNotHasKey('minutes', $properties);
-    $this->assertSame('proposed', $entry['status']);
+    $this->assertSame('implemented', $entry['status']);
   }
 
   /**
@@ -214,7 +214,7 @@ final class OntologyContractTest extends TestCase {
     $this->assertArrayHasKey('revision_id', $properties);
     $this->assertSame('integer', $properties['revision_id']['type']);
     $this->assertSame('internal', $properties['revision_id']['marking']);
-    $this->assertSame('proposed', $session['status']);
+    $this->assertSame('implemented', $session['status']);
   }
 
   /**

@@ -1396,11 +1396,11 @@ objects:
   - id: Engagement
     machine_name: agency_engagement
     label: Engagement
-    status: proposed
+    status: implemented
     slice: S4
     owning_submodule:
       name: agency_engagement
-      status: proposed
+      status: existing
     identifiers:
       integer_id: true
       uuid: true
@@ -1442,17 +1442,33 @@ objects:
       - name: title
         type: string
         marking: internal
+      - name: tenant_uuid
+        type: uuid
+        marking: internal
+      - name: revision_user
+        type: entity_reference
+        marking: internal
+      - name: revision_created
+        type: timestamp
+        marking: internal
+      - name: revision_log_message
+        type: string_long
+        marking: confidential
+      - name: revision_default
+        type: boolean
+        marking: internal
     tenant_scope: *tenant_scope
     legacy_sources:
       - wl_time_engagement
+    notes: Native empty storage and explicit commands are implemented. Source migration, remaining lifecycle actions and protected host authority transfer remain unqualified.
   - id: Assignment
     machine_name: agency_assignment
     label: Assignment
-    status: proposed
+    status: implemented
     slice: S4
     owning_submodule:
       name: agency_engagement
-      status: proposed
+      status: existing
     identifiers:
       integer_id: true
       uuid: true
@@ -1500,18 +1516,36 @@ objects:
       - name: status
         type: string
         marking: internal
+      - name: tenant_uuid
+        type: uuid
+        marking: internal
+      - name: revision_user
+        type: entity_reference
+        marking: internal
+      - name: revision_created
+        type: timestamp
+        marking: internal
+      - name: revision_log_message
+        type: string_long
+        marking: confidential
+      - name: revision_default
+        type: boolean
+        marking: internal
+      - name: capability
+        type: string
+        marking: internal
     tenant_scope: *tenant_scope
     legacy_sources:
       - wl_time_assignment
-    notes: Assignment is not roster membership and not an access grant.
+    notes: Assignment is not roster membership and not an access grant. Native storage and explicit commands do not qualify source migration or protected host authority transfer.
   - id: TimeEntry
     machine_name: agency_time_entry
     label: Time entry
-    status: proposed
+    status: implemented
     slice: S4
     owning_submodule:
       name: agency_engagement
-      status: proposed
+      status: existing
     identifiers:
       integer_id: true
       uuid: true
@@ -1559,17 +1593,60 @@ objects:
       - name: status
         type: string
         marking: internal
+      - name: tenant_uuid
+        type: uuid
+        marking: internal
+      - name: revision_user
+        type: entity_reference
+        marking: internal
+      - name: revision_created
+        type: timestamp
+        marking: internal
+      - name: revision_log_message
+        type: string_long
+        marking: confidential
+      - name: revision_default
+        type: boolean
+        marking: internal
+      - name: person_uuid
+        type: uuid
+        marking: internal
+      - name: entry_date
+        type: string
+        marking: internal
+      - name: timezone
+        type: string
+        marking: internal
+      - name: input_mode
+        type: string
+        marking: internal
+      - name: started_at
+        type: string
+        marking: internal
+      - name: ended_at
+        type: string
+        marking: internal
+      - name: note
+        type: string_long
+        marking: confidential
+      - name: public_summary
+        type: string_long
+        marking: confidential
+      - name: task_label
+        type: string
+        marking: confidential
     tenant_scope: *tenant_scope
     legacy_sources:
       - wl_time_entry
+    notes: Native empty storage and explicit commands are implemented. Source migration, remaining lifecycle actions and protected host authority transfer remain unqualified.
   - id: TimeSession
     machine_name: agency_time_session
     label: Time session
-    status: proposed
+    status: implemented
     slice: S4
     owning_submodule:
       name: agency_engagement
-      status: proposed
+      status: existing
     identifiers:
       integer_id: true
       uuid: true
@@ -1612,18 +1689,39 @@ objects:
       - name: status
         type: string
         marking: internal
+      - name: tenant_uuid
+        type: uuid
+        marking: internal
+      - name: revision_user
+        type: entity_reference
+        marking: internal
+      - name: revision_created
+        type: timestamp
+        marking: internal
+      - name: revision_log_message
+        type: string_long
+        marking: confidential
+      - name: revision_default
+        type: boolean
+        marking: internal
+      - name: person_uuid
+        type: uuid
+        marking: internal
+      - name: entry_uuid
+        type: uuid
+        marking: internal
     tenant_scope: *tenant_scope
     legacy_sources:
       - wl_time_session
-    notes: Preserve source revision history. Only one open timer per contributor; assignment boundaries do not create extra timer capacity.
+    notes: Preserve source revision history. Only one open timer per contributor; assignment boundaries do not create extra timer capacity. Native storage and explicit commands do not qualify source migration or protected host authority transfer.
   - id: TimeSubmission
     machine_name: agency_time_submission
     label: Time submission
-    status: proposed
+    status: implemented
     slice: S4
     owning_submodule:
       name: agency_engagement
-      status: proposed
+      status: existing
     identifiers:
       integer_id: true
       uuid: true
@@ -1669,10 +1767,40 @@ objects:
       - name: period_end
         type: timestamp
         marking: internal
+      - name: tenant_uuid
+        type: uuid
+        marking: internal
+      - name: revision_user
+        type: entity_reference
+        marking: internal
+      - name: revision_created
+        type: timestamp
+        marking: internal
+      - name: revision_log_message
+        type: string_long
+        marking: confidential
+      - name: revision_default
+        type: boolean
+        marking: internal
+      - name: assignment_uuid
+        type: uuid
+        marking: internal
+      - name: person_uuid
+        type: uuid
+        marking: internal
+      - name: entry_revisions
+        type: string_long
+        marking: confidential
+      - name: reviewer_uuid
+        type: uuid
+        marking: internal
+      - name: reviewed_at
+        type: timestamp
+        marking: internal
     tenant_scope: *tenant_scope
     legacy_sources:
       - wl_time_submission
-    notes: Approval of a submission is not settlement.
+    notes: Approval of a submission is not settlement. Native storage and explicit commands do not qualify source migration or protected host authority transfer.
   - id: Statement
     machine_name: agency_statement
     label: Statement
@@ -2748,50 +2876,210 @@ actions:
     evidence: *discovery_evidence
     idempotency_key: *discovery_idempotency
     reduces_access: false
-  - id: offerAssignment
-    target_type: Assignment
-    status: proposed
+  - id: createEngagement
+    target_type: Engagement
+    status: implemented
     slice: S4
+    owning_service: agency_engagement.time
     input_schema:
       type: object
     validation_rules:
-      - Offer creates no access grant.
+      - Only explicit current coordinator authority creates internal work or verifies an existing Organization.
+      - Current identity and authority are checked under an owned transaction before retry and after callbacks.
     permission:
-      id: agency_engagement.coordinate
-      kind: drupal_permission
+      id: agency_engagement.environment.coordinate
+      kind: entitled_principal
+      notes: Explicit TimeEnvironmentInterface authority; no Discovery entitlement or implicit Drupal role grants this capability.
     approval_rule: null
-    evidence: *discovery_evidence
-    idempotency_key: *discovery_idempotency
+    evidence: &native_time_evidence
+      emitted: true
+      when: Required local evidence commits atomically with the record; replay emits no duplicate event.
+      fields: [operation, id, uuid, revision, entity_type, actor]
+      forbidden: [note, seconds, billable, public_summary, task_label, tokens, credentials, file_bytes]
+    idempotency_key: &native_time_idempotency
+      required: true
+      pattern: '^[A-Za-z0-9_-]{8,128}$'
+      fingerprint: current account, operation and SHA-256 of exact input
+    reduces_access: false
+  - id: offerAssignment
+    target_type: Assignment
+    status: implemented
+    slice: S4
+    owning_service: agency_engagement.time
+    input_schema:
+      type: object
+    validation_rules:
+      - Verify same-tenant Person capability and active work; an offer is not accepted authority.
+      - Current identity and authority are checked under an owned transaction before retry and after callbacks.
+    permission:
+      id: agency_engagement.environment.coordinate
+      kind: entitled_principal
+      notes: Explicit TimeEnvironmentInterface authority; no Discovery entitlement or implicit Drupal role grants this capability.
+    approval_rule: null
+    evidence: *native_time_evidence
+    idempotency_key: *native_time_idempotency
     reduces_access: false
   - id: acceptAssignment
     target_type: Assignment
-    status: proposed
+    status: implemented
     slice: S4
+    owning_service: agency_engagement.time
     input_schema:
       type: object
     validation_rules:
-      - Acceptance is not settlement.
+      - Only the intended current Person accepts the exact current offer.
+      - Current identity and authority are checked under an owned transaction before retry and after callbacks.
     permission:
-      id: agency_staff.entitled_principal
+      id: agency_engagement.environment.participate
       kind: entitled_principal
+      notes: Explicit TimeEnvironmentInterface authority; no Discovery entitlement or implicit Drupal role grants this capability.
     approval_rule: null
-    evidence: *discovery_evidence
-    idempotency_key: *discovery_idempotency
+    evidence: *native_time_evidence
+    idempotency_key: *native_time_idempotency
+    reduces_access: false
+  - id: createEntry
+    target_type: TimeEntry
+    status: implemented
+    slice: S4
+    owning_service: agency_engagement.time
+    input_schema:
+      type: object
+    validation_rules:
+      - Require a current accepted contributor assignment and exact validated duration or interval input.
+      - Current identity and authority are checked under an owned transaction before retry and after callbacks.
+    permission:
+      id: agency_engagement.environment.record
+      kind: entitled_principal
+      notes: Explicit TimeEnvironmentInterface authority; no Discovery entitlement or implicit Drupal role grants this capability.
+    approval_rule: null
+    evidence: *native_time_evidence
+    idempotency_key: *native_time_idempotency
+    reduces_access: false
+  - id: correctEntry
+    target_type: TimeEntry
+    status: implemented
+    slice: S4
+    owning_service: agency_engagement.time
+    input_schema:
+      type: object
+    validation_rules:
+      - Require the current own draft revision and preserve all previous revisions.
+      - Current identity and authority are checked under an owned transaction before retry and after callbacks.
+    permission:
+      id: agency_engagement.environment.record
+      kind: entitled_principal
+      notes: Explicit TimeEnvironmentInterface authority; no Discovery entitlement or implicit Drupal role grants this capability.
+    approval_rule: null
+    evidence: *native_time_evidence
+    idempotency_key: *native_time_idempotency
+    reduces_access: false
+  - id: openTimer
+    target_type: TimeSession
+    status: implemented
+    slice: S4
+    owning_service: agency_engagement.time
+    input_schema:
+      type: object
+    validation_rules:
+      - Allow one open timer per current Person across assignments.
+      - Current identity and authority are checked under an owned transaction before retry and after callbacks.
+    permission:
+      id: agency_engagement.environment.record
+      kind: entitled_principal
+      notes: Explicit TimeEnvironmentInterface authority; no Discovery entitlement or implicit Drupal role grants this capability.
+    approval_rule: null
+    evidence: *native_time_evidence
+    idempotency_key: *native_time_idempotency
+    reduces_access: false
+  - id: closeTimer
+    target_type: TimeSession
+    status: implemented
+    slice: S4
+    owning_service: agency_engagement.time
+    input_schema:
+      type: object
+    validation_rules:
+      - Close the exact open revision and create exact elapsed time atomically.
+      - Current identity and authority are checked under an owned transaction before retry and after callbacks.
+    permission:
+      id: agency_engagement.environment.record
+      kind: entitled_principal
+      notes: Explicit TimeEnvironmentInterface authority; no Discovery entitlement or implicit Drupal role grants this capability.
+    approval_rule: null
+    evidence: *native_time_evidence
+    idempotency_key: *native_time_idempotency
+    reduces_access: false
+  - id: voidTimer
+    target_type: TimeSession
+    status: implemented
+    slice: S4
+    owning_service: agency_engagement.time
+    input_schema:
+      type: object
+    validation_rules:
+      - Retain history and refuse an end time before the timer start.
+      - Current identity and authority are checked under an owned transaction before retry and after callbacks.
+    permission:
+      id: agency_engagement.environment.record
+      kind: entitled_principal
+      notes: Explicit TimeEnvironmentInterface authority; no Discovery entitlement or implicit Drupal role grants this capability.
+    approval_rule: null
+    evidence: *native_time_evidence
+    idempotency_key: *native_time_idempotency
     reduces_access: false
   - id: submitTime
     target_type: TimeSubmission
-    status: proposed
+    status: implemented
     slice: S4
+    owning_service: agency_engagement.time
     input_schema:
       type: object
     validation_rules:
-      - Entries in the submission must belong to the actor.
+      - Pin exact own draft revisions in the same assignment and bounded period.
+      - Current identity and authority are checked under an owned transaction before retry and after callbacks.
     permission:
-      id: agency_staff.entitled_principal
+      id: agency_engagement.environment.record
       kind: entitled_principal
+      notes: Explicit TimeEnvironmentInterface authority; no Discovery entitlement or implicit Drupal role grants this capability.
     approval_rule: null
-    evidence: *discovery_evidence
-    idempotency_key: *discovery_idempotency
+    evidence: *native_time_evidence
+    idempotency_key: *native_time_idempotency
+    reduces_access: false
+  - id: reviewSubmission
+    target_type: TimeSubmission
+    status: implemented
+    slice: S4
+    owning_service: agency_engagement.time
+    input_schema:
+      type: object
+    validation_rules:
+      - Require independent accepted reviewer assignment and explicit permission; all pinned entries and submission transition atomically.
+      - Current identity and authority are checked under an owned transaction before retry and after callbacks.
+    permission:
+      id: agency_engagement.environment.review
+      kind: entitled_principal
+      notes: Explicit TimeEnvironmentInterface authority; no Discovery entitlement or implicit Drupal role grants this capability.
+    approval_rule: null
+    evidence: *native_time_evidence
+    idempotency_key: *native_time_idempotency
+    reduces_access: false
+  - id: reviewSubmissions
+    target_type: TimeSubmission
+    status: implemented
+    slice: S4
+    owning_service: agency_engagement.time
+    input_schema:
+      type: object
+    validation_rules:
+      - Require independent accepted reviewer assignments and explicit permission for every inspected submission; preflight up to 25 distinct versions and all entry pins before any writes.
+      - Current identity and authority are checked under an owned transaction before retry and after callbacks.
+    permission:
+      id: agency_engagement.environment.review
+      kind: entitled_principal
+      notes: Explicit TimeEnvironmentInterface authority; no Discovery entitlement or implicit Drupal role grants this capability.
+    approval_rule: null
+    evidence: *native_time_evidence
+    idempotency_key: *native_time_idempotency
     reduces_access: false
   - id: acceptTimeSubmission
     target_type: TimeSubmission

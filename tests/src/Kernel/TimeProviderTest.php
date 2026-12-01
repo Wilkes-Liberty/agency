@@ -1,0 +1,478 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Drupal\Tests\agency\Kernel;
+
+use Drupal\Component\Datetime\TimeInterface;
+use Drupal\Core\Entity\RevisionableStorageInterface;
+use Drupal\agency_engagement\Entity\TimeRecord;
+use Drupal\Core\Utility\UpdateException;
+use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\Core\Database\Connection;
+use Drupal\agency_engagement\TimeEnvironmentInterface;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Drupal\agency_engagement\TimeActor;
+use Drupal\user\Entity\User;
+use Drupal\agency_engagement\TimeRecords;
+use Drupal\Core\Entity\EntityStorageException;
+use Drupal\KernelTests\KernelTestBase;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+
+/**
+ * Qualifies installed time providers before any source authority transfer.
+ *
+ * Failure modes: missing durable providers and generic CRUD bypass.
+ *
+ * @group agency
+ * @runTestsInSeparateProcesses
+ */
+#[Group('agency')]
+#[RunTestsInSeparateProcesses]
+final class TimeProviderTest extends KernelTestBase {
+
+  /**
+   * {@inheritdoc}
+   */
+  protected static $modules = ['system', 'user', 'key', 'encrypt', 'audit_chain', 'agency', 'agency_engagement'];
+
+  /**
+   * Every provider owns revisioned tables and refuses generic writes/access.
+   */
+  public function testInstalledPrivateProviders(): void {
+    $this->installEntitySchema('user');
+    $this->installSchema('user', ['users_data']);
+    $this->container->get('module_handler')->loadInclude('agency_engagement', 'install');
+    $client_tables = array_filter(array_keys(agency_engagement_schema()), static fn(string $name): bool => str_starts_with($name, 'agency_client_access_'));
+    $this->installSchema('agency_engagement', $client_tables);
+    $db = $this->container->get('database');
+    // A late-name collision must refuse before any native table is installed.
+    $db->schema()->createTable('agency_time_submission_revision', [
+      'fields' => ['retained' => ['type' => 'int', 'not null' => TRUE]],
+    ]);
+    $db->insert('agency_time_submission_revision')->fields(['retained' => 7])->execute();
+    $this->refuses(static fn() => agency_engagement_update_11002(), UpdateException::class);
+    self::assertFalse($db->schema()->tableExists('agency_engagement'));
+    self::assertSame('7', (string) $db->select('agency_time_submission_revision', 'r')->fields('r', ['retained'])->execute()->fetchField());
+    // Dispose only the synthetic collision, then exercise the real update.
+    $db->schema()->dropTable('agency_time_submission_revision');
+    agency_engagement_update_11002();
+    self::assertSame('1', (string) $db->select('agency_time_mutex', 'm')->fields('m', ['id'])->execute()->fetchField());
+    $this->refuses(static fn() => agency_engagement_update_11002(), UpdateException::class);
+    $entities = $this->container->get('entity_type.manager');
+    foreach ([
+      'agency_engagement', 'agency_assignment', 'agency_time_entry',
+      'agency_time_session', 'agency_time_submission',
+    ] as $type) {
+      self::assertTrue($entities->hasDefinition($type), $type . ' must have an installed provider');
+      $definition = $entities->getDefinition($type);
+      self::assertSame('agency_engagement', $definition->getProvider());
+      self::assertTrue($definition->isRevisionable());
+      self::assertTrue($this->container->get('database')->schema()->tableExists($definition->getRevisionTable()));
+      $record = $entities->getStorage($type)->create([]);
+      self::assertFalse($record->access('view'));
+      self::assertFalse($record->access('update'));
+      self::assertFalse($record->access('delete'));
+      $error = NULL;
+      try {
+        $record->save();
+      }
+      catch (\Throwable $caught) {
+        $error = $caught;
+      }
+      self::assertInstanceOf(EntityStorageException::class, $error);
+      self::assertSame('Use the authorized Agency time command service.', $error->getMessage());
+      self::assertSame(0, (int) $entities->getStorage($type)->getQuery()->accessCheck(FALSE)->count()->execute());
+    }
+  }
+
+  /**
+   * Installed commands retain history, current assignments and atomic evidence.
+   */
+  public function testNativeAssignmentAndEntryJourney(): void {
+    $this->installEntitySchema('user');
+    $this->installSchema('user', ['users_data']);
+    $this->installConfig(['system', 'user']);
+    $this->container->get('module_handler')->loadInclude('agency_engagement', 'install');
+    $this->installSchema('agency_engagement', array_keys(agency_engagement_schema()));
+    agency_engagement_install();
+    foreach (TimeRecords::TYPES as $type) {
+      $this->installEntitySchema($type);
+    }
+    $db = $this->container->get('database');
+    $db->schema()->createTable('time_proof_evidence', [
+      'fields' => [
+        'id' => ['type' => 'serial', 'not null' => TRUE],
+        'operation' => ['type' => 'varchar', 'length' => 32, 'not null' => TRUE],
+        'metadata' => ['type' => 'text', 'not null' => TRUE],
+      ],
+      'primary key' => ['id'],
+    ]);
+    $people = [];
+    foreach (['reserved', 'manager', 'contributor', 'reviewer', 'other', 'foreign'] as $name) {
+      $user = User::create(['name' => $name, 'status' => 1]);
+      $user->save();
+      $people[$name] = $user;
+    }
+    $environment = new TimeProviderEnvironment($db, $this->container->get('entity_type.manager'));
+    $tenant = '11111111-1111-4111-8111-111111111111';
+    foreach ($people as $name => $person) {
+      if ($name === 'reserved') {
+        continue;
+      }
+      $environment->identities[(int) $person->id()] = new TimeActor(
+        (int) $person->id(),
+        $name === 'foreign' ? '22222222-2222-4222-8222-222222222222' : $tenant,
+        $person->uuid(),
+      );
+      $environment->permissions[(int) $person->id()] = match ($name) {
+        'manager' => ['coordinate', 'record'],
+        'reviewer' => ['participate', 'review'],
+        default => ['participate', 'record'],
+      };
+    }
+    $now = 1800000000;
+    $clock = $this->createMock(TimeInterface::class);
+    $clock->method('getCurrentTime')->willReturnCallback(static function () use (&$now): int {
+      return $now;
+    });
+    $commands = new TimeRecords($db, $this->container->get('entity_type.manager'), $environment, $clock);
+    $this->container->set('agency_engagement.time', $commands);
+    $environment->uid = (int) $people['manager']->id();
+    $work = $commands->createEngagement('work-key-0001', 'Internal work');
+    self::assertSame($work, $commands->createEngagement('work-key-0001', 'Internal work'));
+    $originalActor = $environment->identities[$environment->uid];
+    foreach ([
+      new TimeActor($originalActor->uid, '33333333-3333-4333-8333-333333333333', $originalActor->person),
+      new TimeActor($originalActor->uid, $originalActor->tenant, $people['other']->uuid()),
+    ] as $reboundActor) {
+      $environment->identities[$environment->uid] = $reboundActor;
+      $this->refuses(fn() => $commands->createEngagement('work-key-0001', 'Internal work'), ConflictHttpException::class);
+    }
+    $environment->identities[$environment->uid] = $originalActor;
+    $offer = $commands->offerAssignment('offer-key-0001', $work['id'], $people['contributor']->uuid(), 'contributor');
+    $environment->uid = (int) $people['contributor']->id();
+    $input = [
+      'mode' => 'duration',
+      'date' => '2026-09-30',
+      'timezone' => 'UTC',
+      'seconds' => 3727,
+      'note' => 'Private source prose',
+    ];
+    $this->refuses(fn() => $commands->createEntry('entry-key-0001', $offer['id'], $input), AccessDeniedHttpException::class);
+    $accepted = $commands->acceptAssignment('accept-key-0001', $offer['id'], $offer['revision']);
+    self::assertGreaterThan($offer['revision'], $accepted['revision']);
+    $entry = $commands->createEntry('entry-key-0001', $offer['id'], $input);
+    self::assertSame($entry, $commands->createEntry('entry-key-0001', $offer['id'], $input));
+    $correction = $commands->correctEntry('correct-key-0001', $entry['id'], $entry['revision'], array_replace($input, ['seconds' => 3728]));
+    self::assertGreaterThan($entry['revision'], $correction['revision']);
+    self::assertSame($entry['uuid'], $correction['uuid']);
+    self::assertSame(3727, $commands->readEntry($entry['id'], $entry['revision'])['seconds']);
+    self::assertSame(3728, $commands->readEntry($entry['id'])['seconds']);
+    $this->refuses(fn() => $commands->correctEntry('stale-key-0001', $entry['id'], $entry['revision'], $input), ConflictHttpException::class);
+    $this->refuses(fn() => $commands->createEntry('entry-key-0001', $offer['id'], array_replace($input, ['seconds' => 99])), ConflictHttpException::class);
+    $before = (int) $db->select('agency_time_command', 'c')->countQuery()->execute()->fetchField();
+    $environment->failEvidence = TRUE;
+    $this->refuses(fn() => $commands->correctEntry('failed-key-0001', $entry['id'], $correction['revision'], $input), TimeProviderEvidenceFailure::class);
+    $environment->failEvidence = FALSE;
+    self::assertSame(3728, $commands->readEntry($entry['id'])['seconds']);
+    self::assertSame($before, (int) $db->select('agency_time_command', 'c')->countQuery()->execute()->fetchField());
+    $environment->mutateEvidence = TRUE;
+    $this->refuses(fn() => $commands->correctEntry('drift-key-0001', $entry['id'], $correction['revision'], $input), ConflictHttpException::class);
+    $environment->mutateEvidence = FALSE;
+    self::assertSame(3728, $commands->readEntry($entry['id'])['seconds']);
+    $environment->historyRevision = $entry['revision'];
+    $this->refuses(fn() => $commands->correctEntry('history-drift-01', $entry['id'], $correction['revision'], $input), ConflictHttpException::class);
+    $environment->historyRevision = 0;
+    self::assertSame(3727, $commands->readEntry($entry['id'], $entry['revision'])['seconds']);
+    self::assertSame([$commands->readEntry($entry['id'])], $commands->listEntries($offer['id']));
+    self::assertSame([], $commands->listEntries($offer['id'], $entry['id']));
+    $environment->uid = (int) $people['manager']->id();
+    $secondWork = $commands->createEngagement('work-key-0002', 'Other internal work');
+    $secondOffer = $commands->offerAssignment('offer-key-0002', $secondWork['id'], $people['contributor']->uuid(), 'contributor');
+    $environment->uid = (int) $people['contributor']->id();
+    $commands->acceptAssignment('accept-key-0002', $secondOffer['id'], $secondOffer['revision']);
+    $timerStart = $now;
+    $timer = $commands->openTimer('timer-key-0001', $offer['id']);
+    self::assertSame($timer, $commands->openTimer('timer-key-0001', $offer['id']));
+    $this->refuses(fn() => $commands->openTimer('timer-key-0002', $secondOffer['id']), ConflictHttpException::class);
+    $now += 79;
+    $closed = $commands->closeTimer('close-key-0001', $timer['id'], $timer['revision']);
+    self::assertSame(79, $commands->readEntry($closed['entry']['id'])['seconds']);
+    self::assertSame($closed, $commands->closeTimer('close-key-0001', $timer['id'], $timer['revision']));
+    $this->refuses(fn() => $commands->closeTimer('close-key-0002', $timer['id'], $timer['revision']), ConflictHttpException::class);
+    $next = $commands->openTimer('timer-key-0002', $secondOffer['id']);
+    $now -= 1;
+    $this->refuses(fn() => $commands->voidTimer('void-skew-0001', $next['id'], $next['revision']), ConflictHttpException::class);
+    $now += 1;
+    $voided = $commands->voidTimer('void-key-0001', $next['id'], $next['revision']);
+    self::assertGreaterThan($next['revision'], $voided['revision']);
+    $storage = $this->container->get('entity_type.manager')->getStorage('agency_time_session');
+    self::assertInstanceOf(RevisionableStorageInterface::class, $storage);
+    foreach ([$timer['revision'] => 'open', $closed['revision'] => 'closed', $voided['revision'] => 'void'] as $revision => $state) {
+      $record = $storage->loadRevision($revision);
+      self::assertInstanceOf(TimeRecord::class, $record);
+      self::assertSame($state, $record->get('status')->value);
+    }
+    $timerPins = [['id' => $closed['entry']['id'], 'revision' => $closed['entry']['revision']]];
+    $this->refuses(fn() => $commands->submitTime('interval-cross-01', $offer['id'], intdiv($timerStart, 86400) * 86400, $timerStart + 40, $timerPins), ConflictHttpException::class);
+    $intervalSubmission = $commands->submitTime('interval-inside-01', $offer['id'], $timerStart - 1, $timerStart + 79, $timerPins);
+    self::assertGreaterThan(0, $intervalSubmission['id']);
+    $pending = $commands->createEntry('pending-entry-01', $offer['id'], array_replace($input, ['seconds' => 61]));
+    $environment->pendingEntry = $pending['id'];
+    $start = (new \DateTimeImmutable('2026-09-30T00:00:00Z'))->getTimestamp();
+    $submission = $commands->submitTime('submit-key-0001', $offer['id'], $start, $start + 86400, [
+      ['id' => $entry['id'], 'revision' => $correction['revision']],
+      ['id' => $pending['id'], 'revision' => $pending['revision']],
+    ]);
+    $environment->pendingEntry = 0;
+    self::assertSame(61, $commands->readEntry($pending['id'])['seconds']);
+    $submissionStorage = $this->container->get('entity_type.manager')->getStorage('agency_time_submission');
+    self::assertInstanceOf(RevisionableStorageInterface::class, $submissionStorage);
+    $submittedRecord = $submissionStorage->load($submission['id']);
+    self::assertInstanceOf(TimeRecord::class, $submittedRecord);
+    $pinned = $submittedRecord->get('entry_revisions')->value;
+    $this->refuses(fn() => $commands->correctEntry('submitted-key-01', $entry['id'], $correction['revision'], $input), ConflictHttpException::class);
+    $environment->permissions[$environment->uid][] = 'review';
+    $this->refuses(fn() => $commands->reviewSubmission('self-review-0001', $submission['id'], $submission['revision'], TRUE), AccessDeniedHttpException::class);
+    $environment->uid = (int) $people['reviewer']->id();
+    $this->refuses(fn() => $commands->reviewSubmission('unassigned-0001', $submission['id'], $submission['revision'], TRUE), AccessDeniedHttpException::class);
+    $environment->uid = (int) $people['manager']->id();
+    $reviewOffer = $commands->offerAssignment('review-offer-001', $work['id'], $people['reviewer']->uuid(), 'reviewer');
+    $environment->uid = (int) $people['reviewer']->id();
+    $commands->acceptAssignment('review-accept-01', $reviewOffer['id'], $reviewOffer['revision']);
+    $environment->failEvidence = TRUE;
+    $this->refuses(fn() => $commands->reviewSubmission('review-key-0001', $submission['id'], $submission['revision'], TRUE), TimeProviderEvidenceFailure::class);
+    $environment->failEvidence = FALSE;
+    $environment->pendingSubmission = $submission['id'];
+    $reviewed = $commands->reviewSubmission('review-key-0001', $submission['id'], $submission['revision'], TRUE);
+    $environment->pendingSubmission = 0;
+    self::assertSame($reviewed, $commands->reviewSubmission('review-key-0001', $submission['id'], $submission['revision'], TRUE));
+    $this->refuses(fn() => $commands->reviewSubmission('review-key-0002', $submission['id'], $reviewed['revision'], FALSE), ConflictHttpException::class);
+    $submissionStorage->resetCache();
+    $reviewedRecord = $submissionStorage->load($submission['id']);
+    self::assertInstanceOf(TimeRecord::class, $reviewedRecord);
+    self::assertSame($pinned, $reviewedRecord->get('entry_revisions')->value);
+    self::assertSame('accepted', $reviewedRecord->get('status')->value);
+    // A late bulk conflict must not partially approve the earlier submission.
+    $environment->uid = (int) $people['contributor']->id();
+    $bulkEntry = $commands->createEntry('bulk-entry-0001', $offer['id'], $input);
+    $bulkSubmission = $commands->submitTime('bulk-submit-001', $offer['id'], $start, $start + 86400, [
+      ['id' => $bulkEntry['id'], 'revision' => $bulkEntry['revision']],
+    ]);
+    $foreignEntry = $commands->createEntry('bulk-entry-0002', $secondOffer['id'], $input);
+    $foreignSubmission = $commands->submitTime('bulk-submit-002', $secondOffer['id'], $start, $start + 86400, [
+      ['id' => $foreignEntry['id'], 'revision' => $foreignEntry['revision']],
+    ]);
+    $environment->uid = (int) $people['reviewer']->id();
+    $bulkPins = [
+      ['id' => $intervalSubmission['id'], 'revision' => $intervalSubmission['revision']],
+      ['id' => $bulkSubmission['id'], 'revision' => $bulkSubmission['revision']],
+    ];
+    $beforeBulk = [];
+    foreach ([
+      'agency_time_submission', 'agency_time_submission_revision',
+      'agency_time_entry', 'agency_time_entry_revision',
+      'agency_time_command', 'time_proof_evidence',
+    ] as $table) {
+      $beforeBulk[$table] = $db->select($table, 'r')->fields('r')->execute()->fetchAll();
+    }
+    $stalePins = $bulkPins;
+    $stalePins[1]['revision']++;
+    $this->refuses(fn() => $commands->reviewSubmissions('bulk-review-001', $stalePins, TRUE), ConflictHttpException::class);
+    $foreignPins = [
+      $bulkPins[0],
+      ['id' => $foreignSubmission['id'], 'revision' => $foreignSubmission['revision']],
+    ];
+    $this->refuses(fn() => $commands->reviewSubmissions('bulk-review-001', $foreignPins, TRUE), AccessDeniedHttpException::class);
+    foreach ([[], [$bulkPins[0], $bulkPins[0]], array_fill(0, 26, $bulkPins[0])] as $invalidPins) {
+      $this->refuses(fn() => $commands->reviewSubmissions('bulk-review-001', $invalidPins, TRUE), \InvalidArgumentException::class);
+    }
+    $environment->failReviewNumber = 2;
+    $this->refuses(fn() => $commands->reviewSubmissions('bulk-review-001', $bulkPins, TRUE), TimeProviderEvidenceFailure::class);
+    $environment->failReviewNumber = 0;
+    foreach ($beforeBulk as $table => $rows) {
+      self::assertEquals($rows, $db->select($table, 'r')->fields('r')->execute()->fetchAll(), $table . ' must remain unchanged after bulk refusal');
+    }
+    $bulkReviewed = $commands->reviewSubmissions('bulk-review-001', $bulkPins, TRUE);
+    self::assertCount(2, $bulkReviewed);
+    self::assertSame($bulkReviewed, $commands->reviewSubmissions('bulk-review-001', $bulkPins, TRUE));
+    $this->refuses(fn() => $commands->reviewSubmissions('bulk-review-001', $bulkPins, FALSE), ConflictHttpException::class);
+    foreach ($bulkPins as $pin) {
+      $submissionStorage->resetCache([$pin['id']]);
+      $currentSubmission = $submissionStorage->load($pin['id']);
+      $priorSubmission = $submissionStorage->loadRevision($pin['revision']);
+      self::assertInstanceOf(TimeRecord::class, $currentSubmission);
+      self::assertInstanceOf(TimeRecord::class, $priorSubmission);
+      self::assertSame('accepted', $currentSubmission->get('status')->value);
+      self::assertSame('submitted', $priorSubmission->get('status')->value);
+    }
+    $reviewerPermissions = $environment->permissions[$environment->uid];
+    $environment->permissions[$environment->uid] = ['participate'];
+    $this->refuses(fn() => $commands->reviewSubmissions('bulk-review-001', $bulkPins, TRUE), AccessDeniedHttpException::class);
+    $environment->permissions[$environment->uid] = $reviewerPermissions;
+    foreach (['manager', 'other', 'foreign'] as $name) {
+      $environment->uid = (int) $people[$name]->id();
+      $this->refuses(fn() => $commands->readEntry($entry['id']), AccessDeniedHttpException::class);
+    }
+    $environment->uid = (int) $people['contributor']->id();
+    $people['contributor']->block()->save();
+    $this->refuses(fn() => $commands->createEntry('entry-key-0001', $offer['id'], $input), AccessDeniedHttpException::class);
+    $evidence = $db->select('time_proof_evidence', 'e')->fields('e', ['metadata'])->execute()->fetchCol();
+    self::assertCount(34, $evidence);
+    self::assertStringNotContainsString('Private source prose', implode('', $evidence));
+    self::assertStringNotContainsString('seconds', implode('', $evidence));
+    self::assertNotEmpty($this->container->get('agency.recovery_uninstall_validator')->validate('agency_engagement'));
+  }
+
+  /**
+   * Keeps assertion failures outside application exception interception.
+   */
+  private function refuses(\Closure $operation, string $class): void {
+    $error = NULL;
+    try {
+      $operation();
+    }
+    catch (\Throwable $caught) {
+      $error = $caught;
+    }
+    self::assertInstanceOf($class, $error);
+  }
+
+}
+
+
+/**
+ * Real current user checks and SQL evidence for disposable provider proof.
+ */
+final class TimeProviderEnvironment implements TimeEnvironmentInterface {
+
+  /**
+   * Current fixture account.
+   */
+  public int $uid = 0;
+  /**
+   * Verified same-installation person bindings.
+   */
+  public array $identities = [];
+  /**
+   * Explicit current capabilities independent of record assignments.
+   */
+  public array $permissions = [];
+  /**
+   * Injects an evidence failure after its database insert.
+   */
+  public bool $failEvidence = FALSE;
+
+  /**
+   * Fails on a later reviewed submission to prove whole-batch rollback.
+   */
+  public int $failReviewNumber = 0;
+
+  /**
+   * Injects an unexpected record rewrite from the evidence callback.
+   */
+  public bool $mutateEvidence = FALSE;
+
+  /**
+   * Historical revision rewritten by a deliberately faulty evidence adapter.
+   */
+  public int $historyRevision = 0;
+
+  /**
+   * Pending command objects attacked through the entity static cache.
+   */
+  public int $pendingEntry = 0;
+
+  /**
+   * Pending submission attacked through the entity static cache.
+   */
+  public int $pendingSubmission = 0;
+
+  public function __construct(
+    private readonly Connection $database,
+    private readonly EntityTypeManagerInterface $entities,
+  ) {}
+
+  /**
+   * {@inheritdoc}
+   */
+  public function actor(string $permission): TimeActor {
+    $storage = $this->entities->getStorage('user');
+    $storage->resetCache([$this->uid]);
+    $user = $storage->load($this->uid);
+    if (!$user || !$user->isActive() || $this->uid <= 1 || !in_array($permission, $this->permissions[$this->uid] ?? [], TRUE)) {
+      throw new AccessDeniedHttpException();
+    }
+    return $this->identities[$this->uid];
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function person(string $tenant, string $person, string $capability): void {
+    foreach ($this->identities as $identity) {
+      if ($identity->person === $person && $identity->tenant === $tenant) {
+        $storage = $this->entities->getStorage('user');
+        $storage->resetCache([$identity->uid]);
+        if ($storage->load($identity->uid)?->isActive()) {
+          return;
+        }
+      }
+    }
+    throw new AccessDeniedHttpException();
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function organization(string $tenant, string $organization): void {
+    throw new AccessDeniedHttpException();
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function evidence(string $operation, array $metadata): void {
+    $this->database->insert('time_proof_evidence')->fields([
+      'operation' => $operation,
+      'metadata' => json_encode($metadata, JSON_THROW_ON_ERROR),
+    ])->execute();
+    if ($this->mutateEvidence && $operation === 'entry_corrected') {
+      $this->database->update('agency_time_entry')->fields(['seconds' => 999])->condition('id', $metadata['id'])->execute();
+    }
+    if ($this->historyRevision > 0 && $operation === 'entry_corrected') {
+      $this->database->update('agency_time_entry_revision')->fields(['seconds' => 999])
+        ->condition('revision_id', $this->historyRevision)->execute();
+    }
+    if ($this->pendingEntry > 0 && $operation === 'entry_submitted') {
+      $entry = $this->entities->getStorage('agency_time_entry')->load($this->pendingEntry);
+      if ($entry instanceof TimeRecord) {
+        $entry->set('seconds', 999);
+      }
+    }
+    if ($this->pendingSubmission > 0 && $operation === 'entry_reviewed') {
+      $submission = $this->entities->getStorage('agency_time_submission')->load($this->pendingSubmission);
+      if ($submission instanceof TimeRecord) {
+        $submission->set('entry_revisions', '[]');
+      }
+    }
+    if ($operation === 'submission_reviewed' && $this->failReviewNumber > 0) {
+      $this->failReviewNumber--;
+      if ($this->failReviewNumber === 0) {
+        throw new TimeProviderEvidenceFailure('Later review evidence is unavailable.');
+      }
+    }
+    if ($this->failEvidence) {
+      throw new TimeProviderEvidenceFailure('Evidence is unavailable.');
+    }
+  }
+
+}
+
+/**
+ * Distinguishes the injected evidence failure from unrelated command errors.
+ */
+final class TimeProviderEvidenceFailure extends \RuntimeException {}
