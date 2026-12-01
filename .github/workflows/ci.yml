@@ -152,12 +152,13 @@ jobs:
       matrix:
         include:
           - { minor: '10.6', core: '~10.6.0', php: '8.2', driver: mysql, suffix: '' }
+          - { minor: '10.6', core: '~10.6.0', php: '8.2', driver: pgsql, suffix: ' / PostgreSQL 16' }
           - { minor: '11.3', core: '~11.3.0', php: '8.3', driver: mysql, suffix: '' }
-          # Lock, savepoint and transaction behaviour differ by database engine,
-          # not by core minor. Repeat the 11.x floor on PostgreSQL 16 so domain
-          # transaction tests execute on both engines.
+          # Exercise destructor-based commits at the 10.x floor and explicit
+          # commit/recovery behavior on both supported 11.x minors.
           - { minor: '11.3', core: '~11.3.0', php: '8.3', driver: pgsql, suffix: ' / PostgreSQL 16' }
           - { minor: '11.4', core: '~11.4.0', php: '8.4', driver: mysql, suffix: '' }
+          - { minor: '11.4', core: '~11.4.0', php: '8.4', driver: pgsql, suffix: ' / PostgreSQL 16' }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -233,6 +234,8 @@ jobs:
           # Pin the reviewed Externalauth and OpenID Connect writers. Do not
           # install smtp or postmark_webhooks: those cases skip when absent.
           composer require -W --no-interaction --no-progress \
+            'drupal/address:^2.0' \
+            'drupal/telephone_validation:^2.6' \
             'drupal/config_ignore:^3.4' \
             'drupal/webform:^6.3' \
             'drupal/consumers:^1.24' \
@@ -636,6 +639,7 @@ jobs:
       - name: Run domain transaction and concurrency tests
         working-directory: drupal
         env:
+          CORE_MINOR: ${{ matrix.minor }}
           SIMPLETEST_DB: ${{ matrix.driver }}://agency_test:test_only@127.0.0.1/agency_test
           SYMFONY_DEPRECATIONS_HELPER: disabled
         run: |
@@ -654,6 +658,18 @@ jobs:
               "testInquiryValidationAndHistoricalReceipt",
               "testRemovedInquiryChoicesAreRejected",
             ]);
+            $required = array_merge($required, [
+              "testInstalledContactFieldTypesAndWidgets",
+              "testContactUpgradeIsIdempotent",
+              "testContactUpgradePreservesCurrentAndHistoricalValues",
+              "testContactUpgradeRefusesUnreviewedConversion",
+            ]);
+            if (str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
+              $required[] = "testContactUpgradeRollsBackFailedReplacement";
+              $required[] = "testContactUpgradeWaitsForIndependentWriter";
+              $required[] = "testContactUpgradeRefusesParentTransaction";
+              $required[] = "testContactUpgradeDeferredCommitFailure";
+            }
             $required = array_merge($required, [
               "testMultipleProtectedFieldsProduceOneRow",
               "testDeniedWritesOneRowAndUnprotectedWritesNone",
@@ -800,8 +816,24 @@ jobs:
               "testFailedBatchIsAtomic with data set \"cursor before outbox\"",
               "testFailedBatchIsAtomic with data set \"outbox insert failure\"",
             ];
+            $allowedSkips = [];
+            if (!str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
+              $allowedSkips = [
+                "testContactUpgradeRollsBackFailedReplacement",
+                "testContactUpgradeWaitsForIndependentWriter",
+                "testContactUpgradeRefusesParentTransaction",
+                "testContactUpgradeDeferredCommitFailure",
+              ];
+            }
             foreach ($xml->xpath("//testcase") as $case) {
-              if (isset($case->skipped)) { exit(1); }
+              if (isset($case->skipped)) {
+                if ((string) $case["class"] !== "Drupal\\Tests\\agency\\Kernel\\CommercialContactFieldsTest"
+                  || !in_array((string) $case["name"], $allowedSkips, true)) {
+                  fwrite(STDERR, "Unexpected skipped test: " . $case["class"] . "::" . $case["name"] . "\n");
+                  exit(1);
+                }
+                continue;
+              }
               $executed[] = (string) $case["name"];
             }
             $authorityRequired = [
@@ -1433,7 +1465,9 @@ jobs:
                 echo "Skipped optional $name (module absent)\n";
               }
             }
-            if (!$pgsql) { exit(0); }
+            // The pre-existing 10.6 host-adapter job selects Unit only above.
+            // Domain transaction proofs still run on every PostgreSQL lane.
+            if (!$pgsql || "${{ matrix.minor }}" === "10.6") { exit(0); }
             $required = [
               "testCleanOriginQualificationPrimaryRollback with data set #1",
               "testCleanOriginQualificationLedgerFault with data set #4",

@@ -224,9 +224,6 @@ final class InstructionDispatch {
     catch (\Throwable) {
       // Preserve the original operation error; try manager recovery below.
     }
-    if (version_compare(\Drupal::VERSION, '11.3.0', '<')) {
-      return;
-    }
     try {
       $manager = $this->database->transactionManager();
       if (!$manager->has($transaction->name()) || !$manager->inTransaction()) {
@@ -251,6 +248,11 @@ final class InstructionDispatch {
   private static function commit(?Transaction &$transaction): void {
     if ($transaction !== NULL && version_compare(\Drupal::VERSION, '11.3.0', '>=')) {
       $transaction->commitOrRelease();
+    }
+    elseif ($transaction !== NULL) {
+      // Retain the wrapper through legacy completion so a rejected COMMIT can
+      // roll back its original transaction ID and notify failure callbacks.
+      $transaction->__destruct();
     }
     $transaction = NULL;
   }
