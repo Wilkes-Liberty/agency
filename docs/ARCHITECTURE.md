@@ -42,7 +42,11 @@ any extraction until migration and consumer cutover are verified.
 
 The host retains general CMS, content and site composition. Agency consumes independent
 identity, protected-file, field-access, evidence, knowledge and payment services through
-their contracts. It must not copy those implementations.
+their contracts. It must not copy those implementations. Payment integration is
+replaceable: merchant invoice creation and lifecycle belong to Agency, while
+payment execution and settlement remain engine responsibilities. The commercial
+[dispatch contract](INSTRUCTION_DISPATCH.md) accepts normalized outcomes; Moneta's
+wire translator is an explicit adapter, not the commercial domain model.
 
 Drupal's database and Entity API provide the initial storage environment. A shared database
 does not imply shared authorization. Installation topology and any multi-tenant support

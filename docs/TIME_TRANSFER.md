@@ -41,7 +41,7 @@ not ontology machine names or evidence of runtime authority.
 | S4-L3 Time entry | Host `chronicle_time` content entity `wl_time_entry` | Agency time entry (`agency_time_entry`) | Minutes and billable flags are financial. An entry belongs to one assignment. |
 | S4-L4 Time session | Host `chronicle_time` content entity `wl_time_session` | Agency time session (`agency_time_session`) | Open/closed/void timer. Draft ontology marks this type non-revisionable. |
 | S4-L5 Time submission | Host `chronicle_time` content entity `wl_time_submission` | Agency time submission (`agency_time_submission`) | Bundles entries for review. Approval history is preserved exactly. Acceptance is not settlement. |
-| S4-L6 Statement snapshots and invoice drafts | Host `chronicle_time` (pinned/approved snapshots) plus merchant invoice drafts | Agency statement (`agency_statement`) for snapshots; invoice drafts stay with the payment engine until the operator places them | Ontology `agency_statement` has no `legacy_sources` yet. Payment engine ownership is unchanged. |
+| S4-L6 Statement snapshots and invoice drafts | Host `chronicle_time` (pinned/approved snapshots) plus merchant invoice drafts | Agency statement (`agency_statement`) for snapshots; merchant invoice lifecycle belongs to Agency; current host drafts remain authoritative until verified transfer | Ontology `agency_statement` has no `legacy_sources` yet. Statements remain distinct from invoices; payment execution remains independent. |
 | S4-L7 Client membership and eligibility policy | Host `chronicle_client_auth` | Agency policy; authentication and tenant identity wiring stay shared | Depends on Slice 3 client organizations and on engagement/assignment access. Placement was reviewed in the Slice 2 threat model and left open in [Workforce transfer](WORKFORCE_TRANSFER.md) §10.5. Distinct from Slice 2 roster `agency_membership`. |
 | S4-L8 Business feeds and commercial-account projections | Host `chronicle_api` (business part) | Agency projections; host keeps transport | These feeds read across staff, CRM and engagement records, so they move after their sources. |
 
@@ -217,7 +217,7 @@ package does not ship them here.
 | `wl_time_session` | `agency_time_session` | `time_session` | Integer id, UUID, timestamps, assignment reference, started/ended, status. Draft ontology: no revision id to preserve | `internal` |
 | `wl_time_submission` | `agency_time_submission` | `time_submission` | Same identity fields; period bounds; status; **approval history exactly** | `internal`; reviewer notes `confidential` if present |
 | Pinned/approved statement snapshots | `agency_statement` | `time_statement` only if a durable host source exists | Snapshot totals, currency, linked accepted submissions | `financial` for total and currency |
-| Merchant invoice drafts | none in this package | none | Stay on the payment engine / host | `financial` if a later slice copies them |
+| Merchant invoice drafts | none in this package | none | Agency domain; retained host authority pending verified transfer | `financial` if a later slice copies them |
 | Client membership / eligibility rows | Client-membership object or policy store (§10.3) | `client_membership` only if durable rows exist | id/UUID/revision if the host store is an entity; subject binding; organization; eligibility | `personal` for person; `internal` for eligibility |
 | Business feed consumers | Host transport over Agency projection | none | Response contracts unchanged | Per property |
 
@@ -394,7 +394,7 @@ Rollback:
   through commit and continue rejecting writes on the non-authoritative side.
   A flag change or database restore alone is not this rollback procedure.
 - Limits: a statement already shown to a reviewer is not unissued; a
-  payment-engine invoice draft already created is not deleted by this
+  merchant invoice draft already created is not deleted by this
   rollback; capture versus send stay distinct. Historical evidence is
   never re-chained. Authority `removed` has no rollback edge.
 - Rehearse on a staging clone before any production cutover.
@@ -425,7 +425,7 @@ design:
 | S4-T11 | Commercial feed smuggles Discovery, invitation or payment facts | Projection | Allowlist intersection; unknown fields ignored |
 | S4-T12 | Shadow-state Agency records used for authorization | Authority flag | Host adapter is the only reader of the flag; Agency reads stay off until `agency` |
 | S4-T13 | Enabling dormant `chronicle_client_access` as a shortcut | Host | Explicit non-dependency; Slice 2 already forbids enablement |
-| S4-T14 | Payment-engine invoices moved into Agency as `agency_statement` | Payment boundary | Invoice drafts stay out until the operator places them (§10.4) |
+| S4-T14 | Merchant invoices relabeled as `agency_statement` | Statement/invoice boundary | Invoice lifecycle belongs to Agency, but needs its own contract and verified transfer (§10.4) |
 
 Residuals for the later threat model: host timer-attribution tokens,
 identity-provider outage during accept, mixed coordinator credentials
@@ -469,8 +469,8 @@ This list is proposed, not a G-gate checklist that records approval.
    or policy-plus-entitlement with no extra entity. This document does
    not add a record type.
 4. Statement versus invoice-draft placement: `agency_statement` copies
-   pinned/approved snapshots only, and merchant invoice drafts stay on
-   the payment engine, or a later decision moves drafts.
+   pinned/approved snapshots only. Merchant invoice lifecycle belongs to Agency;
+   existing host drafts retain authority until their own transfer is verified.
 5. Commercial-feed audiences and cutover: wait until Slice 2, Slice 3
    and engagement sources are `agency`, or allow a read adapter earlier
    that still treats host rows as authority.
