@@ -25,6 +25,7 @@ final class BillingInstructions {
     private readonly \Closure $sourceEvidence,
     private readonly \Closure $actorId,
     private readonly \Closure $uuid,
+    private readonly \Closure $confirmationKey,
     private readonly \Closure $evidence,
   ) {
     foreach ([$instructions, $dispatch] as $table) {
@@ -65,7 +66,7 @@ final class BillingInstructions {
         'settings' => $settings,
         'facts' => $facts,
       ];
-      $draft['token'] = hash('sha256', self::json($draft));
+      $draft['token'] = $this->confirmationToken($draft);
       IntakeTransaction::commit($transaction);
       return $draft;
     }
@@ -86,7 +87,7 @@ final class BillingInstructions {
     $this->validateDraft($draft, $expectedReview);
     $token = $draft['token'];
     unset($draft['token']);
-    if (!is_string($token) || !hash_equals(hash('sha256', self::json($draft)), $token)
+    if (!is_string($token) || !hash_equals($this->confirmationToken($draft), $token)
       || ($draft['prepared_by'] ?? NULL) !== $this->actor()
       || ($draft['review_id'] ?? NULL) !== $expectedReview) {
       throw new \LogicException('Reload the instruction confirmation.');
@@ -162,6 +163,7 @@ final class BillingInstructions {
       $this->database->insert($this->dispatch)->fields([
         'instruction_id' => $id,
         'state' => 'held',
+        'attempts' => 0,
         'changed' => time(),
       ])->execute();
       ($this->evidence)($draft['profile_id'], $id, $digest);
@@ -257,7 +259,7 @@ final class BillingInstructions {
   }
 
   /**
-   * Rechecks prepared input bounds independently of its public content digest.
+   * Rechecks prepared input bounds independently of confirmation signing.
    */
   private function validateDraft(array $draft, int $review): void {
     foreach (['profile_id', 'opportunity_id', 'review_id', 'prepared_by', 'expires_at'] as $field) {
@@ -305,6 +307,17 @@ final class BillingInstructions {
       throw new \LogicException('Current source evidence is incomplete.');
     }
     return $facts;
+  }
+
+  /**
+   * Authenticates the complete confirmation, including its original expiry.
+   */
+  private function confirmationToken(array $draft): string {
+    $key = ($this->confirmationKey)();
+    if (!is_string($key) || strlen($key) < 32) {
+      throw new \LogicException('Instruction confirmation signing is unavailable.');
+    }
+    return hash_hmac('sha256', "agency.billing.confirmation.v1:" . self::json($draft), $key);
   }
 
   /**

@@ -92,7 +92,12 @@ final class CommercialBillingInstructionsTest extends KernelTestBase {
     $db->schema()->createTable('dispatch', [
       'fields' => [
         'instruction_id' => ['type' => 'varchar', 'length' => 128, 'not null' => TRUE],
-        'state' => ['type' => 'varchar', 'length' => 32, 'not null' => TRUE],
+        'state' => ['type' => 'varchar', 'length' => 16, 'not null' => TRUE],
+        'attempts' => ['type' => 'int', 'not null' => TRUE],
+        'command_key' => ['type' => 'varchar', 'length' => 128],
+        'outcome' => ['type' => 'varchar', 'length' => 64],
+        'obligation_id' => ['type' => 'varchar', 'length' => 128],
+        'obligation_version' => ['type' => 'int'],
         'changed' => ['type' => 'int', 'not null' => TRUE],
       ],
       'primary key' => ['instruction_id'],
@@ -123,9 +128,12 @@ final class CommercialBillingInstructionsTest extends KernelTestBase {
     $receipt = $writer->issue($draft, 3, 'request-1');
     $this->assertSame($receipt, $writer->issue($draft, 3, 'request-1'));
     $this->assertSame(['currency' => 'USD', 'minorUnits' => '1234', 'scale' => 2], $receipt['instruction']['amount']);
+    $expired = $this->retoken(array_replace($draft, ['expires_at' => time() - 1]), TRUE);
+    $this->assertSame($receipt, $writer->issue($expired, 3, 'request-1'));
     $this->assertCounts(1);
     $state = $this->container->get('database')->select('dispatch')->fields('dispatch', ['state'])->execute()->fetchField();
     $this->assertSame('held', $state);
+    $this->assertSame(0, (int) $this->container->get('database')->select('dispatch')->fields('dispatch', ['attempts'])->execute()->fetchField());
     $this->assertSame('allow', $this->authority($receipt)['decision']);
     $this->assertStringNotContainsString('synthetic private', json_encode($this->authority($receipt), JSON_THROW_ON_ERROR));
     $this->current = FALSE;
@@ -182,8 +190,8 @@ final class CommercialBillingInstructionsTest extends KernelTestBase {
     $other = $writer->prepare(11, 21, '13', 'USD', 3);
     foreach ([
       $other,
-      $this->retoken(array_replace($draft, ['expires_at' => time() - 1])),
-      $this->retoken(array_replace($draft, ['expires_at' => time() + 1800])),
+      $this->retoken(array_replace($draft, ['expires_at' => time() - 1]), TRUE),
+      $this->retoken(array_replace($draft, ['expires_at' => time() + 1800]), TRUE),
     ] as $index => $changed) {
       try {
         $writer->issue($changed, 3, $index === 0 ? 'request-1' : 'new-request');
@@ -196,6 +204,17 @@ final class CommercialBillingInstructionsTest extends KernelTestBase {
     $this->facts['opportunity_revision']++;
     $this->expectException(\LogicException::class);
     $writer->issue($draft, 3, 'changed-source');
+  }
+
+  /**
+   * Recomputing a public hash cannot change the original confirmation expiry.
+   */
+  public function testInstructionConfirmationExpiryIsAuthenticated(): void {
+    $writer = $this->writer();
+    $draft = $writer->prepare(11, 21, '12', 'USD', 3);
+    $draft['expires_at'] = time() + 600;
+    $this->expectException(\LogicException::class);
+    $writer->issue($this->retoken($draft), 3, 'extended-confirmation');
   }
 
   /**
@@ -363,6 +382,7 @@ final class CommercialBillingInstructionsTest extends KernelTestBase {
       },
       static fn(): int => 7,
       fn(): string => $this->container->get('uuid')->generate(),
+      static fn(): string => 'synthetic-confirmation-secret-for-tests-only',
       function (int $profile): void {
         $this->container->get('database')->insert('instruction_evidence')->fields(['profile_id' => $profile])->execute();
         if ($this->auditFails) {
@@ -389,9 +409,9 @@ final class CommercialBillingInstructionsTest extends KernelTestBase {
   }
 
   /**
-   * Demonstrates that anyone can recompute the non-secret content checksum.
+   * Builds unsigned attacks or explicitly authenticated expired test fixtures.
    */
-  private function retoken(array $draft): array {
+  private function retoken(array $draft, bool $authenticated = FALSE): array {
     unset($draft['token']);
     $sort = static function (mixed $value) use (&$sort): mixed {
       if (is_array($value)) {
@@ -402,7 +422,10 @@ final class CommercialBillingInstructionsTest extends KernelTestBase {
       }
       return $value;
     };
-    $draft['token'] = hash('sha256', json_encode($sort($draft), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+    $json = json_encode($sort($draft), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    $draft['token'] = $authenticated
+      ? hash_hmac('sha256', 'agency.billing.confirmation.v1:' . $json, 'synthetic-confirmation-secret-for-tests-only')
+      : hash('sha256', $json);
     return $draft;
   }
 

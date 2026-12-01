@@ -687,6 +687,7 @@ jobs:
                 "testInstructionCallerRollback",
                 "testInstructionIndependentWriter",
                 "testInstructionReadCommitFailures",
+                "testInstructionConfirmationExpiryIsAuthenticated",
               ]);
             }
             $required = array_merge($required, [
@@ -975,6 +976,7 @@ jobs:
                 "CommercialBillingInstructionsTest::testInstructionCallerRollback",
                 "CommercialBillingInstructionsTest::testInstructionIndependentWriter",
                 "CommercialBillingInstructionsTest::testInstructionReadCommitFailures",
+                "CommercialBillingInstructionsTest::testInstructionConfirmationExpiryIsAuthenticated",
                 "CommercialAccountNumbersTest::testAccountDeferredCommitFailureRecovers",
                 "CommercialConversionTest::testConversionDeferredCommitFailureRecovers",
                 "CommercialRecordEditsTest::testRecordEditDeferredCommitFailureRecovers",
