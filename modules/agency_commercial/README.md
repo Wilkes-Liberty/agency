@@ -79,3 +79,8 @@ explicit identity, signed-document, account and evidence adapters. It creates no
 users or payment instructions. Exact retries retain the original receipt;
 current access and client eligibility still apply. See
 [Opportunity conversion](../../docs/OPPORTUNITY_CONVERSION.md).
+
+`RecordEdits` supplies mapped revision-checked ordinary edits through explicit
+current-authorization and guarded-save/evidence adapters. It preserves installed
+storage and field allowlists; it registers no replacement service or authority.
+See [the record edit contract](../../docs/RECORD_EDITS.md).

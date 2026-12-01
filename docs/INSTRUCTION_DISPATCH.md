@@ -44,3 +44,38 @@ preserves the original refusal, delivers failed transaction callbacks and leaves
 the connection reusable. MySQL has no deferred-constraint equivalent; that one
 engine-specific case is skipped there while every other dispatch proof runs.
 Response versions are bounded to the signed INT storage range before persistence.
+
+## Replaceable payment adapters
+
+The commercial dispatch contract does not require Moneta. Each adapter returns
+exactly `state`, `reason`, `obligation_id` and `obligation_version`, validated by
+`InstructionOutcome` before persistence. States are `accepted`, `refused`,
+`failed` and `uncertain`. An acceptance names the engine's obligation and its
+positive, signed-INT revision. It does not mean payment or settlement occurred.
+Other states carry a bounded reason and no obligation reference. Arbitrary remote
+messages, credentials and extra fields are refused. Existing reason codes remain
+supported; adapters translate their own failure vocabulary into this contract.
+
+The adapter must bind a remote acceptance to the exact sent instruction and
+version before returning it. It owns endpoint discovery, credentials, wire format,
+response size limits and provider semantics. It must preserve the command key on
+retry and must not turn ambiguous delivery into a definitive pre-send failure.
+The durable store independently binds outcomes to the current claimed attempt.
+
+`Payment/MonetaResponse` is the explicit Moneta wire translator. It validates
+Moneta's instruction reference and version, bounds its obligation reference and
+maps its HTTP/error response into the shared outcome. It performs no network
+request and implements no payment execution or settlement. The older
+`InstructionReleasePolicy::response()` and HTTP-facts release API delegate to it
+for compatibility. New release-policy callers supply an `outcome` array; no
+Moneta response fields or HTTP status are required by that path.
+
+An alternative synthetic adapter with a differently shaped response is exercised
+through real instruction claim, outcome persistence and terminal replay refusal.
+This verifies the contract; it does not qualify another payment provider.
+
+Agency owns merchant invoice creation and lifecycle, including commercial
+corrections. Engines own accepted payment obligations, execution, receipts,
+refunds and settlement facts. A statement, invoice, payment instruction and
+receipt are separate records. Existing hosts retain invoice authority until a
+separately verified transfer; this adapter change moves no invoice records.
