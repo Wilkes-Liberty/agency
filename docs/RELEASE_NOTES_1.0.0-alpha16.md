@@ -34,15 +34,15 @@ See the compiled [changelog](../CHANGELOG.md),
 
 Four review findings were reproduced before correction: stale snapshots,
 case-insensitive identity matches, UID confusion and historical grant ordering.
-Nine portable cases pass54 assertions on Drupal10.6/PostgreSQL16 and
-Drupal11.4/PostgreSQL16/MySQL8.0. PHP standards pass. The corrected retained
-host suite passes165 collected cases /3,205 assertions; its four external
-cases pass separately94 assertions against a fresh disposable identity service,
-without skips. The ontology contract suite passes12 cases /382 assertions on
-Drupal10.6 and11.4. These are source qualification results. The complete supported
-matrix, required checks and review must pass on the final preparation commit;
-its downloaded Composer archive must then match that exact commit and pass the
-applicable host qualification before adoption.
+Nine portable cases pass 54 assertions on Drupal 10.6 with PostgreSQL 16 and
+Drupal 11.4 with PostgreSQL 16 and MySQL 8.0. PHP standards pass. The corrected
+retained host suite collects 165 cases and passes 3,205 assertions; its four
+external cases run separately and pass 94 assertions against a fresh disposable
+identity service, without skips. The ontology contract suite passes 12 cases
+and 382 assertions on Drupal 10.6 and 11.4. These are source qualification
+results. The complete supported matrix, required checks and review must pass
+on the final preparation commit; its downloaded Composer archive must then
+match that exact commit and pass applicable host qualification before adoption.
 
 Host identity binding, current account/profile policy, simulation qualification
 and external transport remain explicit adapters. This release registers no
