@@ -128,6 +128,8 @@ final class OpportunityConversion {
     if (!$query->execute()->fetchField()) {
       throw new \InvalidArgumentException('Conversion record is unavailable.');
     }
+    // A locked read must not reuse a persistent pre-lock snapshot.
+    $this->entities->getStorage($type)->resetCache([$id]);
     $record = $this->entities->getStorage($type)->loadUnchanged($id);
     if (!$record instanceof ContentEntityInterface) {
       throw new \LogicException('Conversion storage returned an invalid record.');
