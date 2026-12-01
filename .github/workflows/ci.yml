@@ -676,6 +676,20 @@ jobs:
               "testAccountLockedEligibilityRefreshesCache",
               "testAccountLockedIdentityRefreshesCache",
             ]);
+            if (str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
+              $required = array_merge($required, [
+                "testInstructionReplayAndCurrentAuthority",
+                "testInstructionExactMoneyAndRetokenedInput",
+                "testInstructionChangedAndExpiredConfirmation",
+                "testInstructionEnrollmentAndSourceOutage",
+                "testInstructionEvidenceRollback",
+                "testInstructionDeferredCommitFailure",
+                "testInstructionCallerRollback",
+                "testInstructionIndependentWriter",
+                "testInstructionReadCommitFailures",
+                "testInstructionConfirmationExpiryIsAuthenticated",
+              ]);
+            }
             $required = array_merge($required, [
               "testRecordSaveGuardCurrentAccess",
               "testRecordSaveGuardStaleRevision",
@@ -730,6 +744,12 @@ jobs:
               $required[] = "testRecordEditDeferredCommitFailureRecovers";
             }
             $required = array_merge($required, [
+              "testInquiryRecordDraftBounds",
+              "testInquiryRecordReferenceAndTransaction",
+              "testInquiryRecordClaimAndAttribution",
+              "testInquiryRecordCurrentAttributionCache",
+              "testInquiryRecordCurrentInbound",
+              "testInquiryRecordEvidenceRollback",
               "testConfiguredInquiryChoicesAndStoredSubject",
               "testInquiryValidationAndHistoricalReceipt",
               "testRemovedInquiryChoicesAreRejected",
@@ -744,6 +764,15 @@ jobs:
             if (str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
               $required = array_merge($required, [
                 "testAccountDeferredCommitFailureRecovers",
+                "testInquiryRecordIndependentWriter",
+                "testBillingReviewReplayAndSubject",
+                "testBillingReviewDenialAndFacts",
+                "testBillingReviewCurrentEvidenceAndReviewer",
+                "testBillingReviewRevocationDuringOutage",
+                "testBillingReviewEvidenceRollback",
+                "testBillingReviewDeferredCommitFailure",
+                "testBillingReviewCallerRollback",
+                "testBillingReviewIndependentWriter",
                 "testPipelineMoveAndStaleRevision",
                 "testPipelineLockedStateRefreshesCache",
                 "testActivityReplayRefreshesCurrentAuthorization",
@@ -953,11 +982,30 @@ jobs:
             $allowedSkips = [];
             if (!str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
               $allowedSkips = [
+                "CommercialBillingInstructionsTest::testInstructionReplayAndCurrentAuthority",
+                "CommercialBillingInstructionsTest::testInstructionExactMoneyAndRetokenedInput",
+                "CommercialBillingInstructionsTest::testInstructionChangedAndExpiredConfirmation",
+                "CommercialBillingInstructionsTest::testInstructionEnrollmentAndSourceOutage",
+                "CommercialBillingInstructionsTest::testInstructionEvidenceRollback",
+                "CommercialBillingInstructionsTest::testInstructionDeferredCommitFailure",
+                "CommercialBillingInstructionsTest::testInstructionCallerRollback",
+                "CommercialBillingInstructionsTest::testInstructionIndependentWriter",
+                "CommercialBillingInstructionsTest::testInstructionReadCommitFailures",
+                "CommercialBillingInstructionsTest::testInstructionConfirmationExpiryIsAuthenticated",
                 "CommercialAccountNumbersTest::testAccountDeferredCommitFailureRecovers",
                 "CommercialConversionTest::testConversionDeferredCommitFailureRecovers",
                 "CommercialRecordEditsTest::testRecordEditDeferredCommitFailureRecovers",
                 "IntakeQuarantineReceiptsTest::testQuarantineDeferredCommitFailureRecovers",
                 "CommercialPipelineWritesTest::testPipelineReasonedBackwardMove",
+                "CommercialInquiryRecordsTest::testInquiryRecordIndependentWriter",
+                "CommercialBillingReviewsTest::testBillingReviewReplayAndSubject",
+                "CommercialBillingReviewsTest::testBillingReviewDenialAndFacts",
+                "CommercialBillingReviewsTest::testBillingReviewCurrentEvidenceAndReviewer",
+                "CommercialBillingReviewsTest::testBillingReviewRevocationDuringOutage",
+                "CommercialBillingReviewsTest::testBillingReviewEvidenceRollback",
+                "CommercialBillingReviewsTest::testBillingReviewDeferredCommitFailure",
+                "CommercialBillingReviewsTest::testBillingReviewCallerRollback",
+                "CommercialBillingReviewsTest::testBillingReviewIndependentWriter",
                 "CommercialPipelineWritesTest::testPipelineMoveAndStaleRevision",
                 "CommercialPipelineWritesTest::testPipelineLockedStateRefreshesCache",
                 "CommercialPipelineWritesTest::testActivityReplayRefreshesCurrentAuthorization",
