@@ -36,13 +36,14 @@ class AccountNumbers {
     private readonly string $bundle,
     private readonly string $field,
     private readonly string $registry,
+    private readonly string $requests,
     private readonly \Closure $authorize,
     private readonly \Closure $eligible,
     private readonly \Closure $prefix,
     private readonly \Closure $evidence,
     private readonly \Closure $identity,
   ) {
-    foreach ([$type, $bundle, $field, $registry] as $name) {
+    foreach ([$type, $bundle, $field, $registry, $requests] as $name) {
       if (!preg_match('/^[a-z][a-z0-9_]{0,62}$/D', $name)) {
         throw new \InvalidArgumentException('Invalid account storage mapping.');
       }
@@ -67,6 +68,7 @@ class AccountNumbers {
       if ($request && $request['profile_uuid'] !== $profile->uuid()) {
         throw new \InvalidArgumentException('This request key already belongs to another profile.');
       }
+      $this->bindRequest($requestKey, $profile->uuid());
       $registered = $this->reservation($profile->uuid());
       $existing = (string) $profile->get($this->field)->value;
       if ($registered) {
@@ -83,6 +85,7 @@ class AccountNumbers {
       $this->assigning[$profile->uuid()] = $number;
       try {
         $profile->set($this->field, $number);
+        $profile->setNewRevision(TRUE);
         $profile->save();
       }
       finally {
@@ -107,8 +110,8 @@ class AccountNumbers {
     $definition = $this->entityTypeManager->getDefinition($this->type);
     $base = $definition->getBaseTable();
     $idKey = $definition->getKey('id');
-    if (!$base || !$idKey) {
-      throw new \LogicException('Account issuance requires durable SQL records.');
+    if (!$base || !$idKey || !$definition->isRevisionable()) {
+      throw new \LogicException('Account issuance requires revisioned SQL records.');
     }
     $query = $this->database->select($base, 'p')->fields('p', [$idKey])->condition($idKey, $profileId);
     $query->forUpdate();
@@ -164,6 +167,21 @@ class AccountNumbers {
   public function assertSave(ContentEntityInterface $profile): void {
     if ($profile->getEntityTypeId() !== $this->type || $profile->bundle() !== $this->bundle || !$profile->hasField($this->field)) {
       return;
+    }
+    // SQL content storage opens the save transaction before presave hooks.
+    // Hold the same row lock as issuance until that enclosing save commits.
+    if (!$this->database->inTransaction()) {
+      throw new \LogicException('Account save guards require the save transaction.');
+    }
+    if (!$profile->isNew()) {
+      $definition = $this->entityTypeManager->getDefinition($this->type);
+      $query = $this->database->select($definition->getBaseTable(), 'p')
+        ->fields('p', [$definition->getKey('id')])
+        ->condition($definition->getKey('id'), $profile->id());
+      $query->forUpdate();
+      if (!$query->execute()->fetchField()) {
+        throw new \LogicException('The saved account record is unavailable.');
+      }
     }
     $original = $profile->isNew() ? NULL : $this->entityTypeManager->getStorage($this->type)->loadUnchanged($profile->id());
     if ($original !== NULL && !$original instanceof ContentEntityInterface) {
@@ -239,6 +257,24 @@ class AccountNumbers {
       IntakeTransaction::rollBack($this->database, $transaction);
       throw new \RuntimeException('Legacy account numbers conflict; reconcile before installation.');
     }
+  }
+
+  /**
+   * Binds every successful actor/request key, including repeat assignments.
+   */
+  private function bindRequest(string $key, string $uuid): void {
+    $bound = $this->database->select($this->requests, 'r')->fields('r', ['subject_uuid'])
+      ->condition('request_key', $key)->execute()->fetchField();
+    if ($bound !== FALSE) {
+      if ($bound !== $uuid) {
+        throw new \InvalidArgumentException('This request key belongs to another subject.');
+      }
+      return;
+    }
+    $this->database->insert($this->requests)->fields([
+      'request_key' => $key,
+      'subject_uuid' => $uuid,
+    ])->execute();
   }
 
   /**

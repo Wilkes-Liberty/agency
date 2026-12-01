@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Drupal\Tests\agency\Kernel;
 
 use Drupal\agency_commercial\AccountNumbers;
+use Drupal\Core\Database\DatabaseExceptionWrapper;
+use Drupal\Core\Entity\RevisionableStorageInterface;
 use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Entity\EntityStorageException;
 use Drupal\KernelTests\KernelTestBase;
@@ -78,13 +80,20 @@ final class CommercialAccountNumbersTest extends KernelTestBase {
         'request' => ['idempotency_key'],
       ],
     ]);
+    $db->schema()->createTable('account_requests', [
+      'fields' => [
+        'request_key' => ['type' => 'varchar', 'length' => 64, 'not null' => TRUE],
+        'subject_uuid' => ['type' => 'varchar', 'length' => 128, 'not null' => TRUE],
+      ],
+      'primary key' => ['request_key'],
+    ]);
     $db->schema()->createTable('account_evidence', [
       'fields' => ['subject_id' => ['type' => 'int', 'not null' => TRUE]],
     ]);
     $this->writer = new AccountNumbers(
       $db, $this->container->get('entity_type.manager'),
       $this->container->get('current_user'), $this->container->get('datetime.time'),
-      'entity_test_rev', 'entity_test_rev', 'account_number', 'account_registry',
+      'entity_test_rev', 'entity_test_rev', 'account_number', 'account_registry', 'account_requests',
       fn() => $this->allowed,
       static fn(ContentEntityInterface $record): bool => (int) $record->get('user_id')->target_id > 0,
       static fn(): string => 'ACCT-',
@@ -141,6 +150,66 @@ final class CommercialAccountNumbersTest extends KernelTestBase {
   }
 
   /**
+   * Every successful key binds the subject, including an already issued one.
+   */
+  public function testAccountSecondSuccessfulKeyCannotChangeSubject(): void {
+    $first = $this->record();
+    $other = $this->record();
+    $number = $this->writer->issue((int) $first->id(), 'synthetic-request-0001');
+    $this->assertSame($number, $this->writer->issue((int) $first->id(), 'synthetic-request-0002'));
+    try {
+      $this->writer->issue((int) $other->id(), 'synthetic-request-0002');
+      $this->fail('A successful second key must remain bound to its subject.');
+    }
+    catch (\RuntimeException) {
+      $this->assertSame(1, $this->rows('account_registry'));
+      $this->assertTrue($this->reload($other)->get('account_number')->isEmpty());
+    }
+  }
+
+  /**
+   * Issuance creates a revision and does not rewrite the pre-issuance value.
+   */
+  public function testAccountIssuancePreservesPriorRevision(): void {
+    $record = $this->record();
+    $revision = $record->getRevisionId();
+    $number = $this->writer->issue((int) $record->id(), 'synthetic-request-0001');
+    $current = $this->reload($record);
+    $this->assertNotSame($revision, $current->getRevisionId());
+    $storage = $this->container->get('entity_type.manager')->getStorage('entity_test_rev');
+    $this->assertInstanceOf(RevisionableStorageInterface::class, $storage);
+    $prior = $storage->loadRevision($revision);
+    $this->assertInstanceOf(ContentEntityInterface::class, $prior);
+    $this->assertTrue($prior->get('account_number')->isEmpty());
+    $this->assertSame($number, $current->get('account_number')->value);
+  }
+
+  /**
+   * A presave check holds the issuance lock through the enclosing save.
+   */
+  public function testAccountOrdinarySaveExcludesConcurrentIssuance(): void {
+    $record = $this->record();
+    $db = $this->container->get('database');
+    $transaction = $db->startTransaction();
+    $this->writer->assertSave($record);
+    $options = $db->getConnectionOptions();
+    $class = $db::class;
+    $competing = new $class($class::open($options), $options);
+    $competing->query($db->driver() === 'pgsql' ? "SET lock_timeout = '100ms'" : 'SET innodb_lock_wait_timeout = 1');
+    try {
+      $competing->query('SELECT id FROM {entity_test_rev} WHERE id = :id FOR UPDATE', [':id' => $record->id()]);
+      $this->fail('Issuance must wait until the ordinary save commits.');
+    }
+    catch (DatabaseExceptionWrapper) {
+      $this->assertSame(0, $this->rows('account_registry'));
+    }
+    finally {
+      $transaction->rollBack();
+    }
+    $this->assertSame((string) $record->id(), (string) $competing->query('SELECT id FROM {entity_test_rev} WHERE id = :id FOR UPDATE', [':id' => $record->id()])->fetchField());
+  }
+
+  /**
    * Failed evidence cannot leave an assignment or reservation behind.
    */
   public function testAccountEvidenceFailureRollsBackAndRetries(): void {
@@ -153,6 +222,7 @@ final class CommercialAccountNumbersTest extends KernelTestBase {
     catch (\RuntimeException) {
       $this->assertSame(0, $this->rows('account_registry'));
       $this->assertSame(0, $this->rows('account_evidence'));
+      $this->assertSame(0, $this->rows('account_requests'));
       $this->assertTrue($this->reload($record)->get('account_number')->isEmpty());
     }
     $this->evidenceAvailable = TRUE;
@@ -210,6 +280,13 @@ final class CommercialAccountNumbersTest extends KernelTestBase {
     $this->writer->registerExisting();
     $this->assertSame(' acct-00000002 ', $this->writer->issue((int) $record->id(), 'synthetic-request-0001'));
     $other = $this->record();
+    try {
+      $this->writer->issue((int) $other->id(), 'synthetic-request-0001');
+      $this->fail('A completed request for a legacy account must stay bound.');
+    }
+    catch (\RuntimeException) {
+      $this->assertTrue($this->reload($other)->get('account_number')->isEmpty());
+    }
     $this->assertSame('ACCT-00000003', $this->writer->issue((int) $other->id(), 'synthetic-request-0002'));
     $this->assertSame(2, $this->rows('account_registry'));
   }
@@ -284,6 +361,7 @@ final class CommercialAccountNumbersTest extends KernelTestBase {
       $this->assertSame('Account issuance failed; no assignment was committed.', $error->getMessage());
       $this->assertSame(0, $this->rows('account_registry'));
       $this->assertSame(0, $this->rows('account_evidence'));
+      $this->assertSame(0, $this->rows('account_requests'));
       $cached = $this->container->get('entity_type.manager')->getStorage('entity_test_rev')->load($record->id());
       $this->assertInstanceOf(ContentEntityInterface::class, $cached);
       $this->assertTrue($cached->get('account_number')->isEmpty());
