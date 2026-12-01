@@ -399,8 +399,8 @@ Rollback:
 Proposed gates (operator approves G1, G4, G5 and G7):
 G1 design → G2 expand → G3 shadow (clean reconciliation for 3
 consecutive days, proposed) → G4 rehearsal → G5 cutover → G6 one
-overlap release → G7 removal. G1 design is accepted; this document supplies
-only.
+overlap release → G7 removal. G1 design is accepted; later gates still require
+their own qualification and approval.
 
 ## 8. Threat-model inputs
 
