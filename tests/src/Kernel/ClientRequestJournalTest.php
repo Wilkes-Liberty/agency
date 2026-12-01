@@ -346,6 +346,55 @@ final class ClientRequestJournalTest extends KernelTestBase {
   }
 
   /**
+   * Recovery sees pending evidence committed after the caller's old snapshot.
+   */
+  public function testDenialPendingMarkerUsesCurrentRead(): void {
+    $database = $this->container->get('database');
+    $journal = $this->journal();
+    $id = $journal->prepare('fixture-request-key', $this->payload());
+    $this->pending($id);
+    $database->update($this->tables['grant'])->fields([
+      'state' => 'suspended',
+      'audit_pending' => 1,
+    ])->condition('id', $id)->execute();
+    Database::addConnectionInfo('denial_external', 'default', $database->getConnectionOptions());
+    $other = Database::getConnection('default', 'denial_external');
+    if ($database->driver() === 'mysql') {
+      $database->query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    }
+    $outer = $database->startTransaction();
+    try {
+      // Establish the caller's snapshot before independent denial commits.
+      self::assertSame(1, $this->rowCount('outbox'));
+      $write = $other->startTransaction();
+      for ($i = 0; $i < 101; $i++) {
+        $other->insert($this->tables['outbox'])->fields([
+          'id' => sprintf('committed-%03d', $i),
+          'request_id' => $id,
+          'kind' => 'audit_intent',
+          'state' => 'queued',
+          'payload' => json_encode([
+            'operation' => 'grant.suspended',
+            'metadata' => ['actor_uid' => 8, 'revision_id' => 3, 'decision_at' => 123457],
+          ], JSON_THROW_ON_ERROR),
+        ])->execute();
+      }
+      TransactionScope::commit($write);
+      $journal->drainDenialIntent($id);
+      self::assertSame(101, $this->rowCount('audit'));
+      self::assertSame(1, (int) $this->row('grant', $id)['audit_pending']);
+      $journal->drainDenialIntent($id);
+      self::assertSame(102, $this->rowCount('audit'));
+      self::assertSame(0, (int) $this->row('grant', $id)['audit_pending']);
+      self::assertSame('suspended', $this->row('grant', $id)['state']);
+    }
+    finally {
+      $outer->rollBack();
+      Database::closeConnection('default', 'denial_external');
+    }
+  }
+
+  /**
    * Reviewed numeric payload types cannot collapse into the same retry digest.
    */
   public function testClientRequestExactPayloadTypes(): void {

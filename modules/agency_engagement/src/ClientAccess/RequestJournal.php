@@ -271,9 +271,13 @@ final class RequestJournal {
    * New successful evidence cannot erase an older undelivered denial intent.
    */
   private function refreshAuditPending(string $id): void {
-    $pending = $this->database->select($this->tables['outbox'], 'o')->condition('request_id', $id)
-      ->condition('kind', 'audit_intent')->condition('state', 'queued')->countQuery()->execute()->fetchField();
-    $this->update('grant', $id, ['audit_pending' => (int) ((int) $pending > 0)]);
+    // A caller's MySQL snapshot can predate independently committed intents.
+    // Use a current locking existence read, not a snapshot aggregate.
+    $query = $this->database->select($this->tables['outbox'], 'o')->fields('o', ['id']);
+    $query->condition('request_id', $id)->condition('kind', 'audit_intent')
+      ->condition('state', 'queued')->range(0, 1)->forUpdate();
+    $pending = $query->execute()->fetchField() !== FALSE;
+    $this->update('grant', $id, ['audit_pending' => (int) $pending]);
   }
 
   /**
