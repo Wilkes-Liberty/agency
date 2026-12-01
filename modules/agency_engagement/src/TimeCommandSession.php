@@ -77,12 +77,16 @@ final class TimeCommandSession {
         if (!is_array($result)) {
           throw new \UnexpectedValueException('Invalid private time command result.');
         }
+        $encoded = json_encode($result, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION, 16);
+        if (json_decode($encoded, TRUE, 16, JSON_THROW_ON_ERROR) !== $result) {
+          throw new \UnexpectedValueException('Private time receipt cannot replay exactly.');
+        }
         $this->database->insert($this->receipts)->fields([
           'actor' => $actor,
           'operation' => $operation,
           'retry_key' => $key,
           'digest' => $digest,
-          'result' => json_encode($result, JSON_THROW_ON_ERROR),
+          'result' => $encoded,
         ])->execute();
       }
       TransactionScope::commit($transaction);

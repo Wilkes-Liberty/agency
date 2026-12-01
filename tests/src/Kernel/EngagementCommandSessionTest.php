@@ -214,6 +214,46 @@ final class EngagementCommandSessionTest extends KernelTestBase {
   }
 
   /**
+   * A committed receipt must preserve float types on exact replay.
+   */
+  public function testTimeSessionFloatReceiptReplay(): void {
+    $session = $this->session();
+    $mutation = function (): array {
+      return $this->write() + ['hours' => 1.0];
+    };
+    $first = $session->run('entry_created', 'float-retry', [], $this->authorize(), $mutation);
+    self::assertSame(1.0, $first['hours']);
+    self::assertSame($first, $session->run('entry_created', 'float-retry', [], $this->authorize(), $mutation));
+    self::assertSame(1, $this->storedCount('time_receipts'));
+  }
+
+  /**
+   * Unsupported serialized results cannot commit an unreplayable command.
+   */
+  public function testTimeSessionUnsupportedReceiptRollback(): void {
+    $deep = ['value' => 1];
+    for ($level = 0; $level < 20; $level++) {
+      $deep = ['nested' => $deep];
+    }
+    foreach ([$deep, ['object' => (object) ['value' => 1]]] as $receipt) {
+      try {
+        $this->session()->run('entry_created', 'invalid-receipt', [], $this->authorize(), function () use ($receipt): array {
+          $this->write();
+          return $receipt;
+        });
+        self::fail('An unreplayable receipt committed.');
+      }
+      catch (\JsonException | \UnexpectedValueException) {
+        self::assertSame(0, $this->storedCount('entity_test_rev'));
+        self::assertSame(0, $this->storedCount('time_receipts'));
+        self::assertSame(0, $this->storedCount('time_evidence'));
+      }
+    }
+    $this->executeCommand(key: 'invalid-receipt');
+    self::assertSame(1, $this->storedCount('time_receipts'));
+  }
+
+  /**
    * Installs a scoped command over one explicitly mapped receipt store.
    */
   private function session(): TimeCommandSession {

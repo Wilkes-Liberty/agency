@@ -98,7 +98,10 @@ under that lock, followed by its mutation and required local evidence on the
 same connection. A retry is scoped by actor, operation and opaque key; it does
 not confer access after current authority has been withdrawn. Failed mutations
 or root commits roll back the receipt, records and evidence before resetting
-mapped caches. A caller-owned outer transaction remains provisional: this
+mapped caches. Before committing, receipts must round-trip exactly through the
+same bounded JSON representation used for replay. Float types are preserved;
+objects and results exceeding the supported nesting depth refuse and roll back.
+A caller-owned outer transaction remains provisional: this
 owner releases its savepoint and the caller still owns final commit, rollback
 and associated cache cleanup.
 
