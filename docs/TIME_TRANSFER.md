@@ -1,26 +1,23 @@
 # Time transfer (Slice 4)
 
-Current status (vault, 2026-11-18): Slice 4 G1 is accepted (vault#1007,
-D1–D9). Expand remains at `legacy`. Record types stay unregistered until
-G2. This document's "proposed design" header is historical; where it
-conflicts with the vault plan, the vault plan wins.
+Status: **accepted Slice 4 design; implementation and migration qualification
+remain incomplete**. The accepted source contract preserves exact integer
+seconds and revisionable time sessions. Internal engagements may lack a client
+organization. Existing assignment flags do not establish participant consent
+or an offered/accepted history. Statement snapshots preserve their actual source
+identity and frozen content; they do not imply invoice or payment settlement.
 
-Status: **proposed design**. This is not an implementation contract and is
-not a slice-design (G1) approval. No `agency_*` record types, services,
-routes or copier plugins are registered by this change. The source inventory
-and its verification receipts belong to the installing host's migration record.
-See the [draft ontology](ONTOLOGY.md) and [migration contract](MIGRATION.md).
-The authority states are `legacy`, `shadow`, `agency` and `removed`.
-ID-preserving transfer requires copying into tenant-neutral
-`agency_*` types with a lineage map. Slice 4 expand still waits on Slice 2
-and Slice 3 cutover and on a later operator G1 for this slice.
+Record types remain unregistered until G2 expand and its required security and
+qualification checks. Design acceptance does not authorize shadow writes,
+real-data migration, a production authority change or host removal. The
+remaining proposed details below must not override these accepted source
+constraints. Host source and runtime consumers require current qualification
+for each installation.
 
-The document distinguishes **observed** Agency behavior in this package
-from **proposed** Slice 4 transfer. Source inventory must be refreshed against
-the host being migrated. Draft ontology names
-are in `ontology/ontology.yml`; they are not an implementation contract
-until G1. Host source and runtime consumers remain **unverified** until the installing
-host completes their qualification.
+See the [ontology](ONTOLOGY.md) and [migration contract](MIGRATION.md).
+Authority remains `legacy`; later states are `shadow`, `agency` and `removed`.
+ID-preserving transfer requires separate tenant-neutral Agency types and a
+qualified lineage map. This document registers no records or copier plugins.
 
 No tenant name, policy period, operating record or credential belongs in
 this package. Host identity, File Gate, Field Guard and Audit Chain remain
@@ -38,8 +35,8 @@ not ontology machine names or evidence of runtime authority.
 | --- | --- | --- | --- |
 | S4-L1 Engagement | Host `chronicle_time` content entity `wl_time_engagement` | Agency engagement (`agency_engagement`, proposed `agency_engagement` submodule) | Agreed work container. Links to a client organization (Slice 3). Not a Discovery relationship and not a CRM opportunity. |
 | S4-L2 Assignment | Host `chronicle_time` content entity `wl_time_assignment` | Agency assignment (`agency_assignment`) | Per-engagement assignment decides who may record versus review. Observed host rule: an administrator flag does not shortcut those checks. Assignment is not roster membership and not an access grant. |
-| S4-L3 Time entry | Host `chronicle_time` content entity `wl_time_entry` | Agency time entry (`agency_time_entry`) | Minutes and billable flags are financial. An entry belongs to one assignment. |
-| S4-L4 Time session | Host `chronicle_time` content entity `wl_time_session` | Agency time session (`agency_time_session`) | Open/closed/void timer. Draft ontology marks this type non-revisionable. |
+| S4-L3 Time entry | Host `chronicle_time` content entity `wl_time_entry` | Agency time entry (`agency_time_entry`) | Exact integer seconds and billable flags are financial. An entry belongs to one assignment. |
+| S4-L4 Time session | Host `chronicle_time` content entity `wl_time_session` | Agency time session (`agency_time_session`) | Revisionable open/closed/void timer. Preserve every source revision and enforce one open timer per contributor. |
 | S4-L5 Time submission | Host `chronicle_time` content entity `wl_time_submission` | Agency time submission (`agency_time_submission`) | Bundles entries for review. Approval history is preserved exactly. Acceptance is not settlement. |
 | S4-L6 Statement snapshots and invoice drafts | Host `chronicle_time` (pinned/approved snapshots) plus merchant invoice drafts | Agency statement (`agency_statement`) for snapshots; merchant invoice lifecycle belongs to Agency; current host drafts remain authoritative until verified transfer | Ontology `agency_statement` has no `legacy_sources` yet. Statements remain distinct from invoices; payment execution remains independent. |
 | S4-L7 Client membership and eligibility policy | Host `chronicle_client_auth` | Agency policy; authentication and tenant identity wiring stay shared | Depends on Slice 3 client organizations and on engagement/assignment access. Placement was reviewed in the Slice 2 threat model and left open in [Workforce transfer](WORKFORCE_TRANSFER.md) §10.5. Distinct from Slice 2 roster `agency_membership`. |
@@ -58,20 +55,20 @@ commands do not create Discovery, workforce or CRM authority.
 
 ## 2. Target object types and actions
 
-Proposed ontology subset. Draft v0.1.0 machine names are in
-`ontology/ontology.yml` after agency#25. They remain draft: Slice 4 G1
-is still required before expand uses them as an implementation contract.
+Accepted type set with proposed, unregistered implementations. Machine names
+are in `ontology/ontology.yml`. G2 must preserve the accepted source contracts
+before registering durable providers.
 Existing Discovery storage names are observed and must not be reused as
 engagement or time paths. This document does not add record types.
 
 | Proposed object | Observed related storage | Slice 4 role |
 | --- | --- | --- |
-| Engagement (`agency_engagement`) | Host `wl_time_engagement` | Agreed work container. Organization link is required. Lifecycle proposed: `agreed`, `active`, `completed`, `cancelled`. |
+| Engagement (`agency_engagement`) | Host `wl_time_engagement` | Agreed work container. Internal engagements may have no client organization; client bindings require review. Lifecycle proposed: `agreed`, `active`, `completed`, `cancelled`. |
 | Assignment (`agency_assignment`) | Host `wl_time_assignment` | Offer/accept against one engagement and one person. Not roster membership. Not an access grant. Lifecycle proposed: `offered`, `accepted`, `declined`, `completed`. |
-| Time entry (`agency_time_entry`) | Host `wl_time_entry` | Assignment-scoped minutes and billable flag. Lifecycle proposed: `drafted`, `submitted`, `accepted`, `rejected`. |
-| Time session (`agency_time_session`) | Host `wl_time_session` | Open timer against an assignment. Draft ontology: not revisionable. Lifecycle proposed: `open`, `closed`, `void`. |
+| Time entry (`agency_time_entry`) | Host `wl_time_entry` | Exact integer seconds and billable flag; never round source duration to minutes. Lifecycle proposed: `drafted`, `submitted`, `accepted`, `rejected`. |
+| Time session (`agency_time_session`) | Host `wl_time_session` | Revisionable timer with one open session per contributor, including across assignments. Lifecycle proposed: `open`, `closed`, `void`. |
 | Time submission (`agency_time_submission`) | Host `wl_time_submission` | Review bundle for a period. Approval of a submission is not settlement. Lifecycle proposed: `submitted`, `accepted`, `rejected`. |
-| Statement (`agency_statement`) | Host pinned/approved snapshots (store **unverified** from this checkout) | Snapshot of accepted submissions. Payment stays outside Agency. Lifecycle proposed: `issued`, `accepted`, `disputed`, `settled`. |
+| Statement (`agency_statement`) | Host statement-kind rows in `wl_time_document` (serial ID, no source UUID or VID) | Frozen approved-entry revision snapshots. Import as issued with exact body/source bytes and verified client anchors. Do not infer monetary amount, currency or settlement from a statement. |
 | Client membership (name open, §10.3) | Host `chronicle_client_auth` membership/eligibility (stores **unverified**) | Eligibility to see or act on a client organization. Not Slice 2 roster `agency_membership` (legacy source `chronicle_personnel`). Not a Drupal role grant. |
 | Commercial feed projections | Host `chronicle_api` business feeds | Allowlisted reads. No durable Agency entity. Host keeps HTTP transport. |
 
@@ -83,7 +80,7 @@ Proposed actions (ontology placeholders; no service yet):
 | `acceptAssignment` | Entitled principal | Moves `offered` → `accepted`. Acceptance is not settlement and not a roster write. |
 | `submitTime` | Entitled principal | Submits the actor's own entries for a period. Entries in the submission must belong to the actor. |
 | `acceptTimeSubmission` | Eligible coordinator | Accepts or rejects a submission. Optional host reviewer-approval policy. Does not move money. |
-| `issueStatement` | Eligible coordinator | Snapshots accepted submissions. Payment stays outside Agency. |
+| `issueStatement` | Eligible coordinator | Freezes approved entry revisions and their exact presentation. Does not infer submission joins or payment facts. |
 
 Proposed reads (host transport, Agency projection):
 
@@ -129,9 +126,9 @@ Slice 4 adds the converse and the settlement wall:
   review, statement issue or client-membership grant.
 - Client membership never mints a broad employee or client Drupal role.
   Subject-binding and deny semantics stay exact.
-- Statement `settled` is a snapshot state. The payment engine remains
-  the authority for payment requests, provider acceptance and confirmed
-  settlement.
+- An issued statement is not evidence of monetary settlement or a dispute.
+  Payment engines remain authoritative for payment execution and confirmation;
+  statement transfer must not synthesize those states.
 - Shared Person or Organization rows, when introduced by earlier
   slices, are links only. Authorization is recomputed from the
   assignment-scoped or membership-scoped entitlement on every read.
@@ -211,12 +208,12 @@ package does not ship them here.
 
 | Legacy store (plan) | Proposed Agency type | Proposed copier plugin id | Preservation | Marking default until field map exists |
 | --- | --- | --- | --- | --- |
-| `wl_time_engagement` | `agency_engagement` | `time_engagement` | Integer id, UUID, revision ids, timestamps, revision authorship, organization reference, status, title | `internal`; unmapped field fails the batch |
+| `wl_time_engagement` | `agency_engagement` | `time_engagement` | Integer id, UUID, revision ids, timestamps, revision authorship, actual client binding (including valid absence for internal work), status, title | `internal`; unmapped field fails the batch |
 | `wl_time_assignment` | `agency_assignment` | `time_assignment` | Same identity fields; engagement and person references; record-versus-review capability | `internal` |
-| `wl_time_entry` | `agency_time_entry` | `time_entry` | Same identity fields; assignment reference; minutes; billable; status | `financial` for minutes and billable |
-| `wl_time_session` | `agency_time_session` | `time_session` | Integer id, UUID, timestamps, assignment reference, started/ended, status. Draft ontology: no revision id to preserve | `internal` |
+| `wl_time_entry` | `agency_time_entry` | `time_entry` | Same identity fields; assignment reference; exact integer seconds; billable; status | `financial` for seconds and billable |
+| `wl_time_session` | `agency_time_session` | `time_session` | Integer id, UUID, every revision id, revision author/time metadata, contributor and assignment references, started/ended, status | `internal` |
 | `wl_time_submission` | `agency_time_submission` | `time_submission` | Same identity fields; period bounds; status; **approval history exactly** | `internal`; reviewer notes `confidential` if present |
-| Pinned/approved statement snapshots | `agency_statement` | `time_statement` only if a durable host source exists | Snapshot totals, currency, linked accepted submissions | `financial` for total and currency |
+| `wl_time_document`, statement-kind rows only | `agency_statement` | `time_statement` | Original serial id, actor/time, exact body and source-list bytes, ordered entry IDs/VIDs, engagement membership set, verified client user/Profile anchors and immutable challenge receipts | Frozen source quantities `financial`, raw snapshots `confidential`, subject anchors `personal`; every property/history needs qualification |
 | Merchant invoice drafts | none in this package | none | Agency domain; retained host authority pending verified transfer | `financial` if a later slice copies them |
 | Client membership / eligibility rows | Client-membership object or policy store (§10.3) | `client_membership` only if durable rows exist | id/UUID/revision if the host store is an entity; subject binding; organization; eligibility | `personal` for person; `internal` for eligibility |
 | Business feed consumers | Host transport over Agency projection | none | Response contracts unchanged | Per property |
@@ -235,6 +232,19 @@ Rules:
 - Private files stay under File Gate. File bytes are not copied.
 - Synthetic fixtures only. No live engagements, time rows, statements
   or credentials in this repository.
+
+Statement source rows have no UUID or revision ID. Target identifiers are
+allocated once in the same transaction as lineage keyed by source namespace,
+kind and serial id; they must never be reported as source identifiers. Reserve
+the shared serial namespace against invoice-kind occupancy. Preserve each
+`wl_time_challenge` receipt's id, actor, retry key, digest, reason and time.
+The inverse rebuilds exact source/body bytes and membership rows; it never
+issues, sends, deletes or reclassifies an invoice. Historical/deleted entry
+references require a reviewed retention policy. Each client projection,
+reviewer read and direct read/challenge door keeps its existing authorization
+policy; do not silently apply one door's stricter predicates to another.
+The remaining proposed statement ontology fields are not permission to infer
+monetary values or settled/disputed history from these source snapshots.
 
 Record the exact table, field, route, service and test inventory in the host
 migration record. Verify current source and runtime consumers before expansion;
@@ -257,9 +267,9 @@ different UUID fails the run; the copier does not renumber.
 | `wl_time_engagement` | Destination `agency_engagement` id/UUID/revision free or already the same lineage pair. |
 | `wl_time_assignment` | Same, plus the referenced engagement and person ids already have lineage or are in the same run's planned set. |
 | `wl_time_entry` | Same, plus the referenced assignment is planned or already copied. |
-| `wl_time_session` | Same on id/UUID only (not revisionable). Overlapping open sessions for one assignment fail closed rather than merge. |
+| `wl_time_session` | Same on id/UUID and every revision id. Overlapping open sessions for one contributor, including across assignments, fail closed rather than merge. |
 | `wl_time_submission` | Same, plus every bundled entry id is planned or already copied. |
-| Statement snapshots | Same if a source exists; refuse if a snapshot total cannot be reproduced from linked accepted submissions. |
+| Statement snapshots | Preserve the source serial id; reserve its namespace shared with invoice-kind rows. Allocate target-only UUID/first VID once with table lineage. Verify exact frozen body/source bytes, ordered entry IDs/VIDs, integer-second quantities and client anchors; never reconstruct from current heads or require submission joins. |
 | Client membership | Same if the host store is an entity. Duplicate subject+organization active rows fail closed. |
 
 #### Reference retargeting
@@ -270,12 +280,12 @@ must retarget entity-type names, routes and serialized references from
 
 | Source | References that must move |
 | --- | --- |
-| `wl_time_engagement` | Organization id/UUID (Slice 3 `agency_organization` or host CRM contact until S3 cutover); routes that embed the engagement id; serialized entity-type strings in queues, state and config. |
+| `wl_time_engagement` | Reviewed client organization binding when present; retain valid absent binding for internal engagements; routes that embed the engagement id; serialized entity-type strings in queues, state and config. |
 | `wl_time_assignment` | Engagement and person references; record/review capability fields; routes and deep links that start a timer from an engagement. |
 | `wl_time_entry` | Assignment reference; submission join rows; any serialized field that names `wl_time_entry`. |
-| `wl_time_session` | Assignment reference; tracker attribution tokens (opaque; do not decode into identity). |
+| `wl_time_session` | Contributor and assignment references in every revision; tracker attribution tokens (opaque; do not decode into identity). |
 | `wl_time_submission` | N:M entry join; reviewer/actor hashes; approval-history rows that name the legacy type. |
-| Statement snapshots | N:M submission join; engagement grouping; currency/total fields. |
+| Statement snapshots | Ordered historical entry IDs/VIDs, engagement membership set, verified client user/Profile anchors and challenge receipt document/actor references. Preserve original raw source/body bytes alongside any validated typed projection. |
 | Client membership | Person/subject and organization references; eligibility policy keys; authmap remains host-owned and is not retargeted to an Agency user. |
 | Feeds | Projection property paths; not a row copy. Host routes stay; payload type names change when sources are Agency-authoritative. |
 
@@ -291,12 +301,12 @@ rewritten.
 
 | Source | Reconciliation extras |
 | --- | --- |
-| `wl_time_engagement` | Count parity; status digest; organization-reference integrity. |
+| `wl_time_engagement` | Count parity; status digest; reviewed client-binding integrity and valid absent internal bindings. |
 | `wl_time_assignment` | Count parity; engagement and person integrity; record-versus-review access-decision parity for the same principal token. |
-| `wl_time_entry` | Count parity; minutes/billable financial digest; assignment integrity. |
-| `wl_time_session` | Count parity; open/closed/void digest; no two open sessions for the same assignment after copy. |
+| `wl_time_entry` | Count parity; seconds/billable financial digest; assignment integrity. |
+| `wl_time_session` | Count and revision-history parity; open/closed/void digest; no two open sessions for the same contributor after copy, including across assignments. |
 | `wl_time_submission` | Count parity; **approval-history exactness**; period bounds; entry-join integrity. |
-| Statement snapshots | Snapshot byte-or-field digest; linked submission set; totals. |
+| Statement snapshots | Exact body/source-byte digests, ordered historical entry ID/VID list, engagement membership set, original actor/time, verified client anchors and exact integer-second quantities/formulas. Challenge receipts and each existing read/challenge door retain their source meaning. No inferred money or submission joins. |
 | Client membership | Count parity; subject-binding parity; deny-semantics parity (missing and existing identifiers stay identical). |
 | Feeds | Frozen host fixture parity after sources cut over; not a row digest. |
 
@@ -351,8 +361,7 @@ side fails):
 4. Time-entry draft/update after the legacy entry write.
 5. `submitTime` after the legacy submission and entry-status write.
 6. `acceptTimeSubmission` after the legacy approval-history write.
-7. `issueStatement` after the legacy snapshot write, if that store
-   exists.
+7. `issueStatement` after the statement-kind `wl_time_document` snapshot write.
 8. Client-membership grant/end after the legacy membership write.
 
 Feeds are reads. They do not shadow-write source records.
@@ -363,11 +372,14 @@ cutover):
 - Count parity: engagements, assignments, entries, sessions,
   submissions, statement snapshots, membership rows, File Gate
   references if any.
-- Per-field digests for financial properties (minutes, billable, totals,
-  currency).
-- Reference integrity: engagement → organization; assignment →
-  engagement + person; entry/session → assignment; submission ↔
-  entries; statement ↔ submissions; membership → person + organization.
+- Per-field digests for actual financial source properties: exact seconds,
+  billable and statement used/included/remaining seconds. Do not invent
+  monetary totals or currency.
+- Reference integrity: engagement → reviewed client organization when applicable
+  (valid internal absence preserved); assignment → engagement + person;
+  entry/session → contributor + assignment; submission ↔ entries; statement →
+  historical entry revisions + engagement membership + verified client anchors;
+  membership → person + organization.
 - Access-decision parity: a principal entitled only to record cannot
   review; a reviewer cannot record on an assignment they do not hold;
   an administrator flag does not shortcut assignment checks; a
@@ -402,8 +414,8 @@ Rollback:
 Proposed gates (operator approves G1, G4, G5 and G7):
 G1 design → G2 expand → G3 shadow (clean reconciliation for 3
 consecutive days, proposed) → G4 rehearsal → G5 cutover → G6 one
-overlap release → G7 removal. This document is proposed G1 material
-only.
+overlap release → G7 removal. G1 design is accepted; later gates still require
+their own qualification and approval.
 
 ## 8. Threat-model inputs
 
@@ -413,13 +425,13 @@ design:
 | ID | Abuse case | Boundary | Proposed mitigation |
 | --- | --- | --- | --- |
 | S4-T1 | Assignment grants a Discovery workspace or roster membership | Entitlement | Separate types, commands and tables; denial tests both directions |
-| S4-T2 | Accepted time is treated as settlement or moves money | Settlement wall | `acceptTimeSubmission` and `issueStatement` do not call the payment engine; statement `settled` is a snapshot state |
+| S4-T2 | Accepted time is treated as settlement or moves money | Settlement wall | `acceptTimeSubmission` and `issueStatement` do not call the payment engine; an issued statement does not imply settlement |
 | S4-T3 | Cross-person time read or submit | Assignment | Fresh assignment entitlement on every read/write; foreign entries refused on submit |
 | S4-T4 | Cross-tenant engagement or membership read | Tenant | Tenant from the authenticated principal, never from a tool argument |
 | S4-T5 | Administrator role shortcuts record/review checks | Assignment | Preserve the host rule that admin is not a bypass; parity tests |
 | S4-T6 | Client membership mints an employee or client role | Membership | Policy-only move; no role grant; subject-binding deny tests |
 | S4-T7 | Privilege inheritance through shared Person or Organization | Links | Links are not grants; Field Guard remains on coordinator paths |
-| S4-T8 | Migration-time exposure of financial or personal fields | Markings | Unmapped marking fails the batch; minutes/billable/totals are `financial` |
+| S4-T8 | Migration-time exposure of financial or personal fields | Markings | Unmapped marking fails the batch; exact source seconds and billable are `financial`; snapshots and bindings retain their reviewed protection |
 | S4-T9 | Replay or double submit creates a second submission | Ceremony | Idempotency key plus consume-once under row lock; second run is a no-op |
 | S4-T10 | Statement rewrite of historical approval | Snapshots | Approval history and snapshots copy exactly; historical Audit Chain rows are never rewritten |
 | S4-T11 | Commercial feed smuggles Discovery, invitation or payment facts | Projection | Allowlist intersection; unknown fields ignored |
@@ -441,11 +453,11 @@ host acceptance receipt.
 
 | Legacy scope | Behavioral cases to port | Agency or host-adapter destination |
 | --- | --- | --- |
-| `chronicle_time` engagement | Create/update preserves id/UUID/revision; organization link required; cancelled/completed are terminal | Engagement actions + migrate reconciliation |
+| `chronicle_time` engagement | Create/update preserves id/UUID/revision; client binding required where applicable; valid absent internal bindings preserved; mapped terminal states remain terminal | Engagement actions + migrate reconciliation |
 | `chronicle_time` assignment | Record versus review is assignment-scoped; administrator flag does not shortcut; offer creates no access grant | `offerAssignment` / `acceptAssignment` + access-decision parity |
-| `chronicle_time` entry/session | Timer open/close/void; drafted entry minutes/billable; session is not a submission | Time session/entry writes + migrate |
+| `chronicle_time` entry/session | Timer open/close/void; drafted entry seconds/billable; session is not a submission | Time session/entry writes + migrate |
 | `chronicle_time` submission | Submit consumes drafted entries once; foreign entries refused; approval history exact; acceptance is not settlement | `submitTime` / `acceptTimeSubmission` |
-| `chronicle_time` statements | Pinned/approved snapshot grouped by engagement; totals match accepted unbilled work; snapshot is not an invoice | `issueStatement` + payment-engine boundary tests |
+| `chronicle_time` statements | Exact frozen body/source bytes, historical approved entry IDs/VIDs, integer-second quantities, engagement membership, verified client anchors and challenge receipts; snapshot is not an invoice | `issueStatement` + payment-engine boundary tests |
 | `chronicle_client_auth` membership | Subject-binding; deny semantics for missing and existing identifiers; no broad employee or client role grant | Client-membership policy + host auth adapter |
 | `chronicle_api` business feeds | Allowlisted commercial-account fixtures stay green; Discovery and payment facts absent | Host transport + Agency projection |
 | Host identity / private files | Identity deactivation and rebinding deny time reads; File Gate UUID still authorizes delivery | Existing identity adapter + File Gate, not copied |
@@ -458,8 +470,8 @@ Slice 2 suites. Slice 4 design must not change their outcomes.
 This list is proposed, not a G-gate checklist that records approval.
 
 1. Confirm `agency_*` engagement/time types with ID-preserving copy and
-   lineage. The copy method is settled; G1 still chooses the type set
-   and submodule name.
+   lineage. The copy method, type set and owning submodule are accepted; current
+   source mappings and protected target storage still need qualification.
 2. Whether Slice 4 is one authority-register row (`engagement`) or
    three (`engagement`, `client_membership`, `commercial_feed`).
    Machine names `legacy` / `shadow` / `agency` / `removed` are already
@@ -474,9 +486,9 @@ This list is proposed, not a G-gate checklist that records approval.
 5. Commercial-feed audiences and cutover: wait until Slice 2, Slice 3
    and engagement sources are `agency`, or allow a read adapter earlier
    that still treats host rows as authority.
-6. Time-session revision policy: keep the draft ontology's
-   non-revisionable session, or preserve host revisions if the ledger
-   shows `wl_time_session` is revisionable (host PHP unverified).
+6. Time-session history is settled: preserve every source revision and its
+   author/time metadata. Qualify one open timer per contributor, including
+   across assignments; a source timer is not a revisionless target.
 7. Public refusal strings for cross-person submit and closed
    assignments: preserve host strings via the host adapter, or adopt
    Discovery's closed/`not_found` shape.
@@ -488,6 +500,6 @@ This list is proposed, not a G-gate checklist that records approval.
 
 No record types, services, routes, permissions, configuration schema,
 copier plugins or unregistered PHP scaffolding. Expand implements the
-ontology subset after Slice 4 G1 and after the source domains this
-slice depends on (workforce identity/person links and client
-organizations) are designed.
+accepted ontology subset after its required security and qualification
+checks, preserving reviewed workforce identity/person links and client
+organization bindings. Source authority stays legacy until later gates pass.

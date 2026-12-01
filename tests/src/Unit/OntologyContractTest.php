@@ -187,6 +187,37 @@ final class OntologyContractTest extends TestCase {
   }
 
   /**
+   * A 61-second source entry cannot be transferred as integer minutes.
+   */
+  public function testTimeEntryContractPreservesExactSeconds(): void {
+    $entry = $this->objectsByMachineName(
+      $this->loadYaml('ontology/ontology.yml'),
+    )['agency_time_entry'];
+    $properties = array_column($entry['properties'], NULL, 'name');
+    $this->assertArrayHasKey('seconds', $properties);
+    $this->assertSame('integer', $properties['seconds']['type']);
+    $this->assertSame('financial', $properties['seconds']['marking']);
+    $this->assertArrayNotHasKey('minutes', $properties);
+    $this->assertSame('proposed', $entry['status']);
+  }
+
+  /**
+   * A revisionless target would lose an existing timer's revision history.
+   */
+  public function testTimeSessionContractPreservesRevisionHistory(): void {
+    $session = $this->objectsByMachineName(
+      $this->loadYaml('ontology/ontology.yml'),
+    )['agency_time_session'];
+    $this->assertTrue($session['revisionable']);
+    $this->assertTrue($session['identifiers']['revision_id']);
+    $properties = array_column($session['properties'], NULL, 'name');
+    $this->assertArrayHasKey('revision_id', $properties);
+    $this->assertSame('integer', $properties['revision_id']['type']);
+    $this->assertSame('internal', $properties['revision_id']['marking']);
+    $this->assertSame('proposed', $session['status']);
+  }
+
+  /**
    * Each rule has a fixture that fails that rule.
    */
   public function testInvalidFixturesFailNamedRules(): void {
