@@ -37,11 +37,11 @@ final class SharedIdentityStorage extends OperationSqlContentEntityStorage {
   protected UuidInterface $uuidGenerator;
 
   /**
-   * Revision IDs this storage assigned earlier in the request, keyed by UUID.
+   * Active save scopes and their assigned revisions, bound to the exact object.
    *
-   * @var array<string, int>
+   * @var \WeakMap<\Drupal\Core\Entity\EntityInterface, array{depth: int, revision: int|null}>|null
    */
-  protected array $assignedRevisions = [];
+  protected ?\WeakMap $saveScopes = NULL;
 
   /**
    * {@inheritdoc}
@@ -58,8 +58,24 @@ final class SharedIdentityStorage extends OperationSqlContentEntityStorage {
    * Rolls back allocation and records on exceptions and hook errors.
    */
   public function save(EntityInterface $entity) {
+    $this->saveScopes ??= new \WeakMap();
+    $scope = $this->saveScopes[$entity] ?? ['depth' => 0, 'revision' => NULL];
+    $scope['depth']++;
+    $this->saveScopes[$entity] = $scope;
     $transaction = $this->database->startTransaction();
     try {
+      if ($entity instanceof ContentEntityInterface && !$entity->isNew()
+        && $entity->getRevisionId() !== NULL
+        && (int) $entity->getRevisionId() !== (int) $entity->getLoadedRevisionId()
+        && (int) $entity->getRevisionId() !== $scope['revision']) {
+        throw new EntityStorageException('allocation_explicit_identity');
+      }
+      // Core updates the loaded revision only after post-save hooks return.
+      // A nested save of this same object already owns the persisted revision.
+      if ($entity instanceof ContentEntityInterface && $scope['depth'] > 1
+        && $scope['revision'] === (int) $entity->getRevisionId()) {
+        $entity->updateLoadedRevisionId();
+      }
       $result = parent::save($entity);
       TransactionBoundary::commit($transaction);
       return $result;
@@ -68,6 +84,15 @@ final class SharedIdentityStorage extends OperationSqlContentEntityStorage {
       $transaction?->rollBack();
       $this->resetCache($entity->id() === NULL ? NULL : [$entity->id()]);
       throw new EntityStorageException($exception->getMessage(), (int) $exception->getCode(), $exception);
+    }
+    finally {
+      $scope = $this->saveScopes[$entity];
+      if (--$scope['depth'] === 0) {
+        unset($this->saveScopes[$entity]);
+      }
+      else {
+        $this->saveScopes[$entity] = $scope;
+      }
     }
   }
 
@@ -165,15 +190,17 @@ final class SharedIdentityStorage extends OperationSqlContentEntityStorage {
       $operation,
       TRUE,
     ));
-    $this->assignedRevisions[$entity->uuid()] = (int) $entity->getRevisionId();
+    $scope = $this->saveScopes[$entity];
+    $scope['revision'] = (int) $entity->getRevisionId();
+    $this->saveScopes[$entity] = $scope;
     parent::doSaveFieldItems($entity, $names);
   }
 
   /**
-   * Revision assigned to this record earlier in the request, if any.
+   * Revision assigned to this exact object during its still-active save.
    */
   private function assignedRevision(ContentEntityInterface $entity): ?int {
-    return $this->assignedRevisions[$entity->uuid()] ?? NULL;
+    return $this->saveScopes[$entity]['revision'] ?? NULL;
   }
 
   /**

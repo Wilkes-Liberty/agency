@@ -150,7 +150,7 @@ final class MigrateSharedIdentifiersTest extends MigrateKernelTestBase {
   }
 
   /**
-   * Reads the next native serial value without consuming it.
+   * Observes the next native serial value.
    */
   private function followingSerial(string $table): int {
     $database = $this->container->get('database');
@@ -167,11 +167,8 @@ final class MigrateSharedIdentifiersTest extends MigrateKernelTestBase {
       )->fetchField();
       return (int) $last + 1;
     }
-    $next = $database->query(
-      'SELECT AUTO_INCREMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :qualified',
-      [':qualified' => $qualified],
-    )->fetchField();
-    return (int) $next;
+    // Observe the native allocator itself, not cached metadata.
+    return (int) $database->insert($table)->fields(['vid' => 0])->execute();
   }
 
   /**

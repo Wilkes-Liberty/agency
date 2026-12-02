@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\Tests\agency\Kernel\Migrate;
 
 use Drupal\agency_migrate\SharedIdentityAllocator;
+use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Entity\EntityStorageException;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -90,7 +91,7 @@ final class MigrateSharedIdentityWritersTest extends MigrateKernelTestBase {
    */
   public function testFieldResaveKeepsTheReservedIdentity(): void {
     $this->container->get('state')->set('agency_migrate_test.field_resave', TRUE);
-    [, $target] = $this->stores();
+    $this->stores();
     $this->container->get('plugin.manager.field.field_type')->clearCachedDefinitions();
     $manager = $this->container->get('entity_field.manager');
     $manager->clearCachedFieldDefinitions();
@@ -101,9 +102,11 @@ final class MigrateSharedIdentityWritersTest extends MigrateKernelTestBase {
       'agency_migrate_test',
       $definition,
     );
+    $target = $this->container->get('entity_type.manager')->getStorage('agency_migrate_agency_item');
     $entity = $target->create(['title' => 'Probe', 'resave_probe' => 'kept']);
     $entity->save();
     $loaded = $target->loadUnchanged($entity->id());
+    $this->assertInstanceOf(ContentEntityInterface::class, $loaded);
     $this->assertSame(1, (int) $loaded->id());
     $this->assertSame('kept', $loaded->get('resave_probe')->value);
     $this->assertSame(2, $this->reservations());

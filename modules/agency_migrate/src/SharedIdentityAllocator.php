@@ -323,15 +323,14 @@ final class SharedIdentityAllocator {
    * Next InnoDB auto-increment value, or NULL when the table has not set one.
    */
   private function mysqlNextAutoIncrement(string $table): ?int {
-    $qualified = $this->database->prefixTables('{' . $table . '}');
+    // A table-name value is not a quoted SQL identifier. Disable MySQL's
+    // statistics cache for this query; MariaDB does not cache this counter.
     $next = $this->database->query(
-      'SELECT AUTO_INCREMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :qualified',
-      [':qualified' => $qualified],
+      'SELECT /*+ SET_VAR(information_schema_stats_expiry=0) */ AUTO_INCREMENT'
+      . ' FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table',
+      [':table' => $this->database->getPrefix() . $table],
     )->fetchField();
-    if ($next === FALSE || $next === NULL) {
-      return NULL;
-    }
-    return (int) $next;
+    return $next === FALSE || $next === NULL ? NULL : (int) $next;
   }
 
   /**
