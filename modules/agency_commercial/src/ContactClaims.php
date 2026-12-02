@@ -169,7 +169,16 @@ final class ContactClaims {
       }
       $columns[$field] = $names[$property];
     }
-    foreach (['email_match_key', 'merged_into', 'contact_restriction', 'mailbox_kind', 'client_user', $label, $this->organizationField] as $field) {
+    $required = [
+      'email_match_key',
+      'merged_into',
+      'contact_restriction',
+      'mailbox_kind',
+      'client_user',
+      $label,
+      $this->organizationField,
+    ];
+    foreach ($required as $field) {
       if (!isset($columns[$field])) {
         throw new \LogicException('Contact claims require current shared match columns.');
       }
