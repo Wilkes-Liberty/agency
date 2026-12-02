@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\agency\Kernel\Migrate;
 
+use Drupal\agency_migrate\Exception\MigrateRefusal;
+use Drupal\agency_migrate\TransactionBoundary;
+use Drupal\Core\Database\Transaction\TransactionManagerBase;
 use Drupal\Tests\agency\Fixtures\MigrateBatchSqlFault;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -17,6 +20,108 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 #[Group('agency')]
 #[RunTestsInSeparateProcesses]
 final class MigrateBatchAtomicityTest extends MigrateKernelTestBase {
+
+  /**
+   * A lost caller transaction cannot leave new autocommitted lineage behind.
+   */
+  public function testLostCallerTransactionCannotWriteReceipts(): void {
+    $this->seedSources();
+    $database = $this->container->get('database');
+    $outer = $database->startTransaction('population_copy');
+    $manager = $database->transactionManager();
+    $this->assertInstanceOf(TransactionManagerBase::class, $manager);
+    $scope = array_keys(TransactionBoundary::stack($manager));
+    $this->container->set('agency_migrate_test.after_digest', static function () use ($outer, $manager, $scope): void {
+      TransactionBoundary::rollbackScope($manager, $scope, $outer);
+    });
+    $reason = NULL;
+    try {
+      $this->copyAll();
+    }
+    catch (MigrateRefusal $error) {
+      $reason = $error->reason;
+    }
+    finally {
+      $this->container->set('agency_migrate_test.after_digest', NULL);
+      unset($outer);
+    }
+    $this->assertFalse($database->inTransaction());
+    foreach (['agency_migrate_lineage', 'agency_migrate_run', 'agency_migrate_outbox', 'agency_migrate_agency_item'] as $table) {
+      $this->assertSame(0, (int) $database->select($table, 'r')->countQuery()->execute()->fetchField(), $table);
+    }
+    $this->assertSame('copy_transaction_lost', $reason);
+  }
+
+  /**
+   * A callback cannot replace a scope by name or retain an extra savepoint.
+   *
+   * @dataProvider callbackScopeChanges
+   */
+  #[DataProvider('callbackScopeChanges')]
+  public function testCallbackScopeChangeRollsBackBatch(bool $replace): void {
+    $this->seedSources();
+    $database = $this->container->get('database');
+    $outer = $database->startTransaction('population_copy');
+    $retained = NULL;
+    $manager = $database->transactionManager();
+    $this->assertInstanceOf(TransactionManagerBase::class, $manager);
+    $this->container->set('agency_migrate_test.after_digest', static function () use ($database, $manager, $replace, &$retained): void {
+      $stack = TransactionBoundary::stack($manager);
+      $id = array_key_last($stack);
+      $name = $replace ? $stack[$id]->name : 'retained_callback';
+      if ($replace) {
+        $manager->rollback($name, $id);
+      }
+      $retained = $database->startTransaction($name);
+    });
+    try {
+      $this->assertRefused(fn () => $this->copyAll(), 'copy_transaction_lost');
+    }
+    finally {
+      $this->container->set('agency_migrate_test.after_digest', NULL);
+      unset($retained);
+    }
+    $this->assertCount(1, TransactionBoundary::stack($manager));
+    foreach (['agency_migrate_lineage', 'agency_migrate_outbox', 'agency_migrate_agency_item'] as $table) {
+      $this->assertSame(0, (int) $database->select($table, 'r')->countQuery()->execute()->fetchField(), $table);
+    }
+    $run = $database->select('agency_migrate_run', 'r')->fields('r')->execute()->fetchAssoc();
+    $this->assertSame('failed', $run['status']);
+    $this->assertSame('copy_transaction_lost', $run['error']);
+    $outer->rollBack();
+    $this->assertSame(0, (int) $database->select('agency_migrate_run', 'r')->countQuery()->execute()->fetchField());
+  }
+
+  /**
+   * Both identity replacement and extra retained descendants are forbidden.
+   */
+  public static function callbackScopeChanges(): array {
+    return ['replacement under the same name' => [TRUE], 'retained descendant' => [FALSE]];
+  }
+
+  /**
+   * Inventory callbacks are protected before the first batch exists.
+   */
+  public function testInventoryCallbackCannotCommitDuringCleanup(): void {
+    $this->seedSources();
+    $database = $this->container->get('database');
+    $retained = NULL;
+    $this->container->set('agency_migrate_test.before_source_batch', static function () use ($database, &$retained): void {
+      $retained = $database->startTransaction('retained_inventory');
+      $database->update('agency_migrate_legacy_item_field_data')->fields(['title' => 'Unexpected mutation'])->condition('id', 1)->execute();
+    });
+    try {
+      $this->assertRefused(fn () => $this->copyAll(), 'copy_transaction_lost');
+    }
+    finally {
+      $this->container->set('agency_migrate_test.before_source_batch', NULL);
+      unset($retained);
+    }
+    $this->assertFalse($database->inTransaction());
+    $this->assertSame('Alpha', $this->source(1)->get('title')->value);
+    $this->assertNull($this->target(1));
+    $this->assertSame(0, (int) $database->select('agency_migrate_lineage', 'r')->countQuery()->execute()->fetchField());
+  }
 
   /**
    * Real SQL failures preserve the prior batch and allow an exact resume.

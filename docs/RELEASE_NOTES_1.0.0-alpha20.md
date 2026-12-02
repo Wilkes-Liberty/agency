@@ -3,8 +3,8 @@
 This candidate adds optional private Organization and commercial-contact stores,
 shared identity fixes and the primitives for preserving reviewed contact history.
 It follows alpha19 preparation `8e5e6bdf2067dd15c0f2fc2a52fc163d327bb641`.
-The qualified runtime is `a0e9fc8e61608cd14b1cc4b48b17950d51b9cbdd`, merged
-in `feca53c24a7a5d3a69b99f895d54694f7f915ff8`.
+The runtime candidate is `a076893dca5ed9cc7abffafca1209239155a0a76`, including
+the contact lineage baseline `feca53c24a7a5d3a69b99f895d54694f7f915ff8`.
 
 ## Included behavior
 
@@ -32,6 +32,11 @@ in `feca53c24a7a5d3a69b99f895d54694f7f915ff8`.
   collapse under database collation. Bound claims pin the native root and tenant;
   immutable retries and evidence rollback are enforced. Retained claims prevent
   routine removal of their owner.
+- Migration callbacks retain exact transaction scopes before subsequent
+  writes. Discovery and inventory callbacks have owned boundaries; retained
+  savepoints unwind on refusal. Losing the caller's transaction prevents new
+  failure receipts. These checks cannot undo independent commits made by a
+  violating callback; qualified adapters must never commit or perform transport.
 - Thirteen hidden experimental scaffolds document API, MCP, CRM, billing, time,
   personnel, credential, availability, roster, portal, proposal/RFP, JSON:API and
   GraphQL scope. They register no routes, tools, domain schemas or permissions.
@@ -50,9 +55,12 @@ Focused source-claim custody checks pass three tests and 81 assertions on Drupal
 root, commerce, claim and stored-mapping scenario passes one test and 189
 assertions on each of those lanes. It exercises actual stored reconstruction,
 changed-value refusal, default-guard refusal, scope mismatch and reversed
-revision order. PHPCS and whole-package static analysis pass. All six required Drupal/database source lanes passed at that runtime. Independent
-findings review caught the revision-order defect, which was reproduced, fixed
-and re-reviewed. The final preparation must complete its checks before tagging;
+revision order. Ten focused migration batch and resume cases pass on those
+same three database/core lanes, including transaction loss, scope replacement,
+retained descendants and inventory cleanup. PHPCS and whole-package static
+analysis pass. Independent findings review caught revision-order and inventory
+callback defects, which were fixed and re-reviewed. The runtime and final
+preparation must complete all six required Drupal/database lanes before tagging;
 the downloaded release candidate must match the verified source.
 
 These are synthetic storage qualifications. The default restoration, projection,

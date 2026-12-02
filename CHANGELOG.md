@@ -41,6 +41,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Field Guard and Audit Chain, preserving existing module ownership and
   replaceable payment engines.
 
+### Fixed
+- Refuse migration copier callbacks that lose or replace transaction scopes
+  before writing lineage, progress or evidence. Retained savepoints roll back
+  with their batch, and a lost caller transaction cannot receive new failure
+  receipts. Existing interrupted-run resume behavior remains available.
+
 ## [1.0.0-alpha19] - 2026-12-02
 
 ### Added
