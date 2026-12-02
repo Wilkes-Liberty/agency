@@ -18,6 +18,7 @@ use Drupal\agency_migrate\SharedIdentityAllocator;
 use Drupal\agency_migrate\SharedIdentityStorage;
 use Drupal\agency_migrate\TransactionBoundary;
 use Drupal\agency_pipeline_source_test\SourceRecord;
+use Drupal\Core\Database\Database;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use Symfony\Component\Process\Process;
@@ -77,10 +78,14 @@ final class NativeActivityRecordsTest extends MigrateKernelTestBase {
     ]);
     $tenant = '10000000-0000-4000-8000-000000000001';
     $account = $this->container->get('current_user');
-    $policy = (object) ['allowed' => TRUE, 'parentAllowed' => TRUE, 'onEvidence' => NULL, 'onAuthorize' => NULL];
-    $opportunities = new OpportunityRecords($database, $manager, $account, $tenant,
-      static fn(): bool => TRUE, static fn(): bool => TRUE, static fn(): bool => TRUE,
-      static fn(): bool => TRUE, static function (): void {}, static function (): void {});
+    $policy = (object) [
+      'allowed' => TRUE,
+      'parentAllowed' => TRUE,
+      'onEvidence' => NULL,
+      'onAuthorize' => NULL,
+      'transitionAllowed' => TRUE,
+      'onOpportunityEvidence' => NULL,
+    ];
     $activities = new ActivityRecords($database, $manager, $account, $tenant,
       static function (Activity $record) use ($policy): bool {
         if ($policy->onAuthorize !== NULL) {
@@ -96,6 +101,27 @@ final class NativeActivityRecordsTest extends MigrateKernelTestBase {
           ($policy->onEvidence)($record);
         }
       });
+    $opportunities = new OpportunityRecords($database, $manager, $account, $tenant,
+      static fn(): bool => TRUE, static fn(): bool => TRUE, static fn(): bool => TRUE,
+      static fn(): bool => TRUE, static function (): void {},
+      static function () use ($policy): void {
+        if ($policy->onOpportunityEvidence !== NULL) {
+          ($policy->onOpportunityEvidence)();
+        }
+      }, [], $activities, static fn(): bool => $policy->transitionAllowed);
+    Database::addConnectionInfo('native_stage_other', 'default', $database->getConnectionOptions());
+    try {
+      $foreign = new ActivityRecords(Database::getConnection('default', 'native_stage_other'), $manager, $account, $tenant,
+        static fn(): bool => TRUE, static fn(): bool => TRUE,
+        static function (): void {}, static function (): void {});
+      $this->refused(fn() => new OpportunityRecords($database, $manager, $account, $tenant,
+        static fn(): bool => TRUE, static fn(): bool => TRUE, static fn(): bool => TRUE,
+        static fn(): bool => TRUE, static function (): void {}, static function (): void {}, [], $foreign),
+        'pipeline_activity_composition_invalid');
+    }
+    finally {
+      Database::removeConnection('native_stage_other');
+    }
     $input = [
       'client_user' => $this->author->id(),
       'type' => 'note',
@@ -224,6 +250,81 @@ final class NativeActivityRecordsTest extends MigrateKernelTestBase {
     $this->assertSame($before, $this->counts());
     $this->competingClaim(FALSE);
     $this->competingClaim(TRUE);
+    $this->stageMoves($opportunities, $policy);
+  }
+
+  /**
+   * Stage movement composes required activity and preserves historical order.
+   */
+  private function stageMoves(OpportunityRecords $opportunities, \stdClass $policy): void {
+    $database = $this->container->get('database');
+    $record = $opportunities->create([
+      'title' => 'Progression example',
+      'organization_name' => 'Example organization',
+      'owner_uid' => $this->operator->id(),
+      'source' => 'referral',
+      'next_action' => 'Discuss scope',
+      'next_action_at' => '2027-01-02T09:00:00',
+    ]);
+    $id = (int) $record->id();
+    $vid = (int) $record->getRevisionId();
+    $this->refused(fn() => $opportunities->move($id, $vid, 'won', 'Bypass'), 'pipeline_transition_invalid');
+    $this->refused(fn() => $opportunities->move($id, $vid, 'inbound', 'Same stage'), 'pipeline_transition_invalid');
+    $this->refused(fn() => $opportunities->move($id, $vid, 'discovery', 'Skip'), 'pipeline_transition_skip');
+    $this->refused(fn() => $opportunities->move($id, $vid, 'qualified', ''), 'pipeline_transition_invalid');
+    $policy->transitionAllowed = FALSE;
+    $this->refused(fn() => $opportunities->move($id, $vid, 'qualified', 'Denied'), 'pipeline_transition_denied');
+    $policy->transitionAllowed = TRUE;
+    $before = $this->counts();
+    $qualified = $opportunities->move($id, $vid, 'qualified', 'Verified interest');
+    $this->assertSame('qualified', $qualified->get('stage')->value);
+    $this->assertSame('Verified interest', $qualified->get('outcome_reason')->value);
+    $this->assertSame($before['agency_activity'] + 1, $this->counts()['agency_activity']);
+    $this->assertSame($before['activity_command_evidence'] + 1, $this->counts()['activity_command_evidence']);
+    $this->refused(fn() => $opportunities->move($id, $vid, 'qualified', 'Stale'), 'This record changed');
+    $qualifiedVid = (int) $qualified->getRevisionId();
+    $parked = $opportunities->move($id, $qualifiedVid, 'parked', 'Awaiting response');
+    $parkedVid = (int) $parked->getRevisionId();
+    $this->refused(fn() => $opportunities->move($id, $parkedVid, 'sow', 'Skip holding'), 'pipeline_transition_skip');
+    $before = $this->counts();
+    $policy->onEvidence = static function (): void {
+      throw new \LogicException('synthetic_stage_activity_failed');
+    };
+    $this->refused(fn() => $opportunities->move($id, $parkedVid, 'discovery', 'Reopen'), 'synthetic_stage_activity_failed');
+    $policy->onEvidence = NULL;
+    $this->assertSame($before, $this->counts());
+    $policy->onOpportunityEvidence = static function () use ($database, $qualifiedVid): void {
+      $database->update('agency_opportunity_revision')->fields(['stage' => 'sow'])->condition('revision_id', $qualifiedVid)->execute();
+    };
+    $this->refused(fn() => $opportunities->move($id, $parkedVid, 'discovery', 'Changed history'), 'pipeline_stage_history_changed');
+    $policy->onOpportunityEvidence = NULL;
+    $this->assertSame($before, $this->counts());
+    $policy->onOpportunityEvidence = static function () use ($database, $id): void {
+      $activity = $database->select('agency_activity', 'a')->fields('a', ['id'])->condition('opportunity_id', $id)
+        ->orderBy('id', 'DESC')->range(0, 1)->execute()->fetchField();
+      $database->delete('agency_activity_request')->condition('activity_id', $activity)->execute();
+      $database->delete('agency_activity_revision')->condition('id', $activity)->execute();
+      $database->delete('agency_activity')->condition('id', $activity)->execute();
+    };
+    $this->refused(fn() => $opportunities->move($id, $parkedVid, 'discovery', 'Missing activity'), 'contact_storage_changed');
+    $this->assertSame($before, $this->counts());
+    $policy->onOpportunityEvidence = static function () use ($database, $id): void {
+      $activity = $database->select('agency_activity', 'a')->fields('a', ['id'])->condition('opportunity_id', $id)
+        ->orderBy('id', 'DESC')->range(0, 1)->execute()->fetchField();
+      $database->update('agency_activity_request')->fields(['input_hash' => hash('sha256', 'Changed receipt')])
+        ->condition('activity_id', $activity)->execute();
+    };
+    $this->refused(fn() => $opportunities->move($id, $parkedVid, 'discovery', 'Changed receipt'), 'activity_receipt_changed');
+    $policy->onOpportunityEvidence = NULL;
+    $this->assertSame($before, $this->counts());
+    $outer = $database->startTransaction();
+    $opportunities->move($id, $parkedVid, 'discovery', 'Caller rollback');
+    $outer->rollBack();
+    unset($outer);
+    $this->assertSame($before, $this->counts());
+    $discovery = $opportunities->move($id, $parkedVid, 'discovery', 'Reopened');
+    $backward = $opportunities->move($id, (int) $discovery->getRevisionId(), 'inbound', 'Requalify scope');
+    $this->assertSame('inbound', $backward->get('stage')->value);
   }
 
   /**
@@ -366,6 +467,7 @@ final class NativeActivityRecordsTest extends MigrateKernelTestBase {
     foreach ([
       'agency_activity', 'agency_activity_revision', 'agency_activity_request',
       'activity_command_evidence', 'agency_migrate_identity_reservation',
+      'agency_opportunity', 'agency_opportunity_revision',
     ] as $table) {
       $counts[$table] = (int) $database->select($table, 't')->countQuery()->execute()->fetchField();
     }

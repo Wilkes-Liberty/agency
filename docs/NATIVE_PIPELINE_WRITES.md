@@ -1,8 +1,10 @@
 # Native pipeline commands
 
-Status: ordinary Opportunity commands are implemented with explicit composition.
-No native pipeline writer is enabled by default. Activity append/correction,
-stage movement, conversion and host caller transfer remain separate work.
+Status: ordinary Opportunity commands, Activity append/correction and stage
+movement are implemented with explicit composition. No native pipeline writer
+is enabled by default. Conversion and host caller transfer remain separate
+work. See [activity commands](NATIVE_ACTIVITY_WRITES.md) and
+[stage movement](NATIVE_STAGE_WRITES.md).
 
 Finish the native Opportunity and Activity command path before changing host
 callers. A registered storage type and a shared identity allocator do not supply

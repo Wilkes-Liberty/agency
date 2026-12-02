@@ -118,6 +118,16 @@ final class ActivityRecords implements PipelineWriteGuardInterface {
   }
 
   /**
+   * Refuses composition across database, storage, actor or tenant boundaries.
+   */
+  public function assertComposition(Connection $database, EntityTypeManagerInterface $entities, AccountProxyInterface $account, string $tenantUuid): void {
+    if ($this->database !== $database || $this->entities !== $entities
+      || $this->account !== $account || $this->tenantUuid !== $tenantUuid) {
+      throw new \LogicException('pipeline_activity_composition_invalid');
+    }
+  }
+
+  /**
    * Appends once for the actor/request, preserving original-input fingerprints.
    */
   public function append(array $input, string $request, bool $agent = FALSE): Activity {
