@@ -171,6 +171,14 @@ and read-only attribution; it does not classify contacts, copy history or
 register a native provider. `build()` remains the narrow typed email, phone and
 address contract for existing storage upgrades.
 
+`PipelineFieldDefinitions` supplies revisionable opportunity and activity values
+with explicit consumer-owned reference targets. Consumers retain entity identity,
+access rules, installed field names, integration labels and selection handlers.
+The factory preserves form widgets, validation, vocabulary and immutable intake
+attribution. Document and content references do not transfer ownership. Defining
+these values does not register native storage, move history or infer financial
+values absent from the source.
+
 ## Optional private contact roots
 
 [Agency Commercial Contacts](modules/agency_commercial_contacts/README.md)
