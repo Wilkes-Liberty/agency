@@ -1,0 +1,6 @@
+name: Agency pipeline fixture
+type: module
+description: 'Synthetic installed-layout fixture for pipeline upgrades.'
+package: Testing
+core_version_requirement: ^10.6 || ^11.3
+hidden: true
