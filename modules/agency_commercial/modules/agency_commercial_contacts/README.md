@@ -75,8 +75,33 @@ the default service refuses. Both root and commerce access are required.
 Missing or extra revisions, tenant/identity changes, disclosed private Organization
 names and changes during authorization callbacks refuse. A changed stored business
 value appears in the returned projection so the caller's exact comparison fails.
-Claims, durable source-map custody, lineage and complete inverse orchestration
+Durable source-map custody, lineage and complete inverse orchestration
 remain separate work; this internal reader is not a public contact API.
+
+## Source-claim custody
+
+`agency_commercial_contacts.source_claim_history` retains the reviewed source
+claim set, including pending claims with contact ID zero. It preserves opaque
+source keys, raw claim text, original timestamps and row order. Hash identities
+keep case, Unicode and trailing-space differences distinct even on databases
+whose default collation would compare those keys as equal. Bound claims pin the
+native root kind and UUID; missing, ambiguous, replaced or cross-tenant roots
+refuse access.
+
+The default guard refuses. A qualified copier must authorize the current private
+source review and source-to-native tenant binding, and hold all source and target
+writers excluded through its outer copy transaction. Restoration requires that
+transaction. Exact retries write no duplicate evidence; conflicting retries,
+authorization/evidence callback drift and lost transaction boundaries refuse.
+Required evidence uses the same connection, and errors must abort the outer copy.
+The read path reconstructs claims from stored rows and rechecks root bindings.
+Pending-only records also block routine uninstall. The update hook creates empty
+custody storage without copying source records or changing authority.
+
+The focused installed-storage fixture combines the native root reader, commerce
+history and claim reader to reconstruct the exact source envelope with its
+reviewed user bindings. It does not qualify a live host's writer exclusion,
+durable map, lineage, provider commands or authority cutover.
 
 ## Capability planning
 
