@@ -16,7 +16,7 @@ function agency_contact_merge_test_entity_base_field_info(EntityTypeInterface $t
     return [];
   }
   $fields = [];
-  foreach (['contact_restriction', 'merge_token'] as $name) {
+  foreach (['contact_restriction', 'merge_token', 'email_match_key', 'email_merge_hint', 'mailbox_kind'] as $name) {
     $fields[$name] = BaseFieldDefinition::create('string')->setRevisionable(TRUE);
   }
   foreach (['merged_into', 'contact', 'client_user'] as $name) {
