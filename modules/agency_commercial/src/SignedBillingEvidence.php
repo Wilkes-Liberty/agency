@@ -68,6 +68,12 @@ final class SignedBillingEvidence {
         throw new \InvalidArgumentException('Invalid required billing field.');
       }
     }
+    foreach (['opportunity_document_field', 'opportunity_document_revision_field'] as $key) {
+      if (array_key_exists($key, $map)
+        && (!is_string($map[$key]) || !preg_match('/^[a-z][a-z0-9_]{0,62}$/D', $map[$key]))) {
+        throw new \InvalidArgumentException('Invalid opportunity document mapping.');
+      }
+    }
   }
 
   /**
@@ -87,6 +93,10 @@ final class SignedBillingEvidence {
       throw new \LogicException('A current, accessible won opportunity is required.');
     }
     $client = $this->locked($this->map['identity_type'], (int) $opportunity->get('won_client')->target_id);
+    if ($opportunity->hasField('won_client_uuid')
+      && $opportunity->get('won_client_uuid')->value !== $client->uuid()) {
+      throw new \LogicException('Current commercial identity reference is required.');
+    }
     $profile = $this->locked($this->map['profile_type'], $profileId);
     if ($profile->bundle() !== $this->map['profile_bundle']
       || (int) $profile->get($this->map['profile_owner_field'])->target_id !== (int) $client->id()
@@ -117,7 +127,13 @@ final class SignedBillingEvidence {
       || $reservation['canonical_number'] !== mb_strtoupper(trim((string) $profile->get($this->map['account_field'])->value))) {
       throw new \LogicException('Account issuance requires reconciliation.');
     }
-    $sow = $this->locked($this->map['document_type'], (int) $opportunity->get('sow_document')->target_id);
+    $documentReference = $opportunity->get($this->map['opportunity_document_field'] ?? 'sow_document');
+    $sow = $this->locked($this->map['document_type'], (int) $documentReference->target_id);
+    if ($documentReference->getFieldDefinition()->getType() === 'agency_provider_reference'
+      && ($documentReference->target_type !== $this->map['document_type']
+        || $documentReference->target_uuid !== $sow->uuid())) {
+      throw new \LogicException('Current commercial document reference is required.');
+    }
     $owned = FALSE;
     foreach (($this->documents)($client) as $item) {
       $owned = $owned || (int) ($item['target_id'] ?? 0) === (int) $sow->id()
@@ -125,7 +141,7 @@ final class SignedBillingEvidence {
     }
     if (!$owned || $sow->bundle() !== $this->map['document_bundle']
       || !(bool) $sow->get($this->map['document_published_field'])->value
-      || (int) $sow->getRevisionId() !== (int) $opportunity->get('sow_revision')->value
+      || (int) $sow->getRevisionId() !== (int) $opportunity->get($this->map['opportunity_document_revision_field'] ?? 'sow_revision')->value
       || $sow->get($this->map['document_kind_field'])->value !== 'sow'
       || $sow->get($this->map['document_file_field'])->isEmpty()) {
       throw new \LogicException('Current client-owned signed SOW evidence is required.');

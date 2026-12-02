@@ -22,5 +22,8 @@ function agency_billing_evidence_test_entity_base_field_info(EntityTypeInterface
   $fields['published'] = BaseFieldDefinition::create('boolean')->setRevisionable(TRUE);
   $fields['document_file'] = BaseFieldDefinition::create('entity_reference')
     ->setSetting('target_type', 'file')->setRevisionable(TRUE);
+  $fields['native_document'] = BaseFieldDefinition::create('agency_provider_reference')->setRevisionable(TRUE);
+  $fields['native_revision'] = BaseFieldDefinition::create('integer')->setRevisionable(TRUE);
+  $fields['won_client_uuid'] = BaseFieldDefinition::create('string')->setSetting('max_length', 36)->setRevisionable(TRUE);
   return $fields;
 }
