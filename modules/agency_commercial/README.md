@@ -3,6 +3,30 @@ no host data and transfers no CRM authority. Entity access is denied by
 default. Access-checked entity queries return no rows while stored
 records exist. There are no routes, forms, Views or menu links.
 
+Native opportunities have an ordered, revisionable `contact` field whose items
+carry `kind` (`person` or `organization`), `target_id` and `target_uuid`. IDs refer
+to native roots; source IDs belong in migration lineage. The tuple distinguishes
+different root kinds with the same integer ID and preserves ordering and repeated
+links. It does not load referenced entities or imply permission to read them.
+
+The field validates complete tuples, known kinds, positive IDs and nonblank
+UUIDs. Drupal storage does not automatically run validation on every save:
+qualified preflight and business writers must validate, verify all three identity
+components and enforce current authorization. Existing mapped writers that assume
+a single `entity_reference` target are not qualified for these tuples.
+
+Run database updates on existing installations to install the dedicated current
+and revision field tables. The additive update leaves existing opportunity rows,
+revision selection and unrelated values unchanged; it assigns no contacts to
+historical records. Repeating the update preserves existing links. Fresh install,
+populated upgrade and revision behavior pass the installed-module checks on
+Drupal 10.6/PostgreSQL and Drupal 11.4/PostgreSQL and MySQL.
+
+This field transfers no source data or authority. Existing `organization_uuid`
+remains a distinct relationship; it is not inferred from display text or the
+first organizational contact. Full native pipeline history mapping and business
+writer adoption remain separate work.
+
 Ratified source, stage, restriction and activity labels live on
 Vocabulary. TYPES lists agency_opportunity and agency_activity only;
 Optional commercial contacts register a separate private root; they do not join this generic record/search surface. ToolOperations adapts named inputs

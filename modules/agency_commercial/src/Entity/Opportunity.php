@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Drupal\agency_commercial\Entity;
 
 use Drupal\Core\Entity\Attribute\ContentEntityType;
+use Drupal\Core\Entity\EntityTypeInterface;
+use Drupal\Core\Field\BaseFieldDefinition;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 
 /**
@@ -68,6 +70,17 @@ final class Opportunity extends CommercialRecord {
     'stage' => 'internal',
     'amount' => 'financial',
     'status' => 'internal',
+    'contact' => 'personal',
   ];
+
+  /**
+   * {@inheritdoc}
+   */
+  public static function baseFieldDefinitions(EntityTypeInterface $entity_type): array {
+    $fields = parent::baseFieldDefinitions($entity_type);
+    $fields['contact'] = BaseFieldDefinition::create('agency_commercial_contact_reference')
+      ->setLabel(new TranslatableMarkup('Contacts'))->setCardinality(-1)->setRevisionable(TRUE);
+    return $fields;
+  }
 
 }

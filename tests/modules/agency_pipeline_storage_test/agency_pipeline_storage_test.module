@@ -1,0 +1,17 @@
+<?php
+
+/**
+ * @file
+ * Recreates the earlier opportunity layout for installed-data qualification.
+ */
+
+use Drupal\Core\Entity\EntityTypeInterface;
+
+/**
+ * Implements hook_entity_base_field_info_alter().
+ */
+function agency_pipeline_storage_test_entity_base_field_info_alter(array &$fields, EntityTypeInterface $entity_type): void {
+  if ($entity_type->id() === 'agency_opportunity' && \Drupal::state()->get('agency_pipeline_storage_test.legacy', FALSE)) {
+    unset($fields['contact']);
+  }
+}
