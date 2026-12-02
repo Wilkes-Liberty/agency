@@ -38,6 +38,14 @@ function agency_migrate_test_entity_base_field_info(EntityTypeInterface $entity_
   if ($entity_type->id() === 'agency_migrate_agency_item' && \Drupal::state()->get('agency_migrate_test.map_target')) {
     return ['data' => BaseFieldDefinition::create('map')->setRevisionable(TRUE)->setTranslatable(TRUE)];
   }
+  if ($entity_type->id() === 'agency_migrate_agency_item'
+    && \Drupal::state()->get('agency_migrate_test.field_resave')) {
+    return [
+      'resave_probe' => BaseFieldDefinition::create('agency_migrate_resave_probe')
+        ->setLabel(t('Resave probe'))
+        ->setRevisionable(TRUE),
+    ];
+  }
   return [];
 }
 
@@ -57,6 +65,26 @@ function agency_migrate_test_agency_migrate_agency_item_insert(ContentEntityInte
   if (\Drupal::state()->get('agency_migrate_test.fail_shared_postsave') && $entity->label() === 'Late failure') {
     throw new \TypeError('synthetic_late_write_failure');
   }
+  agency_migrate_test_nested_save($entity, 'insert');
+}
+
+/**
+ * Implements hook_ENTITY_TYPE_update() for the synthetic target.
+ */
+function agency_migrate_test_agency_migrate_agency_item_update(ContentEntityInterface $entity): void {
+  agency_migrate_test_nested_save($entity, 'update');
+}
+
+/**
+ * Saves once from the requested hook without looping.
+ */
+function agency_migrate_test_nested_save(ContentEntityInterface $entity, string $hook): void {
+  if (\Drupal::state()->get('agency_migrate_test.nested_save') !== $hook || $entity->label() === 'Nested title') {
+    return;
+  }
+  \Drupal::state()->delete('agency_migrate_test.nested_save');
+  $entity->set('title', 'Nested title');
+  $entity->save();
 }
 
 /**

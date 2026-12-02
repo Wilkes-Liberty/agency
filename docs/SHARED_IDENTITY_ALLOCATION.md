@@ -14,15 +14,20 @@ column names does not establish that qualification.
 
 Call `reserve(domain, generation, state, space, kind, owner, uuid, operation)`
 inside the same root transaction as the corresponding authorized business
-write. `kind` is `id` or `revision`; use a new operation key for each new
+write. A direct call from a savepoint is refused: rolling that savepoint back
+would drop the reservation while the root write could still commit the number.
+`kind` is `id` or `revision`; use a new operation key for each new
 revision. Current authority, all-writer exclusion and the shared authority-row
 lock are required even for retries. The returned number is provisional until
 root commit. An identical retry returns the retained number; a changed owner
 or namespace definition refuses. Removed records do not free their reserved
-numbers. Root rollback removes both reservation and business write. The helper
-does not select or classify a contact, save records, grant access or transfer
-authority. All native and source writers must participate before cutover; this
-helper alone does not qualify CRM migration or rollback.
+numbers. Root rollback removes both reservation and business write. Enrolled
+PostgreSQL sequences and MySQL counters move forward to the reserved number
+and are not rewound, so a native serial insert does not reuse it after the
+fence drops. The helper does not select or classify a contact, save records,
+grant access or transfer authority. All native and source writers must
+participate before cutover; this helper alone does not qualify CRM migration
+or rollback.
 
 ## Ordinary entity writers
 
@@ -35,9 +40,14 @@ in the allocator definition, including historical rows and every population.
 
 Each save locks current domain authority and the existing head, rejects stale
 revisions or changed identity, and reserves a new revision before persistence.
-New entities also reserve their root ID. Direct Entity API saves use the same
-path; caller-selected IDs and ordinary restore, delete and revision deletion
-are refused. Presave policy and field validation remain with the owning entity.
+New entities also reserve their root ID. The reservation shares the entity
+save transaction, including a caller transaction around that save. A field
+that asks to be written again updates the reserved revision in place. A hook
+that saves the same record may keep the revision this save just assigned;
+any other caller-selected revision is refused. Direct Entity API saves use
+the same path; caller-selected IDs and ordinary restore, delete and revision
+deletion are refused. Presave policy and field validation remain with the
+owning entity.
 The handler grants no business permission. Target-only helpers must not enable
 a legacy writer after authority leaves its permitted states.
 
