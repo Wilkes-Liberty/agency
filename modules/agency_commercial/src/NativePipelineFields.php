@@ -13,7 +13,7 @@ use Drupal\Core\Field\BaseFieldDefinition;
  * Additional private native values, with no inferred history or provider owner.
  *
  * Existing stage, kind and owner_uid retain their storage contracts. Activity
- * owns summary/time capacity separately. Writers reconcile identities before use.
+ * owns summary/time capacity separately. Writers must reconcile identities.
  */
 final class NativePipelineFields {
 
