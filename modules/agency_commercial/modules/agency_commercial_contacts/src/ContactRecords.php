@@ -140,6 +140,10 @@ final class ContactRecords implements ContactWriteGuardInterface {
       if (!$record instanceof CommercialContact) {
         throw new \LogicException('contact_storage_invalid');
       }
+      // Keep this predecessor private: no adapter receives the snapshot object.
+      $previous = clone $record;
+      $prior = $this->records->businessValues($previous);
+      $this->records->assertPersisted($previous, $prior, $this->storage());
       if (!$this->authorized($record)) {
         throw new \LogicException('CRM record is not editable.');
       }
@@ -147,6 +151,7 @@ final class ContactRecords implements ContactWriteGuardInterface {
         $record->set($field, $value);
       }
       $this->persist($record, $reason);
+      $this->records->assertPersisted($previous, $prior, $this->storage(), FALSE);
       return $record;
     }, $agent);
   }

@@ -99,6 +99,11 @@ final class NativeContactRecordsTest extends MigrateKernelTestBase {
       public ?\Closure $onAuthorize = NULL;
 
       /**
+       * Optional selected-history mutation from the evidence adapter.
+       */
+      public ?\Closure $onEvidence = NULL;
+
+      /**
        * Number of injected cache errors after a durable commit.
        */
       public int $cleanupFailures = 0;
@@ -123,6 +128,9 @@ final class NativeContactRecordsTest extends MigrateKernelTestBase {
         }
         if ($policy->failEvidence) {
           throw new \LogicException('synthetic_evidence_failed');
+        }
+        if ($policy->onEvidence !== NULL) {
+          ($policy->onEvidence)();
         }
       });
     $values = [
@@ -163,6 +171,13 @@ final class NativeContactRecordsTest extends MigrateKernelTestBase {
     $policy->failEvidence = TRUE;
     $this->refused(fn() => $writer->update($id, (int) $updated->getRevisionId(), ['label' => 'No evidence']), 'synthetic_evidence_failed');
     $policy->failEvidence = FALSE;
+    $policy->onEvidence = static function () use ($database, $updated): void {
+      $database->update('agency_commercial_contact_revision')->fields(['label' => 'Changed predecessor'])
+        ->condition('revision_id', $updated->getRevisionId())->execute();
+    };
+    $this->refused(fn() => $writer->update($id, (int) $updated->getRevisionId(), ['label' => 'Attempted update']), 'contact_storage_changed');
+    $policy->onEvidence = NULL;
+    $this->assertSame('Revised native contact', $storage->loadRevision($updated->getRevisionId())->label());
     $this->assertSame($before, $this->counts());
     $policy->changeIdentity = TRUE;
     $this->refused(fn() => $writer->create($values), 'contact_identity_changed');

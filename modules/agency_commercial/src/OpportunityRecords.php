@@ -213,6 +213,7 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
     $this->resolvePrevious($record);
     $this->prepareProviderBindings($record);
     $prior = $this->original === NULL ? NULL : $this->records->businessValues($this->original);
+    $priorIdentity = $this->original === NULL ? NULL : [$this->original->id(), $this->original->getRevisionId()];
     $this->prepared = $this->records->businessValues($record);
     $record->save();
     $this->scope->check();
@@ -239,6 +240,10 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
     $storage = $this->records->storage(self::TYPE);
     $this->records->assertPersisted($record, $this->approved, $storage);
     if ($this->original !== NULL) {
+      if ([$this->original->id(), $this->original->getRevisionId()] !== $priorIdentity
+        || $this->records->businessValues($this->original) !== $prior) {
+        throw new \LogicException('pipeline_prior_history_changed');
+      }
       $this->records->assertPersisted($this->original, $prior, $storage, FALSE);
     }
     $id = $record->id();

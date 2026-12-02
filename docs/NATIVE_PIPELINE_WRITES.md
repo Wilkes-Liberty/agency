@@ -96,3 +96,9 @@ separate private denial, stale writes, prior history and decimal preservation,
 protected-hook mutation, provider UUID/revision mutation and transaction rollback.
 Existing storage/access/upgrade fixtures explicitly install a test-only permit;
 they do not establish command authorization or host acceptance.
+
+Selected predecessor verification freezes both business values and numeric
+identity before callbacks. An adapter retaining the predecessor object cannot
+redirect verification to a different revision. Person commands likewise retain
+a private predecessor snapshot and verify that revision after their callbacks.
+This protects the selected prior revision, not arbitrary unrelated history.

@@ -254,6 +254,32 @@ final class NativeOpportunityRecordsTest extends MigrateKernelTestBase {
     };
     // The command preserves the selected predecessor, not all history.
     $this->refused(fn() => $writer->update($id, (int) $updated->getRevisionId(), ['title' => 'History mutation']), 'contact_storage_changed');
+    $capture = (object) ['prior' => NULL];
+    $policy->onAuthorize = static function (Opportunity $record) use ($capture, $updated): void {
+      if ((int) $record->getRevisionId() === (int) $updated->getRevisionId()) {
+        $capture->prior = $record;
+      }
+    };
+    $policy->onEvidence = static function () use ($database, $capture): void {
+      if (!$capture->prior instanceof Opportunity) {
+        throw new \LogicException('synthetic_prior_not_captured');
+      }
+      $old = (int) $capture->prior->getRevisionId();
+      foreach ([
+        'agency_opportunity_revision', 'agency_opportunity_revision__contact',
+        'agency_opportunity_revision__external_keys',
+      ] as $table) {
+        $rows = $database->select($table, 'r')->fields('r')->condition('revision_id', $old)->execute();
+        while ($row = $rows->fetchAssoc()) {
+          $row['revision_id'] = 999999;
+          $database->insert($table)->fields($row)->execute();
+        }
+      }
+      $database->update('agency_opportunity_revision')->fields(['title' => 'Changed actual predecessor'])->condition('revision_id', $old)->execute();
+      $capture->prior->set('revision_id', 999999);
+    };
+    $this->refused(fn() => $writer->update($id, (int) $updated->getRevisionId(), ['title' => 'Redirected history']), 'pipeline_prior_history_changed');
+    $policy->onAuthorize = NULL;
     $policy->onEvidence = static function () use ($database, $provider, $tenant): void {
       $database->update('agency_migrate_legacy_item')->fields(['uuid' => $tenant])
         ->condition('id', $provider->id())->execute();
