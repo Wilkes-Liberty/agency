@@ -125,6 +125,7 @@ final class NativeOrganizationStorageTest extends MigrateKernelTestBase {
     $this->assertTrue($contact->get('client_user')->isEmpty());
     $this->assertSame('PERSON@example.test', $contact->get('email')->value);
     $this->assertSame('Private source label', $contact->get('label')->value);
+    $this->assertSame('Private source label', $contact->label());
     $this->assertSame([], $contacts->getQuery()->accessCheck(TRUE)->execute());
     $this->assertInstanceOf(RevisionableStorageInterface::class, $contacts);
     $contactRevision = (int) $contact->getRevisionId();

@@ -25,7 +25,10 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
  *   },
  *   base_table = "agency_commercial_contact",
  *   revision_table = "agency_commercial_contact_revision",
- *   entity_keys = {"id" = "id", "uuid" = "uuid", "revision" = "revision_id"},
+ *   entity_keys = {
+ *     "id" = "id", "uuid" = "uuid",
+ *     "revision" = "revision_id", "label" = "label"
+ *   },
  *   revision_metadata_keys = {
  *     "revision_user" = "revision_user",
  *     "revision_created" = "revision_created",
@@ -43,7 +46,7 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
   ],
   base_table: 'agency_commercial_contact',
   revision_table: 'agency_commercial_contact_revision',
-  entity_keys: ['id' => 'id', 'uuid' => 'uuid', 'revision' => 'revision_id'],
+  entity_keys: ['id' => 'id', 'uuid' => 'uuid', 'revision' => 'revision_id', 'label' => 'label'],
   revision_metadata_keys: [
     'revision_user' => 'revision_user',
     'revision_created' => 'revision_created',
