@@ -6,6 +6,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha24] - 2026-12-02
+
+### Added
+- Add optional shared ID allocation to commercial account issuance, billing
+  reviews and operating-run scheduling. Enrolled source and native tables share
+  one monotonic stream per responsibility, with current authority and exact enclosing
+  transaction checks. Default writers remain unchanged until explicitly composed
+  with the complete table mapping and a qualified host fence.
+
+### Changed
+- Allow explicitly enrolled shared-identity pipeline storage to participate in
+  guarded history preflight, copy and reconstruction on the exact same database
+  connection. Keep custom or unknown handlers refused and grant no writer or
+  authority enrollment automatically.
+
 ## [1.0.0-alpha23] - 2026-12-02
 
 ### Added
