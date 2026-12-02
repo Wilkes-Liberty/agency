@@ -16,6 +16,7 @@ use Drupal\Core\Entity\EntityStorageBase;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Entity\RevisionableStorageInterface;
 use Drupal\Core\Entity\Sql\SqlContentEntityStorage;
+use Drupal\user\Entity\User;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
@@ -108,6 +109,16 @@ final class NativeContactRecordsTest extends MigrateKernelTestBase {
        */
       public int $cleanupFailures = 0;
 
+      /**
+       * Independent current client-link policy and late policy fault.
+       */
+      public bool $allowLink = TRUE;
+
+      /**
+       * Injects a current-policy change after the client was loaded.
+       */
+      public ?\Closure $onLink = NULL;
+
     };
     $validation = new RecordValidation(['agency_commercial_contact' => 'contact'],
       static fn($owner): bool => $owner !== NULL && $owner->isActive(),
@@ -132,7 +143,12 @@ final class NativeContactRecordsTest extends MigrateKernelTestBase {
         if ($policy->onEvidence !== NULL) {
           ($policy->onEvidence)();
         }
-      });
+      }, static function () use ($policy): bool {
+        if ($policy->onLink !== NULL) {
+          ($policy->onLink)();
+        }
+        return $policy->allowLink;
+      }, static fn($client): bool => $client->isActive());
     $values = [
       'label' => 'Synthetic native contact',
       'owner' => $this->operator->id(),
@@ -288,6 +304,43 @@ final class NativeContactRecordsTest extends MigrateKernelTestBase {
       }
       unlink($cleanupLog);
     }
+    // Controlled client linkage preserves history and emits nothing on replay.
+    $client = User::create(['name' => 'synthetic-client', 'status' => 1]);
+    $client->save();
+    $linkId = (int) $committed->id();
+    $linkVid = (int) $committed->getRevisionId();
+    $clientId = (int) $client->id();
+    $this->refused(fn() => $unqualified->bindClient($linkId, $linkVid, $clientId, 'Link'), 'contact_binding_unqualified');
+    $before = $this->counts();
+    $policy->allowLink = FALSE;
+    $this->refused(fn() => $writer->bindClient($linkId, $linkVid, $clientId, 'Link'), 'contact_binding_denied');
+    $policy->allowLink = TRUE;
+    $policy->failEvidence = TRUE;
+    $this->refused(fn() => $writer->bindClient($linkId, $linkVid, $clientId, 'Link'), 'synthetic_evidence_failed');
+    $policy->failEvidence = FALSE;
+    $this->assertSame($before, $this->counts());
+    $outer = $database->startTransaction();
+    $writer->bindClient($linkId, $linkVid, $clientId, 'Link');
+    $outer->rollBack();
+    unset($outer);
+    $this->assertSame($before, $this->counts());
+    $linked = $writer->bindClient($linkId, $linkVid, $clientId, 'Link');
+    $this->assertSame($client->uuid(), $linked->get('client_user_uuid')->value);
+    $priorContact = $storage->loadRevision($linkVid);
+    $this->assertInstanceOf(CommercialContact::class, $priorContact);
+    $this->assertTrue($priorContact->get('client_user')->isEmpty());
+    $after = $this->counts();
+    $replay = $writer->bindClient($linkId, (int) $linked->getRevisionId(), $clientId, 'Retry');
+    $this->assertSame((int) $linked->getRevisionId(), (int) $replay->getRevisionId());
+    $this->assertSame($after, $this->counts());
+    $this->refused(fn() => $writer->bindClient($linkId, (int) $linked->getRevisionId(), (int) $this->operator->id(), 'Conflict'), 'contact_client_conflict');
+    $policy->onLink = static function () use ($database, $clientId): void {
+      $database->update('users_field_data')->fields(['status' => 0])->condition('uid', $clientId)->execute();
+    };
+    $this->refused(fn() => $writer->bindClient($linkId, (int) $linked->getRevisionId(), $clientId, 'Late blocked retry'), 'contact_client_identity_changed');
+    $policy->onLink = NULL;
+    $this->assertSame($after, $this->counts());
+    $this->assertSame(1, (int) $database->select('users_field_data')->fields('users_field_data', ['status'])->condition('uid', $clientId)->execute()->fetchField());
     $this->operator->block()->save();
     $this->refused(fn() => $writer->create($values), 'contact_identity_unavailable');
   }

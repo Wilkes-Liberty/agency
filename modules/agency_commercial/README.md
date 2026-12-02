@@ -154,7 +154,8 @@ OpportunityConversion owns atomic opportunity wins and contact linkage through
 explicit identity, signed-document, account and evidence adapters. It creates no
 users or payment instructions. Exact retries retain the original receipt;
 current access and client eligibility still apply. See
-[Opportunity conversion](../../docs/OPPORTUNITY_CONVERSION.md).
+[Opportunity conversion](../../docs/OPPORTUNITY_CONVERSION.md). Native pipeline conversion and controlled person/Organization
+client linkage use the [native conversion contract](../../docs/NATIVE_CONVERSION_WRITES.md).
 
 `RecordEdits` supplies mapped revision-checked ordinary edits through explicit
 current-authorization and guarded-save/evidence adapters. It preserves installed

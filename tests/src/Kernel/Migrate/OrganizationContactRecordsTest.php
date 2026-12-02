@@ -75,7 +75,15 @@ final class OrganizationContactRecordsTest extends MigrateKernelTestBase {
       'primary key' => ['id'],
     ]);
     $tenant = '10000000-0000-4000-8000-000000000001';
-    $policy = (object) ['root' => TRUE, 'commerce' => TRUE, 'fail' => FALSE, 'evidence' => NULL, 'authorize' => NULL];
+    $policy = (object) [
+      'root' => TRUE,
+      'commerce' => TRUE,
+      'fail' => FALSE,
+      'evidence' => NULL,
+      'authorize' => NULL,
+      'link' => TRUE,
+      'onLink' => NULL,
+    ];
     $validation = new RecordValidation(['agency_commercial_contact' => 'contact'],
       static fn($owner): bool => $owner !== NULL && $owner->isActive(),
       static fn(): bool => FALSE, static function (): void {});
@@ -95,7 +103,12 @@ final class OrganizationContactRecordsTest extends MigrateKernelTestBase {
         if ($policy->fail) {
           throw new \LogicException('synthetic_evidence_failed');
         }
-      });
+      }, static function () use ($policy): bool {
+        if ($policy->onLink !== NULL) {
+          ($policy->onLink)();
+        }
+        return $policy->link;
+      }, static fn($client): bool => $client->isActive());
     $values = [
       'label' => 'Private supplier label',
       'owner' => $this->operator->id(),
@@ -219,6 +232,45 @@ final class OrganizationContactRecordsTest extends MigrateKernelTestBase {
     ])
       ->condition('organization_uuid', $root->uuid())->condition('revision_id', $newVid)->execute();
     $this->refused(fn() => $writer->update($id, $newVid, [], []), 'Merged contacts are tombstones');
+    // A new client link belongs only to private commerce and is replay-safe.
+    $client->activate()->save();
+    $linkRoot = $writer->create(['display_name' => 'Shareable company'], $values);
+    $linkId = (int) $linkRoot->id();
+    $linkVid = (int) $linkRoot->getRevisionId();
+    $clientId = (int) $client->id();
+    $originalComponent = $this->component($linkRoot->uuid(), $linkVid);
+    $unqualified = new OrganizationRecords($database, $manager, $this->container->get('current_user'), $tenant, $validation,
+      static fn(): bool => TRUE, static fn(): bool => TRUE, static function (): void {});
+    $this->refused(fn() => $unqualified->bindClient($linkId, $linkVid, $clientId, 'Link'), 'contact_binding_unqualified');
+    $before = $this->counts();
+    $policy->link = FALSE;
+    $this->refused(fn() => $writer->bindClient($linkId, $linkVid, $clientId, 'Link'), 'contact_binding_denied');
+    $policy->link = TRUE;
+    $policy->fail = TRUE;
+    $this->refused(fn() => $writer->bindClient($linkId, $linkVid, $clientId, 'Link'), 'synthetic_evidence_failed');
+    $policy->fail = FALSE;
+    $this->assertSame($before, $this->counts());
+    $outer = $database->startTransaction();
+    $writer->bindClient($linkId, $linkVid, $clientId, 'Link');
+    $outer->rollBack();
+    unset($outer);
+    $this->assertSame($before, $this->counts());
+    $linked = $writer->bindClient($linkId, $linkVid, $clientId, 'Link');
+    $this->assertSame(['id' => $clientId, 'uuid' => $client->uuid()], $this->component($linked->uuid(), (int) $linked->getRevisionId())['client_user']);
+    $this->assertSame($originalComponent, $this->component($linkRoot->uuid(), $linkVid));
+    $this->assertSame('Shareable company', $linked->get('display_name')->value);
+    $after = $this->counts();
+    $replay = $writer->bindClient($linkId, (int) $linked->getRevisionId(), $clientId, 'Retry');
+    $this->assertSame((int) $linked->getRevisionId(), (int) $replay->getRevisionId());
+    $this->assertSame($after, $this->counts());
+    $this->refused(fn() => $writer->bindClient($linkId, (int) $linked->getRevisionId(), (int) $this->operator->id(), 'Conflict'), 'contact_client_conflict');
+    $policy->onLink = static function () use ($database, $clientId): void {
+      $database->update('users_field_data')->fields(['status' => 0])->condition('uid', $clientId)->execute();
+    };
+    $this->refused(fn() => $writer->bindClient($linkId, (int) $linked->getRevisionId(), $clientId, 'Late blocked retry'), 'contact_client_identity_changed');
+    $policy->onLink = NULL;
+    $this->assertSame($after, $this->counts());
+    $this->assertSame(1, (int) $database->select('users_field_data')->fields('users_field_data', ['status'])->condition('uid', $clientId)->execute()->fetchField());
     $this->operator->block()->save();
     $this->refused(fn() => $writer->create([], $values), 'contact_identity_unavailable');
   }

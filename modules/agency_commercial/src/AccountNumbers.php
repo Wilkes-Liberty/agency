@@ -9,6 +9,8 @@ use Drupal\Core\Database\Connection;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Session\AccountProxyInterface;
 use Drupal\Core\Entity\ContentEntityInterface;
+use Drupal\Core\Entity\Sql\DefaultTableMapping;
+use Drupal\Core\Entity\Sql\SqlEntityStorageInterface;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
 /**
@@ -102,6 +104,83 @@ class AccountNumbers {
       // Do not leak SQL parameters, account numbers or client values.
       throw new \RuntimeException('Account issuance failed; no assignment was committed.', 0, $error);
     }
+  }
+
+  /**
+   * Retains existing issuance for terminal verification without repairing it.
+   *
+   * The original registry/request bindings are read from storage, independent
+   * of a later retry's actor or request key. The returned verifier invokes no
+   * entity, policy or evidence callbacks and performs no writes.
+   */
+  public function verification(int $profileId, ?string $expectedNumber = NULL): \Closure {
+    if (!$this->database->inTransaction()) {
+      throw new \LogicException('Account verification requires a caller transaction.');
+    }
+    $definition = $this->entityTypeManager->getDefinition($this->type);
+    $storage = $this->entityTypeManager->getStorage($this->type);
+    if (!$storage instanceof SqlEntityStorageInterface || !$storage->getTableMapping() instanceof DefaultTableMapping
+      || !$definition->isRevisionable()) {
+      throw new \LogicException('Account verification requires mapped revisioned SQL storage.');
+    }
+    $mapping = $storage->getTableMapping();
+    $idKey = $definition->getKey('id');
+    $uuidKey = $definition->getKey('uuid');
+    $revisionKey = $definition->getKey('revision');
+    $query = $this->database->select($definition->getBaseTable(), 'p')
+      ->fields('p', [$idKey, $uuidKey, $revisionKey])->condition($idKey, $profileId);
+    $query->forUpdate();
+    $row = $query->execute()->fetchAssoc();
+    if (!$row) {
+      throw new \LogicException('Account issuance proof is unavailable.');
+    }
+    $table = $mapping->getFieldTableName($this->field);
+    $column = $mapping->getColumnNames($this->field)['value'];
+    $idColumn = in_array($table, [$definition->getBaseTable(), $definition->getDataTable()], TRUE) ? $idKey : 'entity_id';
+    $query = $this->database->select($table, 'n')->fields('n', [$column])->condition($idColumn, $profileId);
+    $query->forUpdate();
+    $numbers = array_unique($query->execute()->fetchCol());
+    if (count($numbers) !== 1 || !is_string(reset($numbers)) || reset($numbers) === '') {
+      throw new \LogicException('Account issuance proof is unavailable.');
+    }
+    $storedNumber = reset($numbers);
+    $proofs = [
+      ConversionSubjectProof::entity($this->database, $this->entityTypeManager, $this->type, $profileId, (int) $row[$revisionKey]),
+      ConversionSubjectProof::capture($this->database, [
+        [$this->registry, ['profile_uuid' => $row[$uuidKey]]],
+        [$this->requests, ['subject_uuid' => $row[$uuidKey]]],
+      ]),
+    ];
+    if (!(($this->authorize)($this->account))) {
+      throw new AccessDeniedHttpException('Account verification is not permitted.');
+    }
+    $profile = $this->lockProfile($profileId);
+    $number = (string) $profile->get($this->field)->value;
+    if ((int) $profile->id() !== $profileId || $profile->uuid() !== $row[$uuidKey] || (int) $profile->getRevisionId() !== (int) $row[$revisionKey]
+      || $number !== $storedNumber) {
+      throw new \LogicException('Account issuance proof is unavailable.');
+    }
+    $registered = $this->reservation($profile->uuid());
+    if (($expectedNumber !== NULL && $number !== $expectedNumber)
+      || !$registered || $registered['retired_at'] !== NULL || self::canonical($number) !== $registered['canonical_number']) {
+      throw new \LogicException('Account issuance proof is unavailable.');
+    }
+    // Legacy registration may precede request receipts. Normal issuance always
+    // retains its original request, even when another operator verifies it.
+    if (!str_starts_with($registered['idempotency_key'], 'legacy:')) {
+      $subject = $this->database->select($this->requests, 'r')->fields('r', ['subject_uuid'])
+        ->condition('request_key', $registered['idempotency_key'])->execute()->fetchField();
+      if ($subject !== $profile->uuid()) {
+        throw new \LogicException('Account issuance proof is unavailable.');
+      }
+    }
+    $verify = static function () use ($proofs): void {
+      foreach ($proofs as $proof) {
+        $proof->verify();
+      }
+    };
+    $verify();
+    return $verify;
   }
 
   /**

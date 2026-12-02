@@ -59,6 +59,11 @@ final class ContactRecords implements ContactWriteGuardInterface {
   private readonly NativeCommandScope $scope;
 
   /**
+   * Login state qualified by the explicit client policy for this linkage.
+   */
+  private ?bool $clientActive = NULL;
+
+  /**
    * Current actor identity bound before storage callbacks.
    *
    * @var array{id: int, uuid: string}|null
@@ -69,6 +74,11 @@ final class ContactRecords implements ContactWriteGuardInterface {
    * Trusted command mode passed to current authorization policy.
    */
   private bool $agent = FALSE;
+
+  /**
+   * Controlled client linkage is separate from ordinary field edits.
+   */
+  private bool $binding = FALSE;
 
   /**
    * Builds commands over installed native storage and explicit current policy.
@@ -87,6 +97,10 @@ final class ContactRecords implements ContactWriteGuardInterface {
    *   Current authorization for record, actor and agent mode; returns bool.
    * @param \Closure $evidence
    *   Required same-transaction evidence for record, actor and operation.
+   * @param \Closure|null $bindingAuthorize
+   *   Optional current linkage policy receiving record, client and actor.
+   * @param \Closure|null $clientEligible
+   *   Optional eligibility policy for the fresh existing client identity.
    */
   public function __construct(
     private readonly Connection $database,
@@ -96,6 +110,8 @@ final class ContactRecords implements ContactWriteGuardInterface {
     private readonly RecordValidation $validation,
     private readonly \Closure $authorize,
     private readonly \Closure $evidence,
+    private readonly ?\Closure $bindingAuthorize = NULL,
+    private readonly ?\Closure $clientEligible = NULL,
   ) {
     $this->records = new NativeRecordStorage($database, $entities);
     $this->scope = new NativeCommandScope($database);
@@ -117,6 +133,16 @@ final class ContactRecords implements ContactWriteGuardInterface {
       $this->persist($record, '');
       return $record;
     }, $agent);
+  }
+
+  /**
+   * Refuses a conversion coordinator with a different transactional context.
+   */
+  public function assertComposition(Connection $database, EntityTypeManagerInterface $entities, AccountProxyInterface $account, string $tenantUuid): void {
+    if ($database !== $this->database || $entities !== $this->entities
+      || $account !== $this->account || $tenantUuid !== $this->tenantUuid) {
+      throw new \LogicException('contact_composition_mismatch');
+    }
   }
 
   /**
@@ -157,6 +183,47 @@ final class ContactRecords implements ContactWriteGuardInterface {
   }
 
   /**
+   * Links an eligible existing client without issuing accounts or access.
+   */
+  public function bindClient(int $id, int $revision, int $clientId, string $reason): CommercialContact {
+    if ($this->bindingAuthorize === NULL || $this->clientEligible === NULL) {
+      throw new \LogicException('contact_binding_unqualified');
+    }
+    if (trim($reason) === '' || mb_strlen($reason) > 2000) {
+      throw new \InvalidArgumentException('contact_binding_reason_required');
+    }
+    return $this->run(function () use ($id, $revision, $clientId, $reason): CommercialContact {
+      $edits = new RecordEdits($this->database, $this->entities, [self::TYPE => self::EDITABLE],
+        static fn(): bool => FALSE, static function (): void {});
+      $record = $edits->lock(self::TYPE, $id, $revision);
+      if (!$record instanceof CommercialContact) {
+        throw new \LogicException('contact_storage_invalid');
+      }
+      $previous = clone $record;
+      $prior = $this->records->businessValues($previous);
+      $this->records->assertPersisted($previous, $prior, $this->storage());
+      $this->binding = TRUE;
+      $client = $this->scope->callback($record, fn() => $this->bindingClient($record, $clientId));
+      if (!$record->get('client_user')->isEmpty() || !$record->get('client_user_uuid')->isEmpty()) {
+        if ((int) $record->get('client_user')->target_id !== $clientId || $record->get('client_user_uuid')->value !== $client->uuid()) {
+          throw new \LogicException('contact_client_conflict');
+        }
+        $this->assertBindings($record, FALSE);
+        $this->records->assertPersisted($record, $prior, $this->storage());
+        return $record;
+      }
+      $record->set('client_user', $clientId)->set('client_user_uuid', $client->uuid());
+      $this->persist($record, $reason);
+      $approved = $this->records->businessValues($record);
+      $this->scope->callback($record, fn() => $this->bindingClient($record, $clientId));
+      $this->assertBindings($record);
+      $this->records->assertPersisted($record, $approved, $this->storage());
+      $this->records->assertPersisted($previous, $prior, $this->storage(), FALSE);
+      return $record;
+    }, FALSE);
+  }
+
+  /**
    * {@inheritdoc}
    */
   public function assertWriting(CommercialContact $record): void {
@@ -177,7 +244,7 @@ final class ContactRecords implements ContactWriteGuardInterface {
         $this->scope->callback($target, fn() => ($this->evidence)($target, $actor, $operation));
       },
       [self::TYPE => ['merged_into_id', 'merged_into_kind', 'merged_into_uuid']]);
-    $guard->beforeSave($record, $this->agent ? 'agent_edit' : 'edit', NULL, $this->actor['id']);
+    $guard->beforeSave($record, $this->binding ? 'convert' : ($this->agent ? 'agent_edit' : 'edit'), NULL, $this->actor['id']);
     $this->scope->check(FALSE);
     $this->assertBindings($record);
     $this->approved = $this->records->businessValues($record);
@@ -251,7 +318,8 @@ final class ContactRecords implements ContactWriteGuardInterface {
   /**
    * Callback-free locking reads verify the final actor and owner bindings.
    */
-  private function assertBindings(CommercialContact $record): void {
+  private function assertBindings(CommercialContact $record, bool $revisionActor = TRUE): void {
+    $this->assertClient($record);
     if ($this->actor === NULL || (int) $this->account->id() !== $this->actor['id']) {
       throw new \LogicException('contact_actor_changed');
     }
@@ -267,10 +335,57 @@ final class ContactRecords implements ContactWriteGuardInterface {
         throw new \LogicException('contact_identity_changed');
       }
     }
-    if ((int) $record->get('revision_user')->target_id !== $this->actor['id']
-      || $record->get('revision_user_uuid')->value !== $this->actor['uuid']) {
+    if ($revisionActor && ((int) $record->get('revision_user')->target_id !== $this->actor['id']
+      || $record->get('revision_user_uuid')->value !== $this->actor['uuid'])) {
       throw new \LogicException('contact_actor_changed');
     }
+  }
+
+  /**
+   * Retains client identity without granting access or reactivating it.
+   */
+  private function assertClient(CommercialContact $record): void {
+    if ($record->get('client_user')->isEmpty() && $record->get('client_user_uuid')->isEmpty()) {
+      return;
+    }
+    $id = (int) $record->get('client_user')->target_id;
+    $query = $this->database->select('users', 'u')->fields('u', ['uuid'])->condition('u.uid', $id);
+    if ($this->binding) {
+      $query->innerJoin('users_field_data', 'd', 'd.uid = u.uid');
+      $query->condition('d.default_langcode', 1)->condition('d.status', (int) $this->clientActive);
+    }
+    $query->forUpdate();
+    if ($id < 1 || $query->execute()->fetchField() !== $record->get('client_user_uuid')->value) {
+      throw new \LogicException('contact_client_identity_changed');
+    }
+  }
+
+  /**
+   * Checks independent current linkage permission and eligible client policy.
+   */
+  private function bindingClient(CommercialContact $record, int $clientId): UserInterface {
+    if (!$this->authorized($record)) {
+      throw new \LogicException('contact_binding_denied');
+    }
+    foreach (['merged_into_id', 'merged_into_kind', 'merged_into_uuid'] as $field) {
+      if (!$record->get($field)->isEmpty()) {
+        throw new \LogicException('Merged contacts are tombstones.');
+      }
+    }
+    $client = $this->scope->callback($record, fn() => $this->user($clientId, FALSE));
+    $this->clientActive ??= $client->isActive();
+    if ($this->clientActive !== $client->isActive()) {
+      throw new \LogicException('contact_client_identity_changed');
+    }
+    $actor = $this->currentActor();
+    $allowed = $this->scope->callback($record, fn() => $this->scope->callback($client,
+      fn(): bool => $this->bindingAuthorize !== NULL && $this->clientEligible !== NULL
+        && ($this->clientEligible)($client) === TRUE
+        && ($this->bindingAuthorize)($record, $client, $actor) === TRUE));
+    if (!$allowed) {
+      throw new \LogicException('contact_binding_denied');
+    }
+    return $client;
   }
 
   /**
@@ -289,13 +404,13 @@ final class ContactRecords implements ContactWriteGuardInterface {
   }
 
   /**
-   * Resolves a fresh active identity rather than trusting a cached account.
+   * Resolves identity while client policy independently governs login status.
    */
-  private function user(int $id): UserInterface {
+  private function user(int $id, bool $requireActive = TRUE): UserInterface {
     $storage = $this->entities->getStorage('user');
     $storage->resetCache([$id]);
     $user = $id > 0 ? $storage->loadUnchanged($id) : NULL;
-    if (!$user instanceof UserInterface || !$user->isActive() || !Uuid::isValid($user->uuid())) {
+    if (!$user instanceof UserInterface || ($requireActive && !$user->isActive()) || !Uuid::isValid($user->uuid())) {
       throw new \LogicException('contact_identity_unavailable');
     }
     return $user;
@@ -329,6 +444,8 @@ final class ContactRecords implements ContactWriteGuardInterface {
         finally {
           $this->actor = NULL;
           $this->agent = FALSE;
+          $this->binding = FALSE;
+          $this->clientActive = NULL;
         }
       });
     }

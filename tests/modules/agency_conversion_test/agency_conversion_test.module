@@ -17,6 +17,10 @@ function agency_conversion_test_entity_base_field_info(EntityTypeInterface $type
   }
   $fields['stage'] = BaseFieldDefinition::create('string')->setRevisionable($type->isRevisionable());
   $fields['sow_revision'] = BaseFieldDefinition::create('integer')->setRevisionable($type->isRevisionable());
+  if ($type->id() === 'entity_test_rev' && \Drupal::moduleHandler()->moduleExists('file')) {
+    $fields['conversion_files'] = BaseFieldDefinition::create('entity_reference')
+      ->setSetting('target_type', 'file')->setCardinality(-1)->setRevisionable(TRUE);
+  }
   foreach ([
     'won_client' => 'user',
     'client_user' => 'user',
@@ -30,4 +34,25 @@ function agency_conversion_test_entity_base_field_info(EntityTypeInterface $type
     }
   }
   return $fields;
+}
+
+/**
+ * Implements hook_entity_load().
+ */
+function agency_conversion_test_entity_load(array $entities, string $entity_type_id): void {
+  if ($entity_type_id === 'user') {
+    $replacement = \Drupal::state()->get('agency_conversion_test.hydrated_identity');
+    if (is_array($replacement) && isset($entities[$replacement['id']])) {
+      foreach ($replacement['values'] as $field => $values) {
+        $entities[$replacement['id']]->set($field, $values);
+      }
+    }
+  }
+  if ($entity_type_id !== 'entity_test_rev') {
+    return;
+  }
+  $document = \Drupal::state()->get('agency_conversion_test.hydrated_approval');
+  if ($document && isset($entities[$document])) {
+    $entities[$document]->set('published', 1);
+  }
 }

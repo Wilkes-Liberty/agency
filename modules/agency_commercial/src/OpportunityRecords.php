@@ -9,6 +9,8 @@ use Drupal\agency_commercial\Entity\Activity;
 use Drupal\agency_commercial\Entity\Opportunity;
 use Drupal\agency_commercial\PipelineMigration\PipelineValues;
 use Drupal\agency_commercial_contacts\CommerceRevision;
+use Drupal\agency_commercial_contacts\ContactRecords;
+use Drupal\agency_commercial_contacts\OrganizationRecords;
 use Drupal\Component\Uuid\Uuid;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Entity\ContentEntityInterface;
@@ -104,6 +106,31 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
   private ?array $stageHistory = NULL;
 
   /**
+   * Trusted conversion context, never accepted through ordinary field edits.
+   */
+  private ?int $conversionClient = NULL;
+
+  /**
+   * Exact controlled field values prepared by the conversion command.
+   */
+  private ?array $conversionTarget = NULL;
+
+  /**
+   * Private predecessor snapshots retained across all nested commands.
+   */
+  private array $conversionHistory = [];
+
+  /**
+   * Private completed-link snapshots retained across later outer callbacks.
+   */
+  private array $conversionLinked = [];
+
+  /**
+   * Provider-owned verifier for the exact successful issuance effect.
+   */
+  private ?\Closure $issuanceProof = NULL;
+
+  /**
    * Constructs commands with explicit current record and reference policy.
    *
    * Record/root policy receives record, actor and agent flag. Private policy
@@ -117,6 +144,9 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
    * Optional stage movement requires the ActivityRecords instance on this exact
    * database/storage/actor/tenant context and a separate current transition
    * policy receiving record, target stage, actor and agent flag.
+   * Optional conversion composes the existing preparation service and both
+   * contact writers on this same context. Its independent policy receives the
+   * opportunity and actor; conversion never runs in agent mode.
    */
   public function __construct(
     private readonly Connection $database,
@@ -132,11 +162,18 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
     private readonly array $providerTypes = [],
     private readonly ?ActivityRecords $activities = NULL,
     private readonly ?\Closure $transitionAuthorize = NULL,
+    private readonly ?ConversionPreparation $conversion = NULL,
+    private readonly ?ContactRecords $contacts = NULL,
+    private readonly ?OrganizationRecords $organizations = NULL,
+    private readonly ?\Closure $conversionAuthorize = NULL,
   ) {
     if (!Uuid::isValid($tenantUuid)) {
       throw new \InvalidArgumentException('pipeline_tenant_invalid');
     }
     $activities?->assertComposition($database, $entities, $account, $tenantUuid);
+    $conversion?->assertComposition($database, $entities);
+    $contacts?->assertComposition($database, $entities, $account, $tenantUuid);
+    $organizations?->assertComposition($database, $entities, $account, $tenantUuid);
     $this->scope = new NativeCommandScope($database);
     $this->records = new NativeRecordStorage($database, $entities);
   }
@@ -231,6 +268,95 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
   }
 
   /**
+   * Converts a selected SOW to an existing client and approved signed document.
+   */
+  public function convert(int $id, int $revision, int $clientId, int $documentId, string $request): Opportunity {
+    if ($this->conversion === NULL || $this->contacts === NULL || $this->organizations === NULL || $this->conversionAuthorize === NULL) {
+      throw new \LogicException('pipeline_conversion_unqualified');
+    }
+    return $this->run(function () use ($id, $revision, $clientId, $documentId, $request): Opportunity {
+      $query = $this->database->select('agency_opportunity', 'o')->fields('o', ['revision_id'])->condition('id', $id);
+      $query->forUpdate();
+      $current = $query->execute()->fetchField();
+      if ($current === FALSE) {
+        throw new \LogicException('pipeline_record_unavailable');
+      }
+      $edits = new RecordEdits($this->database, $this->entities, [self::TYPE => self::EDITABLE],
+        static fn(): bool => FALSE, static function (): void {});
+      $record = $edits->lock(self::TYPE, $id, (int) $current);
+      if (!$record instanceof Opportunity || $record->get('tenant_uuid')->value !== $this->tenantUuid) {
+        throw new \LogicException('pipeline_record_unavailable');
+      }
+      $values = $this->records->businessValues($record);
+      $this->records->assertPersisted($record, $values, $this->records->storage(self::TYPE));
+      $this->active = $record;
+      $this->conversionClient = $clientId;
+      $this->authorized($record);
+      if ($record->get('stage')->value === 'won') {
+        if ((int) $record->get('won_client')->target_id !== $clientId
+          || (int) $record->get('document')->target_id !== $documentId) {
+          throw new \LogicException('pipeline_conversion_conflict');
+        }
+        $this->prepareProviderBindings($record);
+        $this->resolveReferences($record);
+        foreach ($this->references as [$root, , $commerce]) {
+          $link = $commerce === NULL
+            ? ['id' => (int) $root->get('client_user')->target_id, 'uuid' => $root->get('client_user_uuid')->value]
+            : $commerce['client_user'];
+          if ($link !== ['id' => $clientId, 'uuid' => $record->get('won_client_uuid')->value]) {
+            throw new \LogicException('pipeline_conversion_contact_changed');
+          }
+        }
+        $this->assertReferencePolicies();
+        $actor = $this->currentActor();
+        $this->callback($record, fn() => ($this->metadata)($record, $actor));
+        $this->assertConversionDocument($record);
+        $this->assertProviderBindings();
+        $this->assertBindings($record, FALSE);
+        $this->assertReferences();
+        $this->records->assertPersisted($record, $values, $this->records->storage(self::TYPE));
+        return $record;
+      }
+      if ((int) $current !== $revision || $record->get('stage')->value !== 'sow') {
+        throw new \LogicException('Reload the opportunity and complete the SOW stage before conversion.');
+      }
+      $this->original = clone $record;
+      $client = $this->user($clientId, FALSE);
+      $document = $this->callback($record, fn() => $this->conversion->documentBinding($clientId, $documentId));
+      $issued = $this->callback($record, fn() => $this->conversion->prepareVerified($clientId, $documentId, $request));
+      $documentRevision = $issued['revision'];
+      $this->issuanceProof = $issued['verify'];
+      if ($document['revision'] !== $documentRevision) {
+        throw new \LogicException('pipeline_conversion_document_changed');
+      }
+      // Resolve and authorize both populations before performing any linkage.
+      $this->resolveReferences($record);
+      foreach ($this->references as [$root, $approved, $commerce]) {
+        $key = $root->getEntityTypeId() . ':' . $root->id() . ':' . $root->uuid();
+        $this->conversionHistory[$key] ??= [clone $root, $approved, $commerce];
+      }
+      foreach ($this->conversionHistory as [$root]) {
+        $writer = $root->getEntityTypeId() === 'agency_organization' ? $this->organizations : $this->contacts;
+        $linked = $this->callback($record, fn() => $writer->bindClient((int) $root->id(), (int) $root->getRevisionId(), $clientId,
+          'Linked by operator-confirmed opportunity conversion.'));
+        $linked = clone $linked;
+        $this->conversionLinked[] = [$linked, $this->records->businessValues($linked),
+          $linked->getEntityTypeId() === 'agency_organization' ? $this->commerce($linked) : NULL,
+        ];
+      }
+      $this->references = [];
+      $record->set('stage', 'won')->set('won_client', $clientId)->set('won_client_uuid', $client->uuid())
+        ->set('document', array_diff_key($document, ['revision' => TRUE]))->set('document_revision', $documentRevision);
+      $this->conversionTarget = array_intersect_key($this->records->businessValues($record), array_flip([
+        'stage', 'won_client', 'won_client_uuid', 'document', 'document_revision',
+      ]));
+      $record->setNewRevision(TRUE);
+      $this->persist($record, 'Operator confirmed executed SOW and client identity.');
+      return $record;
+    }, FALSE);
+  }
+
+  /**
    * {@inheritdoc}
    */
   public function assertWriting(CommercialRecord $record): void {
@@ -308,7 +434,7 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
       }
     }
     $actor = $this->currentActor();
-    $operation = $this->stageTarget === NULL ? 'edit' : 'transition';
+    $operation = $this->conversionClient !== NULL ? 'convert' : ($this->stageTarget === NULL ? 'edit' : 'transition');
     $this->callback($record, fn() => ($this->evidence)($record, $actor, ($this->agent ? 'agent_' : '') . $operation));
     $this->authorized($record);
     if ($this->records->businessValues($record) !== $this->approved) {
@@ -317,12 +443,22 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
     $this->assertReferencePolicies();
     $actor = $this->currentActor();
     $this->callback($record, fn() => ($this->metadata)($record, $actor));
+    if ($this->conversionClient !== NULL) {
+      $this->assertConversionDocument($record);
+    }
     $this->assertProviderBindings();
     $this->assertBindings($record);
-    foreach ($this->references as [$root, $approved, $commerce]) {
+    $this->assertReferences();
+    foreach ($this->conversionLinked as [$root, $approved, $commerce]) {
       $this->records->assertPersisted($root, $approved, $this->records->storage($root->getEntityTypeId()));
       if ($commerce !== NULL && $this->commerce($root) !== $commerce) {
-        throw new \LogicException('pipeline_reference_changed');
+        throw new \LogicException('pipeline_conversion_contact_changed');
+      }
+    }
+    foreach ($this->conversionHistory as [$root, $approved, $commerce]) {
+      $this->records->assertPersisted($root, $approved, $this->records->storage($root->getEntityTypeId()), FALSE);
+      if ($commerce !== NULL && $this->commerce($root) !== $commerce) {
+        throw new \LogicException('pipeline_conversion_history_changed');
       }
     }
     $storage = $this->records->storage(self::TYPE);
@@ -354,6 +490,41 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
   }
 
   /**
+   * Rechecks signed-document ownership and current access without reissuing.
+   */
+  private function assertConversionDocument(Opportunity $record): void {
+    if ($this->conversion === NULL || $this->conversionClient === NULL) {
+      throw new \LogicException('pipeline_conversion_unqualified');
+    }
+    $qualified = $this->callback($record, fn() => $this->conversion->documentProof($this->conversionClient, (int) $record->get('document')->target_id));
+    if ($qualified['binding'] !== [
+      'target_type' => $record->get('document')->target_type,
+      'target_id' => (int) $record->get('document')->target_id,
+      'target_uuid' => $record->get('document')->target_uuid,
+      'revision' => (int) $record->get('document_revision')->value,
+    ]) {
+      throw new \LogicException('pipeline_conversion_document_changed');
+    }
+    $verify = $this->issuanceProof ?? $this->callback($record, fn() => $this->conversion->existingProof($qualified['profile']));
+    $this->callback($record, $verify);
+    // No provider callback follows this comparison: the issuance verifier may
+    // not invalidate the document/profile/identity predicates just qualified.
+    ($qualified['verify'])();
+  }
+
+  /**
+   * Verifies current referenced roots and components after all callbacks.
+   */
+  private function assertReferences(): void {
+    foreach ($this->references as [$root, $approved, $commerce]) {
+      $this->records->assertPersisted($root, $approved, $this->records->storage($root->getEntityTypeId()));
+      if ($commerce !== NULL && $this->commerce($root) !== $commerce) {
+        throw new \LogicException('pipeline_reference_changed');
+      }
+    }
+  }
+
+  /**
    * Preserves all controlled values, including values injected by create hooks.
    */
   private function assertControlled(Opportunity $record): void {
@@ -368,6 +539,12 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
       throw new \LogicException('pipeline_controlled_field_changed');
     }
     foreach ($current as $name => $value) {
+      if ($this->conversionTarget !== NULL && array_key_exists($name, $this->conversionTarget)) {
+        if ($value !== $this->conversionTarget[$name]) {
+          throw new \LogicException('pipeline_controlled_field_changed');
+        }
+        continue;
+      }
       if (in_array($name, self::EDITABLE, TRUE) || in_array($name, $assigned, TRUE)) {
         continue;
       }
@@ -646,6 +823,10 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
       || $this->callback($record, fn() => ($this->transitionAuthorize)($record, $this->stageTarget, $actor, $this->agent)) !== TRUE)) {
       throw new \LogicException('pipeline_transition_denied');
     }
+    if ($this->conversionClient !== NULL && ($this->conversionAuthorize === NULL
+      || $this->callback($record, fn() => ($this->conversionAuthorize)($record, $actor)) !== TRUE)) {
+      throw new \LogicException('pipeline_conversion_denied');
+    }
   }
 
   /**
@@ -663,14 +844,14 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
   }
 
   /**
-   * Resolves fresh active users, with live command objects protected meanwhile.
+   * Resolves identity while client policy independently governs login status.
    */
-  private function user(int $id): UserInterface {
-    $load = function () use ($id): UserInterface {
+  private function user(int $id, bool $requireActive = TRUE): UserInterface {
+    $load = function () use ($id, $requireActive): UserInterface {
       $storage = $this->entities->getStorage('user');
       $storage->resetCache([$id]);
       $user = $id > 0 ? $storage->loadUnchanged($id) : NULL;
-      if (!$user instanceof UserInterface || !$user->isActive() || !Uuid::isValid($user->uuid())) {
+      if (!$user instanceof UserInterface || ($requireActive && !$user->isActive()) || !Uuid::isValid($user->uuid())) {
         throw new \LogicException('pipeline_identity_unavailable');
       }
       return $user;
@@ -692,7 +873,7 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
   /**
    * Terminal callback-free SQL checks protect current user identity bindings.
    */
-  private function assertBindings(Opportunity $record): void {
+  private function assertBindings(Opportunity $record, bool $revisionActor = TRUE): void {
     if ((int) $this->account->id() !== $this->actor['id']) {
       throw new \LogicException('pipeline_actor_changed');
     }
@@ -701,7 +882,11 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
       [(int) $record->get('owner_uid')->value, $record->get('owner_uuid')->value, TRUE],
     ];
     if (!$record->get('won_client')->isEmpty()) {
-      $bindings[] = [(int) $record->get('won_client')->target_id, $record->get('won_client_uuid')->value, FALSE];
+      $bindings[] = [
+        (int) $record->get('won_client')->target_id,
+        $record->get('won_client_uuid')->value,
+        FALSE,
+      ];
     }
     foreach ($bindings as [$id, $uuid, $active]) {
       $query = $this->database->select('users', 'u')->fields('u', ['uuid'])->condition('u.uid', $id);
@@ -714,7 +899,7 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
         throw new \LogicException('pipeline_identity_changed');
       }
     }
-    if ((int) $record->getRevisionUserId() !== $this->actor['id'] || $record->get('revision_user_uuid')->value !== $this->actor['uuid']) {
+    if ($revisionActor && ((int) $record->getRevisionUserId() !== $this->actor['id'] || $record->get('revision_user_uuid')->value !== $this->actor['uuid'])) {
       throw new \LogicException('pipeline_actor_changed');
     }
   }
@@ -739,6 +924,9 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
           $this->references = $this->providerBindings = [];
           $this->stageTarget = NULL;
           $this->stageHistory = NULL;
+          $this->conversionClient = $this->conversionTarget = NULL;
+          $this->conversionHistory = $this->conversionLinked = [];
+          $this->issuanceProof = NULL;
           $this->entered = $this->agent = FALSE;
         }
       });
