@@ -3,7 +3,9 @@
 Status: **proposed transfer design with implemented package foundations**.
 The accepted Slice 3 design is not a completed expand, authority or retirement
 gate. The package registers revisioned `agency_opportunity`, `agency_activity`
-and `agency_intake_submission` storage. Direct entity access remains denied;
+and `agency_intake_submission` storage. Optional `agency_commercial_contacts`
+and workforce `agency_organization` add private revisioned contact roots and a
+typed Organization commerce component. Direct entity access remains denied;
 installing these modules does not copy host records or transfer CRM authority.
 
 The commercial and intake modules also provide explicitly constructed writers
@@ -46,7 +48,7 @@ establish runtime authority or consumer drain.
 
 | Proposed row | Current authority (ledger) | Target | Notes |
 | --- | --- | --- | --- |
-| S3-L1 CRM contact | Host `chronicle_crm` entity `crm_contact` | Agency Person and Organization | Ledger stored type, not a User and not a Discovery grant. Ontology draft lists `crm_contact` as a legacy source on both `agency_person` and `agency_organization`. Split rule is §6 and §10.1. |
+| S3-L1 CRM contact | Host `chronicle_crm` entity `crm_contact` | Agency CommercialContact and Organization | Reviewed person-shaped rows target `agency_commercial_contact`; organization-shaped rows target `agency_organization` plus its private commerce component. Neither root is a User or Discovery grant. Split rule is §6 and §10.1. |
 | S3-L2 CRM opportunity | Host `chronicle_crm` entity `crm_opportunity` | Agency Opportunity (`agency_opportunity`) | Proposed commercial record. Host originally shipped no public canonical route, JSON:API or GraphQL dump; commercial scalars still ride host `clientProfile` / `clientDeliverables` / `clientInvoices` transport. |
 | S3-L3 CRM activity | Host `chronicle_crm` entity `crm_activity` | Agency Activity (`agency_activity`) | Proposed activity log linked to an opportunity. Ontology draft is not revisionable; host revision shape is **unverified** from this checkout (§10.2). |
 | S3-L4 Business intake | Host `chronicle_forms` (business policy and outbox) plus `chronicle_service_intake` (routing, mapping, queue/retry) | Agency Intake (`agency_intake_submission` plus intake orchestration) | Generic form validation and provenance stay on the host. Tenant field mappings stay in the host overlay. Vendor JSM (`wl_service_intake.gateway`) stays host. |
@@ -76,8 +78,8 @@ commercial write paths.
 
 | Proposed object | Observed related storage | Slice 3 role |
 | --- | --- | --- |
-| Person | Internal `agency_person` is a thin Discovery resolver (display name and contact) | Shared within a tenant. A copied CRM person-contact may link to the same person; that link is not an entitlement and is not a Discovery workspace. |
-| Organization | none in this package | Proposed in Slice 2 for workforce; commercial reuse is the same type. A CRM organization-contact copies here, not into Person. |
+| CommercialContact | Optional private revisioned `agency_commercial_contact` | Person-shaped commercial record, separate from thin Discovery `agency_person`. A verified Person binding is optional; its absence is valid and grants no entitlement. |
+| Organization | Optional workforce `agency_organization`, with private `agency_organization_commerce` values | One root UUID and revision lineage. Current selection belongs to the root; stricter commercial properties require their own access check. Source copying and commands remain unqualified. |
 | Opportunity | Revisioned `agency_opportunity`; direct access denied | Registered by `agency_commercial`; full source transfer remains unqualified. Lifecycle `open` → `won` / `lost`. |
 | Activity | Revisioned `agency_activity`; direct access denied | Registered by `agency_commercial`; full source transfer remains unqualified. Lifecycle `recorded` (cancel is terminal). |
 | IntakeSubmission | Revisioned `agency_intake_submission`; direct access denied | Registered by `agency_intake`; full source transfer remains unqualified. Lifecycle `received` → `accepted` / `declined` / `withdrawn`. The ontology draft leaves IntakeSubmission `legacy_sources` empty. Career applications copy onto `agency_application`. Business intake sources remain a proposed addition (§10.6). |
@@ -178,7 +180,7 @@ Proposed port, so `chronicle_agency` can later be uninstalled:
    still resolve `mayContact()` against `chronicle_crm`. Agency CRM
    rows are not used for Discovery authorization in those states.
 3. When CRM authority becomes `agency`, the replacement reads Agency
-   Person/Organization contact routes (or a host adapter over those
+   CommercialContact/Organization contact services (or a host adapter over those
    types). It must not load `chronicle_crm` or `chronicle_agency`.
 4. `mayContact()` stays allow/deny. It does not return CRM entities,
    tax identifiers, opportunities or activities. Ambiguous or multiple
@@ -235,8 +237,8 @@ approval conditions apply per type below.
 
 | Legacy store (plan) | Proposed Agency type | Copier plugin (proposed name) | Marking default until field map exists |
 | --- | --- | --- | --- |
-| `crm_contact` person-shaped rows | Person (`agency_person`) | `crm_contact_person` | `personal` for contact routes; unmapped field fails the batch |
-| `crm_contact` organization-shaped rows | Organization (`agency_organization`) | `crm_contact_organization` | `public` / `confidential` per ontology draft; tax identifiers `confidential` |
+| `crm_contact` person-shaped rows | CommercialContact (`agency_commercial_contact`) | `crm_contact_person` | `personal` for contact routes; unmapped field fails the batch |
+| `crm_contact` organization-shaped rows | Organization (`agency_organization`) and its private typed commerce component | `crm_contact_organization` | Private by default; only an explicitly reviewed display alias is shareable. Private source labels never become public legal names. |
 | `crm_opportunity` | Opportunity (`agency_opportunity`) | `crm_opportunity` | `internal`; amount `financial` if that property is in the approved field map (§10.3) |
 | `crm_activity` | Activity (`agency_activity`) | `crm_activity` | `confidential` for summary |
 | Business intake Webform submissions | IntakeSubmission (`agency_intake_submission`) | `intake_submission` | `personal` for payload |
@@ -254,8 +256,8 @@ adapters will supply `EntityCopierBase` subclasses after G1.
 
 | Type | Collision preflight | Reference retargeting | History and access reconciliation | Resumable, idempotent copy | Authority cutover and rollback |
 | --- | --- | --- | --- | --- | --- |
-| Person from `crm_contact` | Fail closed if the destination `agency_person` integer id, UUID or (if later revisioned) revision id is occupied by a different UUID. Discovery already stores thin person rows: a colliding Discovery person is a reviewed merge-or-refuse, never a silent renumber. | Retarget host type name `crm_contact`, entity references, routes and serialized ids that mean the person-shaped row. Preserving the number alone is not enough. Do not retarget organization-shaped rows onto Person. | Count parity for person-shaped contacts; per-field digests for marked personal properties; access-decision parity (CRM reader cannot read Discovery; Discovery participant cannot read CRM). Historical Audit Chain rows stay untouched. | Resume from last committed source id. Second complete run is a no-op. Do not overwrite a divergent Discovery person. | CRM domain flag. Replay Agency person writes through lineage. Do not delete a Discovery person that other relationships still need. |
-| Organization from `crm_contact` | Same id/UUID/revision collision check on `agency_organization`. Workforce Slice 2 may already have created organization ids; collisions fail closed. | Retarget organization-shaped `crm_contact` references, including opportunity `organization_uuid` after that copy. Selection plugins `crm_client` / `wl_crm_client_profile` are not rows; their config references must be listed and remapped or left host. | Count parity for organization-shaped contacts; legal-name and kind digests; no cross-read into personnel or Discovery. | Same resume/no-op rules. | Same CRM domain flag. Rollback does not invent a host `crm_contact` kind the discriminator rejected. |
+| CommercialContact from `crm_contact` | Shared ID and VID occupancy across both commercial root populations and retained source writers; any different identity collision refuses. | Preserve original ID, UUID, revision IDs and discriminated merge edges. Optional verified Person/client bindings remain distinct from the commercial identity. | Exact typed value and revision digests, original author IDs plus verified UUIDs, selected default revision and private access parity. Historical Audit Chain rows stay untouched. | Resume from committed source identity; an exact retry is a no-op. Conflicting histories refuse. | CRM domain flag. Exact inverse through lineage restores source values without creating or deleting Discovery Persons. |
+| Organization from `crm_contact` | Same id/UUID/revision collision check on `agency_organization`. Workforce Slice 2 may already have created organization ids; collisions fail closed. | Retarget organization-shaped `crm_contact` references, including opportunity `organization_uuid` after that copy. Selection plugins `crm_client` / `wl_crm_client_profile` are not rows; their config references must be listed and remapped or left host. | Count parity, exact root and private component history, source labels/address/metadata and discriminated references; root access AND stricter commercial access, without personnel or Discovery grants. | Same resume/no-op rules. | Same CRM domain flag. Rollback does not invent a host `crm_contact` kind the discriminator rejected. |
 | Opportunity | Collision check on `agency_opportunity` id, UUID and revision id. | Retarget `crm_opportunity` type name, canonical (private) routes, activity `opportunity_uuid`, and any serialized host references. Host `won_client` account-number derivation stays a host Profile rule until Slice 4/membership placement says otherwise. | Count parity; stage/status digest; financial properties only if mapped; activity references resolve both directions. Access: commercial permission, not Discovery entitlement. | Same resume/no-op rules. Stage constraints stay enforced; copy must not bypass required-by-stage rules by writing a later stage without its prerequisites. | Same CRM domain flag. Closing an opportunity after cutover replays to legacy on rollback. |
 | Activity | Collision check on `agency_activity` id and UUID. If the host type is revisionable and the ontology draft stays non-revisionable, that mismatch is a G1 blocker (§10.2), not a silent drop of revision ids. | Retarget `crm_activity` type name and opportunity references. | Count parity; summary digest; every activity points at a copied opportunity. | Same resume/no-op rules. | Same CRM domain flag. |
 | IntakeSubmission | Collision check on `agency_intake_submission` id, UUID and revision id. `dispatch_key` uniqueness is a second preflight: two source rows with the same key fail closed. | Retarget dispatcher service IDs, queue item class names, and serialized webform submission ids that mean business intake. Generic form ids stay host. | Count parity; payload digest without printing PII; dispatch-key uniqueness; access-decision parity for submit vs coordinate. Outbox age and duplicate-send checks are rehearsal gates. | Resume must not enqueue a second external dispatch for a key already sent. Uncertain receipts retry the same key. | Intake may be its own authority row (§10.4). Rollback replays Agency accept/decline/withdrawn onto legacy without resending a completed dispatch. |
@@ -363,7 +365,7 @@ A Slice 3 threat model is not in this change. Inputs from this design:
 | S3-T3 | Contact policy leaks whether a CRM row exists | mayContact | Fail closed to the existing refused/none shape; no entity payload |
 | S3-T4 | Contact data selects a principal | Identity | Exact issuer/subject from the IdP; CRM hit cannot bind |
 | S3-T5 | `crm_contact` copied onto the wrong Agency type | Discriminator | Preflight refuse; no silent person/organization swap |
-| S3-T6 | Id collision with existing Discovery person | Collision preflight | Fail closed; reviewed merge only; never renumber |
+| S3-T6 | Id or VID collision across commercial root populations | Shared allocation and collision preflight | Fail closed; retain source identities; never renumber |
 | S3-T7 | Duplicate intake dispatch across cutover or rollback | dispatch_key | Idempotent send; uncertain recovery; rehearsal proof |
 | S3-T8 | Unmapped personal, tax or financial field copied | Markings | Unmapped property fails the batch |
 | S3-T9 | Shadow Agency CRM used for Discovery mayContact | Authority flag | Policy reads legacy until CRM `agency`; host adapter is the only flag reader |
@@ -403,12 +405,13 @@ fixtures.
 These are questions for a later Slice 3 G1. This document does not
 record answers and is not that gate.
 
-1. Approve the `crm_contact` split: which host field (or reviewed
-   mapping) distinguishes person-shaped rows from organization-shaped
-   rows, and what happens to a row that matches both or neither.
-2. Approve whether `agency_activity` stays non-revisionable, or whether
-   the ontology draft must gain revision ids to match a revisionable
-   host `crm_activity`.
+1. The split requires a complete reviewed, scoped classification crosswalk.
+   Person-shaped rows become CommercialContact; Organization-shaped rows reuse
+   the workforce root and private commerce component. Missing, conflicting or
+   stale rows refuse preflight. Each host must qualify its review source and
+   all-writer fence before copying or changing authority.
+2. Activity storage is revisioned. Complete source-history and property-map
+   qualification remains required before transfer.
 3. Approve the opportunity field map, including whether amount/currency
    / forecast enter Agency. The host CRM originally excluded financial
    forecast fields; the ontology draft currently lists `amount` as
@@ -432,9 +435,9 @@ record answers and is not that gate.
 7. Public commercial projections: keep host `clientProfile` /
    `clientDeliverables` / `clientInvoices` transport, or add Agency
    allowlists in this slice.
-8. Whether `agency_commercial` and `agency_intake` are the submodule
-   names (ontology open question 3), or whether commercial types wait
-   under `agency_staff` until those modules exist.
+8. Module ownership is implemented in `agency_commercial`, `agency_intake`
+   and the optional contact/Organization capabilities; production authority
+   qualification remains independent of module registration.
 
 ## This change
 

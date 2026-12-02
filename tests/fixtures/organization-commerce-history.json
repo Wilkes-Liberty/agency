@@ -1,0 +1,208 @@
+{
+    "kind": "organization",
+    "uuid": "10000000-0000-4000-8000-000000000002",
+    "id": 22,
+    "type": "agency_organization",
+    "person": null,
+    "organization": {
+        "display_name": "Approved organization",
+        "visibility": "shareable",
+        "status": "active",
+        "kind": null
+    },
+    "default_revision_id": 103,
+    "commercial_extension": {
+        "102": {
+            "revision_id": 102,
+            "default": false,
+            "langcode": "und",
+            "fields": {
+                "address": [
+                    {
+                        "additional_name": null,
+                        "address_line1": "Sample Address 102",
+                        "address_line2": "",
+                        "address_line3": null,
+                        "administrative_area": null,
+                        "country_code": "US",
+                        "dependent_locality": null,
+                        "family_name": null,
+                        "given_name": null,
+                        "langcode": null,
+                        "locality": null,
+                        "organization": null,
+                        "postal_code": null,
+                        "sorting_code": null
+                    }
+                ],
+                "changed": [
+                    {
+                        "value": 2102
+                    }
+                ],
+                "contact_restriction": [
+                    {
+                        "value": "unspecified"
+                    }
+                ],
+                "created": [
+                    {
+                        "value": 1000
+                    }
+                ],
+                "email": [
+                    {
+                        "value": "same@example.test"
+                    }
+                ],
+                "email_match_key": [],
+                "email_merge_hint": [],
+                "email_original": [
+                    {
+                        "value": "Original@Example.test"
+                    }
+                ],
+                "first_touch": [],
+                "label": [
+                    {
+                        "value": "Internal sample 22 \/ 102"
+                    }
+                ],
+                "last_touch": [],
+                "mailbox_kind": [],
+                "merge_token": [],
+                "organization_name": [],
+                "phone": [],
+                "revision_created": [
+                    {
+                        "value": 3102
+                    }
+                ],
+                "revision_default": [
+                    {
+                        "value": true
+                    }
+                ],
+                "revision_log_message": [
+                    {
+                        "value": "Version 102"
+                    }
+                ],
+                "source": [
+                    {
+                        "value": "manual"
+                    }
+                ]
+            },
+            "owner": {
+                "id": 5,
+                "uuid": "39bb0dd7-d510-48cd-b6d9-35223796b056"
+            },
+            "client_user": {
+                "id": 6,
+                "uuid": "b87fc22a-28d0-4024-a744-110b5c916285"
+            },
+            "revision_user": {
+                "id": 0,
+                "uuid": null
+            },
+            "merged_into": null
+        },
+        "103": {
+            "revision_id": 103,
+            "default": true,
+            "langcode": "und",
+            "fields": {
+                "address": [
+                    {
+                        "additional_name": null,
+                        "address_line1": "Sample Address 103",
+                        "address_line2": "",
+                        "address_line3": null,
+                        "administrative_area": null,
+                        "country_code": "US",
+                        "dependent_locality": null,
+                        "family_name": null,
+                        "given_name": null,
+                        "langcode": null,
+                        "locality": null,
+                        "organization": null,
+                        "postal_code": null,
+                        "sorting_code": null
+                    }
+                ],
+                "changed": [
+                    {
+                        "value": 2103
+                    }
+                ],
+                "contact_restriction": [
+                    {
+                        "value": "unspecified"
+                    }
+                ],
+                "created": [
+                    {
+                        "value": 1000
+                    }
+                ],
+                "email": [
+                    {
+                        "value": "same@example.test"
+                    }
+                ],
+                "email_match_key": [],
+                "email_merge_hint": [],
+                "email_original": [
+                    {
+                        "value": "Original@Example.test"
+                    }
+                ],
+                "first_touch": [],
+                "label": [
+                    {
+                        "value": "Internal sample 22 \/ 103"
+                    }
+                ],
+                "last_touch": [],
+                "mailbox_kind": [],
+                "merge_token": [],
+                "organization_name": [],
+                "phone": [],
+                "revision_created": [
+                    {
+                        "value": 3103
+                    }
+                ],
+                "revision_default": [
+                    {
+                        "value": true
+                    }
+                ],
+                "revision_log_message": [
+                    {
+                        "value": "Version 103"
+                    }
+                ],
+                "source": [
+                    {
+                        "value": "manual"
+                    }
+                ]
+            },
+            "owner": {
+                "id": 5,
+                "uuid": "39bb0dd7-d510-48cd-b6d9-35223796b056"
+            },
+            "client_user": {
+                "id": 6,
+                "uuid": "b87fc22a-28d0-4024-a744-110b5c916285"
+            },
+            "revision_user": {
+                "id": 5,
+                "uuid": "39bb0dd7-d510-48cd-b6d9-35223796b056"
+            },
+            "merged_into": null
+        }
+    }
+}
