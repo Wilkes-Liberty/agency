@@ -593,8 +593,9 @@ remain independently required.
 `SharedCommercialSequence` is an optional final constructor argument on the
 three commercial writers; it registers no service. Trusted composition supplies
 a complete table-to-owner/authority-state map per stream and the exact database
-connection. Direct allocations require one root transaction, so a caller that
-wraps these operations in a savepoint must first qualify that composition. UUID
-and fence callbacks cannot replace the original scope before business insertion.
+connection. The concrete wrapper inserts the business row and reservation in
+the same enclosing scope, including the savepoints used during opportunity
+conversion. UUID and fence callbacks cannot replace that original scope before
+business insertion. Direct allocator callers still require a root transaction.
 Retries or updates that allocate no ID still require the host's business writer
 authority guard; this sequence helper does not supply that guard.

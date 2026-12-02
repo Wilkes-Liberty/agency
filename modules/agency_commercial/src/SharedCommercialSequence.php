@@ -18,8 +18,8 @@ use Drupal\Core\Database\Transaction\TransactionManagerBase;
  *
  * This optional composition requires agency_migrate. It installs no service,
  * grants no business authorization and accepts no request-supplied table map.
- * The caller owns its root transaction and required evidence. Every ordinary
- * insertion in every listed table must use the same complete namespace.
+ * The caller owns its enclosing transaction and required evidence.
+ * Every ordinary insertion in each listed table must use this namespace.
  */
 final class SharedCommercialSequence {
 
@@ -75,7 +75,7 @@ final class SharedCommercialSequence {
   }
 
   /**
-   * Reserves and inserts one row inside the caller's unchanged root scope.
+   * Reserves and inserts one row inside the caller's unchanged scope.
    */
   public function insert(Connection $connection, string $table, array $values): int {
     if ($connection !== $this->database || !isset($this->tables[$table]) || array_key_exists('id', $values)) {
@@ -91,22 +91,24 @@ final class SharedCommercialSequence {
     }
     // A private operation identity is rolled back with its row. Business
     // request receipts, not allocator operations, provide caller idempotency.
+    // Like enrolled entity storage, this concrete wrapper always inserts the
+    // business row in the same scope as its reservation, including savepoints.
     $id = $this->allocator->reserve('crm', $current['version'], $current['state'],
-      $this->space, 'id', $rule['owner'], $operation, $operation);
+      $this->space, 'id', $rule['owner'], $operation, $operation, TRUE);
     $assertBoundary();
     $connection->insert($table)->fields(['id' => $id] + $values)->execute();
     return $id;
   }
 
   /**
-   * Captures the caller's root before any injected callback can replace it.
+   * Captures the caller's scope before any injected callback can replace it.
    */
   private function boundary(): \Closure {
     $manager = $this->database->transactionManager();
     $client = $this->database->getClientConnection();
     if (!$manager instanceof TransactionManagerBase || !$client instanceof \PDO
       || !$client->inTransaction() || !$this->database->inTransaction()
-      || count(TransactionBoundary::stack($manager)) !== 1) {
+      || TransactionBoundary::stack($manager) === []) {
       throw new MigrateRefusal('writer_transaction_required');
     }
     $stack = array_keys(TransactionBoundary::stack($manager));

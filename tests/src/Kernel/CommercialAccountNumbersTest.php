@@ -6,6 +6,7 @@ namespace Drupal\Tests\agency\Kernel;
 
 use Drupal\agency_commercial\AccountNumbers;
 use Drupal\agency_commercial\SharedCommercialSequence;
+use Drupal\agency_commercial\IntakeTransaction;
 use Drupal\Component\Uuid\UuidInterface;
 use Drupal\Core\Database\Transaction;
 use Drupal\agency_migrate\Exception\MigrateRefusal;
@@ -272,6 +273,15 @@ final class CommercialAccountNumbersTest extends KernelTestBase {
     }
     $this->assertSame(3, $this->sequenceReservations());
     $this->assertSame(1, $this->rows('sequence_peer'));
+    $nested = $this->record();
+    $outer = $db->startTransaction();
+    $child = $db->startTransaction('commercial_business_scope');
+    $this->assertSame('ACCT-00002006', $this->writer->issue((int) $nested->id(), 'synthetic-nested-0001'));
+    $child->rollBack();
+    unset($child);
+    IntakeTransaction::commit($outer);
+    $this->assertSame(3, $this->sequenceReservations());
+    $this->assertTrue($this->reload($nested)->get('account_number')->isEmpty());
     $boundary->root = $db->startTransaction();
     $boundary->replace = TRUE;
     try {
