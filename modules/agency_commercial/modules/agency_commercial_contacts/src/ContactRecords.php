@@ -1,0 +1,352 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Drupal\agency_commercial_contacts;
+
+use Drupal\agency_commercial\NativeCommandScope;
+use Drupal\agency_commercial\NativeRecordStorage;
+use Drupal\agency_commercial\RecordEdits;
+use Drupal\agency_commercial\RecordSaveGuard;
+use Drupal\agency_commercial\RecordValidation;
+use Drupal\agency_commercial_contacts\Entity\CommercialContact;
+use Drupal\agency_migrate\SharedIdentityStorage;
+use Drupal\Component\Uuid\Uuid;
+use Drupal\Core\Database\Connection;
+use Drupal\Core\Entity\ContentEntityInterface;
+use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\Core\Session\AccountProxyInterface;
+use Drupal\user\UserInterface;
+
+/**
+ * Ordinary native contact commands with exact-object guarded persistence.
+ *
+ * Explicit composition must install this same instance as the contact write
+ * guard. It registers no default service and grants no migration authority.
+ */
+final class ContactRecords implements ContactWriteGuardInterface {
+
+  /**
+   * Shared native-root storage verification and cache cleanup.
+   */
+  private readonly NativeRecordStorage $records;
+
+  private const TYPE = 'agency_commercial_contact';
+
+  private const EDITABLE = [
+    'label', 'organization_name', 'email', 'phone', 'address',
+    'owner', 'source', 'contact_restriction',
+  ];
+
+  /**
+   * Exact object owned by the current command, never input metadata.
+   */
+  private ?CommercialContact $active = NULL;
+
+  /**
+   * Prevents recursive use of a permit while storage invokes the save guard.
+   */
+  private bool $entered = FALSE;
+
+  /**
+   * Normalized field values approved before later storage hooks.
+   */
+  private ?array $approved = NULL;
+
+  /**
+   * Guard for the command's unchanged enclosing transaction.
+   */
+  private readonly NativeCommandScope $scope;
+
+  /**
+   * Current actor identity bound before storage callbacks.
+   *
+   * @var array{id: int, uuid: string}|null
+   */
+  private ?array $actor = NULL;
+
+  /**
+   * Trusted command mode passed to current authorization policy.
+   */
+  private bool $agent = FALSE;
+
+  /**
+   * Builds commands over installed native storage and explicit current policy.
+   *
+   * @param \Drupal\Core\Database\Connection $database
+   *   Connection shared by storage, identity reservations and evidence.
+   * @param \Drupal\Core\Entity\EntityTypeManagerInterface $entities
+   *   Installed storage and current identity lookups.
+   * @param \Drupal\Core\Session\AccountProxyInterface $account
+   *   Current authenticated actor, never supplied in request values.
+   * @param string $tenantUuid
+   *   Trusted installation tenant binding.
+   * @param \Drupal\agency_commercial\RecordValidation $validation
+   *   Contact validation with current owner eligibility and reference policy.
+   * @param \Closure $authorize
+   *   Current authorization for record, actor and agent mode; returns bool.
+   * @param \Closure $evidence
+   *   Required same-transaction evidence for record, actor and operation.
+   */
+  public function __construct(
+    private readonly Connection $database,
+    private readonly EntityTypeManagerInterface $entities,
+    private readonly AccountProxyInterface $account,
+    private readonly string $tenantUuid,
+    private readonly RecordValidation $validation,
+    private readonly \Closure $authorize,
+    private readonly \Closure $evidence,
+  ) {
+    $this->records = new NativeRecordStorage($database, $entities);
+    $this->scope = new NativeCommandScope($database);
+    if (!Uuid::isValid($tenantUuid)) {
+      throw new \InvalidArgumentException('contact_tenant_invalid');
+    }
+  }
+
+  /**
+   * Creates a person-shaped contact without client, Person or merge bindings.
+   */
+  public function create(array $values, bool $agent = FALSE): CommercialContact {
+    $this->fields($values);
+    return $this->run(function () use ($values): CommercialContact {
+      $record = $this->storage()->create($values + ['tenant_uuid' => $this->tenantUuid]);
+      if (!$record instanceof CommercialContact) {
+        throw new \LogicException('contact_storage_invalid');
+      }
+      $this->persist($record, '');
+      return $record;
+    }, $agent);
+  }
+
+  /**
+   * Updates allowed ordinary fields against the caller's current revision.
+   */
+  public function update(int $id, int $revision, array $values, bool $agent = FALSE, string $reason = ''): CommercialContact {
+    $this->fields($values);
+    return $this->run(function () use ($id, $revision, $values, $reason): CommercialContact {
+      $this->storage();
+      $edits = new RecordEdits($this->database, $this->entities, [self::TYPE => self::EDITABLE],
+        fn(ContentEntityInterface $record): bool => $record instanceof CommercialContact && $this->authorized($record),
+        function (ContentEntityInterface $record, string $operation, string $reason): void {
+          if (!$record instanceof CommercialContact) {
+            throw new \LogicException('contact_storage_invalid');
+          }
+          $this->persist($record, $reason);
+        });
+      // The command owns its transaction and cache cleanup. Reuse the locking
+      // read without adding RecordEdits' separate post-commit callback.
+      $record = $edits->lock(self::TYPE, $id, $revision);
+      if (!$record instanceof CommercialContact) {
+        throw new \LogicException('contact_storage_invalid');
+      }
+      // Keep this predecessor private: no adapter receives the snapshot object.
+      $previous = clone $record;
+      $prior = $this->records->businessValues($previous);
+      $this->records->assertPersisted($previous, $prior, $this->storage());
+      if (!$this->authorized($record)) {
+        throw new \LogicException('CRM record is not editable.');
+      }
+      foreach ($values as $field => $value) {
+        $record->set($field, $value);
+      }
+      $this->persist($record, $reason);
+      $this->records->assertPersisted($previous, $prior, $this->storage(), FALSE);
+      return $record;
+    }, $agent);
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function assertWriting(CommercialContact $record): void {
+    if ($this->active !== $record || $this->entered || $this->actor === NULL) {
+      throw new \LogicException('contact_writer_unqualified');
+    }
+    $this->entered = TRUE;
+    $this->scope->check(FALSE);
+    $guard = new RecordSaveGuard($this->database, $this->entities, [self::TYPE => 'contact'],
+      fn(CommercialContact $target): bool => $this->authorized($target),
+      function (CommercialContact $target, bool $agent, array $references): void {
+        $this->scope->callback($target, fn() => $this->validation->validate($target, $agent, $references));
+      },
+      static fn(): bool => FALSE,
+      static fn(CommercialContact $target): string => (string) $target->get('revision_log_message')->value,
+      function (CommercialContact $target, string $operation): void {
+        $actor = $this->currentActor();
+        $this->scope->callback($target, fn() => ($this->evidence)($target, $actor, $operation));
+      },
+      [self::TYPE => ['merged_into_id', 'merged_into_kind', 'merged_into_uuid']]);
+    $guard->beforeSave($record, $this->agent ? 'agent_edit' : 'edit', NULL, $this->actor['id']);
+    $this->scope->check(FALSE);
+    $this->assertBindings($record);
+    $this->approved = $this->records->businessValues($record);
+  }
+
+  /**
+   * Sets verified bindings and exposes one exact object to the storage guard.
+   */
+  private function persist(CommercialContact $record, string $reason): void {
+    if ($this->active !== NULL || $this->actor === NULL) {
+      throw new \LogicException('contact_writer_reentrant');
+    }
+    $owner = $this->user((int) $record->get('owner')->target_id);
+    $record->set('owner_uuid', $owner->uuid());
+    $record->set('revision_user', $this->actor['id']);
+    $record->set('revision_user_uuid', $this->actor['uuid']);
+    $record->set('revision_created', time());
+    $record->set('revision_log_message', $reason);
+    $this->active = $record;
+    $this->entered = FALSE;
+    $this->approved = NULL;
+    try {
+      $storage = $this->storage();
+      $record->save();
+      $this->scope->check(FALSE);
+      if (!$this->guardEntered()) {
+        throw new \LogicException('contact_writer_guard_missing');
+      }
+      $approved = $this->approvedValues();
+      if ($this->records->businessValues($record) !== $approved) {
+        throw new \LogicException('contact_storage_changed');
+      }
+      $this->assertBindings($record);
+      $this->records->assertPersisted($record, $approved, $storage);
+      $id = $record->id();
+      $this->database->transactionManager()->addPostTransactionCallback(function (bool $success) use ($storage, $id): void {
+        $this->records->resetCache($storage, [$id]);
+      });
+    }
+    finally {
+      $this->active = NULL;
+      $this->entered = FALSE;
+      $this->approved = NULL;
+    }
+  }
+
+  /**
+   * Reads state changed by storage callbacks during save.
+   */
+  private function guardEntered(): bool {
+    return $this->entered;
+  }
+
+  /**
+   * Retrieves approval populated by the storage guard callback.
+   */
+  private function approvedValues(): array {
+    if ($this->approved === NULL) {
+      throw new \LogicException('contact_writer_guard_missing');
+    }
+    return $this->approved;
+  }
+
+  /**
+   * Requires shared allocation on this exact connection.
+   */
+  private function storage(): SharedIdentityStorage {
+    return $this->records->storage(self::TYPE);
+  }
+
+  /**
+   * Callback-free locking reads verify the final actor and owner bindings.
+   */
+  private function assertBindings(CommercialContact $record): void {
+    if ($this->actor === NULL || (int) $this->account->id() !== $this->actor['id']) {
+      throw new \LogicException('contact_actor_changed');
+    }
+    foreach ([
+      [$this->actor['id'], $this->actor['uuid']],
+      [(int) $record->get('owner')->target_id, (string) $record->get('owner_uuid')->value],
+    ] as [$id, $uuid]) {
+      $query = $this->database->select('users', 'u')->fields('u', ['uuid'])->condition('u.uid', $id);
+      $query->innerJoin('users_field_data', 'd', 'd.uid = u.uid');
+      $query->condition('d.default_langcode', 1)->condition('d.status', 1);
+      $query->forUpdate();
+      if ($id < 1 || $query->execute()->fetchField() !== $uuid) {
+        throw new \LogicException('contact_identity_changed');
+      }
+    }
+    if ((int) $record->get('revision_user')->target_id !== $this->actor['id']
+      || $record->get('revision_user_uuid')->value !== $this->actor['uuid']) {
+      throw new \LogicException('contact_actor_changed');
+    }
+  }
+
+  /**
+   * Verifies tenant, current actor and owner binding before current policy.
+   */
+  private function authorized(CommercialContact $record): bool {
+    if ((string) $record->get('tenant_uuid')->value !== $this->tenantUuid) {
+      return FALSE;
+    }
+    $actor = $this->currentActor();
+    $owner = $this->user((int) $record->get('owner')->target_id);
+    if ($owner->uuid() !== $record->get('owner_uuid')->value) {
+      throw new \LogicException('contact_owner_identity_changed');
+    }
+    return $this->scope->callback($record, fn() => ($this->authorize)($record, $actor, $this->agent)) === TRUE;
+  }
+
+  /**
+   * Resolves a fresh active identity rather than trusting a cached account.
+   */
+  private function user(int $id): UserInterface {
+    $storage = $this->entities->getStorage('user');
+    $storage->resetCache([$id]);
+    $user = $id > 0 ? $storage->loadUnchanged($id) : NULL;
+    if (!$user instanceof UserInterface || !$user->isActive() || !Uuid::isValid($user->uuid())) {
+      throw new \LogicException('contact_identity_unavailable');
+    }
+    return $user;
+  }
+
+  /**
+   * Rejects changes to the authenticated identity during the command.
+   */
+  private function currentActor(): UserInterface {
+    $actor = $this->user((int) $this->account->id());
+    if ($this->actor !== ['id' => (int) $actor->id(), 'uuid' => $actor->uuid()]) {
+      throw new \LogicException('contact_actor_changed');
+    }
+    return $actor;
+  }
+
+  /**
+   * Owns actor context while the shared scope preserves the caller transaction.
+   */
+  private function run(\Closure $operation, bool $agent): CommercialContact {
+    $storage = $this->storage();
+    try {
+      return $this->scope->run(function () use ($operation, $agent): CommercialContact {
+        try {
+          $actor = $this->user((int) $this->account->id());
+          $this->scope->check();
+          $this->actor = ['id' => (int) $actor->id(), 'uuid' => $actor->uuid()];
+          $this->agent = $agent;
+          return $operation();
+        }
+        finally {
+          $this->actor = NULL;
+          $this->agent = FALSE;
+        }
+      });
+    }
+    catch (\Throwable $error) {
+      $this->records->resetCache($storage);
+      throw $error;
+    }
+  }
+
+  /**
+   * Rejects metadata and controlled actions before loading or writing a row.
+   */
+  private function fields(array $values): void {
+    foreach (array_keys($values) as $field) {
+      if (!in_array($field, self::EDITABLE, TRUE)) {
+        throw new \InvalidArgumentException('contact_field_not_editable');
+      }
+    }
+  }
+
+}

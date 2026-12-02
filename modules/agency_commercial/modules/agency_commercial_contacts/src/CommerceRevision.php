@@ -149,6 +149,10 @@ final class CommerceRevision {
     }
     foreach (self::REFERENCES as $reference) {
       $id = $row[$reference . '_id'];
+      if ($id === NULL && ($row[$reference . '_uuid'] !== NULL
+        || ($reference === 'merged_into' && $row['merged_into_kind'] !== NULL))) {
+        throw new \LogicException('commerce_binding_invalid');
+      }
       $revision[$reference] = $id === NULL ? NULL : ($reference === 'merged_into'
         ? ['kind' => $row['merged_into_kind'], 'uuid' => $row[$reference . '_uuid'], 'id' => (int) $id]
         : ['id' => (int) $id, 'uuid' => $row[$reference . '_uuid']]);

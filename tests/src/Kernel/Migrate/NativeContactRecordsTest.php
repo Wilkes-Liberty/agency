@@ -1,0 +1,320 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Drupal\Tests\agency\Kernel\Migrate;
+
+use Drupal\agency_commercial\RecordValidation;
+use Drupal\agency_commercial_contacts\ContactRecords;
+use Drupal\agency_commercial_contacts\Entity\CommercialContact;
+use Drupal\agency_migrate\SharedIdentityAllocator;
+use Drupal\agency_migrate\TransactionBoundary;
+use Drupal\Core\Database\Transaction\TransactionManagerBase;
+use Drupal\Core\Database\Database;
+use Drupal\Core\Cache\MemoryCache\MemoryCacheInterface;
+use Drupal\Core\Entity\EntityStorageBase;
+use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\Core\Entity\RevisionableStorageInterface;
+use Drupal\Core\Entity\Sql\SqlContentEntityStorage;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+
+/**
+ * Native contact commands preserve identity, policy and transactional evidence.
+ *
+ * Failure cases are listed in docs/NATIVE_CONTACT_WRITES.md before this case.
+ * Policy and writer exclusion here are synthetic; this is not host acceptance.
+ *
+ * @group agency
+ */
+#[Group('agency')]
+#[RunTestsInSeparateProcesses]
+final class NativeContactRecordsTest extends MigrateKernelTestBase {
+
+  /**
+   * {@inheritdoc}
+   */
+  protected static $modules = [
+    'agency_workforce', 'agency_organization', 'agency_commercial',
+    'agency_commercial_contacts', 'options', 'telephone',
+    'telephone_validation', 'address',
+  ];
+
+  /**
+   * Actual native create/edit, stale denial, callback refusal and rollback.
+   */
+  public function testNativeContactCommands(): void {
+    $this->installEntitySchema('agency_organization');
+    $this->installEntitySchema('agency_commercial_contact');
+    $database = $this->container->get('database');
+    $manager = $this->container->get('entity_type.manager');
+    $authority = $this->container->get('agency_migrate.authority');
+    $authority->register('crm', 'Synthetic native contact command qualification.');
+    $database->update('agency_migrate_authority_state')->fields(['state' => 'agency', 'version' => 2])->condition('domain', 'crm')->execute();
+    $this->container->set('agency_migrate.shared_identity_allocator', new SharedIdentityAllocator(
+      $database, $authority, $this->container->get('agency_migrate.host_writer_fence'), [
+        'crm_contacts' => [
+          'domain' => 'crm',
+          'owners' => ['organization', 'contact'],
+          'id' => [
+            'agency_migrate_legacy_item' => 'id',
+            'agency_organization' => 'id',
+            'agency_commercial_contact' => 'id',
+          ],
+          'revision' => [
+            'agency_migrate_legacy_item_revision' => 'revision_id',
+            'agency_organization_revision' => 'revision_id',
+            'agency_commercial_contact_revision' => 'revision_id',
+          ],
+        ],
+      ]));
+    $manager->clearCachedDefinitions();
+    $database->schema()->createTable('contact_command_evidence', [
+      'fields' => [
+        'id' => ['type' => 'serial', 'not null' => TRUE],
+        'uuid' => ['type' => 'varchar', 'length' => 36, 'not null' => TRUE],
+      ],
+      'primary key' => ['id'],
+    ]);
+    $tenant = '10000000-0000-4000-8000-000000000001';
+    $policy = new class() {
+      /**
+       * Current synthetic policy result.
+       */
+      public bool $allowed = TRUE;
+
+      /**
+       * Injects same-transaction evidence failure.
+       */
+      public bool $failEvidence = FALSE;
+
+      /**
+       * Optional late identity mutation from the evidence adapter.
+       */
+      public bool $changeIdentity = FALSE;
+
+      /**
+       * Optional policy fault injection.
+       */
+      public ?\Closure $onAuthorize = NULL;
+
+      /**
+       * Optional selected-history mutation from the evidence adapter.
+       */
+      public ?\Closure $onEvidence = NULL;
+
+      /**
+       * Number of injected cache errors after a durable commit.
+       */
+      public int $cleanupFailures = 0;
+
+    };
+    $validation = new RecordValidation(['agency_commercial_contact' => 'contact'],
+      static fn($owner): bool => $owner !== NULL && $owner->isActive(),
+      static fn(): bool => FALSE,
+      static function (): void {});
+    $writer = new ContactRecords($database, $manager, $this->container->get('current_user'), $tenant, $validation,
+      function (CommercialContact $record, $actor, bool $agent) use ($policy): bool {
+        if ($policy->onAuthorize !== NULL) {
+          ($policy->onAuthorize)($record);
+        }
+        return $policy->allowed && (int) $actor->id() === (int) $this->operator->id() && !$agent;
+      },
+      function (CommercialContact $record) use ($database, $policy): void {
+        $database->insert('contact_command_evidence')->fields(['uuid' => $record->uuid()])->execute();
+        if ($policy->changeIdentity) {
+          $database->update('users')->fields(['uuid' => '30000000-0000-4000-8000-000000000003'])
+            ->condition('uid', $this->operator->id())->execute();
+        }
+        if ($policy->failEvidence) {
+          throw new \LogicException('synthetic_evidence_failed');
+        }
+        if ($policy->onEvidence !== NULL) {
+          ($policy->onEvidence)();
+        }
+      });
+    $values = [
+      'label' => 'Synthetic native contact',
+      'owner' => $this->operator->id(),
+      'email' => 'Person@Example.test',
+      'source' => 'referral',
+    ];
+    $this->refused(fn() => $writer->create($values), 'contact_writer_unqualified');
+    $this->container->set('agency_commercial_contacts.write_guard', $writer);
+    $storage = $manager->getStorage('agency_commercial_contact');
+    $this->assertInstanceOf(RevisionableStorageInterface::class, $storage);
+    $this->refused(fn() => $storage->create($values + ['tenant_uuid' => $tenant])->save(), 'contact_writer_unqualified');
+    $this->refused(fn() => $writer->create($values + ['tenant_uuid' => $tenant]), 'contact_field_not_editable');
+    $policy->allowed = FALSE;
+    $this->refused(fn() => $writer->create($values), 'Commercial write is not permitted');
+    $policy->allowed = TRUE;
+    $this->refused(fn() => $writer->create($values, TRUE), 'Commercial write is not permitted');
+    $count = static fn(string $table): int => (int) $database->select($table)->countQuery()->execute()->fetchField();
+    $this->assertSame(0, $count('agency_commercial_contact'));
+    $this->assertSame(0, $count('contact_command_evidence'));
+    $contact = $writer->create($values);
+    $id = (int) $contact->id();
+    $revision = (int) $contact->getRevisionId();
+    $this->assertSame('person@example.test', $contact->get('email')->value);
+    $this->assertSame('Person@Example.test', $contact->get('email_original')->value);
+    $this->assertSame($this->operator->uuid(), $contact->get('owner_uuid')->value);
+    $this->assertSame($this->operator->uuid(), $contact->get('revision_user_uuid')->value);
+    $this->assertSame(1, $count('contact_command_evidence'));
+    $updated = $writer->update($id, $revision, ['label' => 'Revised native contact'], FALSE, 'Correct label');
+    $this->assertSame($contact->uuid(), $updated->uuid());
+    $this->assertGreaterThan($revision, (int) $updated->getRevisionId());
+    $this->assertSame('Synthetic native contact', $storage->loadRevision($revision)->label());
+    $this->refused(fn() => $writer->update($id, $revision, ['label' => 'Stale']), 'This record changed');
+    $this->refused(fn() => $updated->save(), 'contact_writer_unqualified');
+    $this->refused(fn() => $writer->update($id, (int) $updated->getRevisionId(), ['person_uuid' => $tenant]), 'contact_field_not_editable');
+    $before = $this->counts();
+    $policy->failEvidence = TRUE;
+    $this->refused(fn() => $writer->update($id, (int) $updated->getRevisionId(), ['label' => 'No evidence']), 'synthetic_evidence_failed');
+    $policy->failEvidence = FALSE;
+    $policy->onEvidence = static function () use ($database, $updated): void {
+      $database->update('agency_commercial_contact_revision')->fields(['label' => 'Changed predecessor'])
+        ->condition('revision_id', $updated->getRevisionId())->execute();
+    };
+    $this->refused(fn() => $writer->update($id, (int) $updated->getRevisionId(), ['label' => 'Attempted update']), 'contact_storage_changed');
+    $policy->onEvidence = NULL;
+    $this->assertSame('Revised native contact', $storage->loadRevision($updated->getRevisionId())->label());
+    $this->assertSame($before, $this->counts());
+    $policy->changeIdentity = TRUE;
+    $this->refused(fn() => $writer->create($values), 'contact_identity_changed');
+    $policy->changeIdentity = FALSE;
+    $this->assertSame($this->operator->uuid(), $database->select('users')->fields('users', ['uuid'])
+      ->condition('uid', $this->operator->id())->execute()->fetchField());
+    $this->container->set('agency_migrate_test.contact_presave', static function (CommercialContact $record) use ($tenant): void {
+      $record->set('person_uuid', $tenant);
+    });
+    $this->refused(fn() => $writer->create($values), 'contact_storage_changed');
+    $this->container->set('agency_migrate_test.contact_presave', static function (CommercialContact $record): void {
+      $record->set('label', '0123');
+    });
+    $this->refused(fn() => $writer->create(['label' => '123'] + $values), 'contact_storage_changed');
+    $this->container->set('agency_migrate_test.contact_presave', static function (): void {});
+    $this->container->set('agency_migrate_test.contact_insert', static function (CommercialContact $record) use ($database, $tenant): void {
+      foreach (['agency_commercial_contact', 'agency_commercial_contact_revision'] as $table) {
+        $database->update($table)->fields(['person_uuid' => $tenant])->condition('id', $record->id())->execute();
+      }
+    });
+    $this->refused(fn() => $writer->create($values), 'contact_storage_changed');
+    $this->container->set('agency_migrate_test.contact_insert', static function (): void {});
+    $this->assertSame($before, $this->counts());
+    $outer = $database->startTransaction();
+    $writer->update($id, (int) $updated->getRevisionId(), ['label' => 'Rolled back']);
+    $outer->rollBack();
+    unset($outer);
+    $this->assertSame('Revised native contact', $storage->loadUnchanged($id)->label());
+    $this->assertSame($before, $this->counts());
+    $policy->onAuthorize = static fn(CommercialContact $record) => $record->set('person_uuid', $tenant);
+    $this->refused(fn() => $writer->create($values), 'contact_callback_changed');
+    $policy->onAuthorize = fn() => $writer->create($values);
+    $this->refused(fn() => $writer->create($values), 'contact_writer_reentrant');
+    $replacement = NULL;
+    $policy->onAuthorize = static function () use ($database, &$replacement): void {
+      $transactions = $database->transactionManager();
+      if (!$transactions instanceof TransactionManagerBase) {
+        throw new \LogicException('Synthetic transaction manager unavailable.');
+      }
+      $stack = TransactionBoundary::stack($transactions);
+      foreach (array_reverse($stack, preserve_keys: TRUE) as $scopeId => $item) {
+        $transactions->rollback($item->name, $scopeId);
+      }
+      $replacement = $database->startTransaction();
+    };
+    $this->refused(fn() => $writer->create($values), 'contact_transaction_changed');
+    $replacement?->rollBack();
+    unset($replacement);
+    $policy->onAuthorize = NULL;
+    $this->assertSame(1, $count('agency_commercial_contact'));
+    $this->assertSame($before, $this->counts());
+    // A partially populated merge edge is still a tombstone for ordinary edits.
+    foreach (['agency_commercial_contact', 'agency_commercial_contact_revision'] as $table) {
+      $database->update($table)->fields(['merged_into_kind' => 'organization'])
+        ->condition('id', $id)->condition('revision_id', $updated->getRevisionId())->execute();
+    }
+    $this->refused(fn() => $writer->update($id, (int) $updated->getRevisionId(), ['label' => 'Tombstone']), 'Merged contacts are tombstones');
+    foreach (['agency_commercial_contact', 'agency_commercial_contact_revision'] as $table) {
+      $database->update($table)->fields([
+        'merged_into_kind' => NULL,
+        'tenant_uuid' => '20000000-0000-4000-8000-000000000002',
+      ])->condition('id', $id)->condition('revision_id', $updated->getRevisionId())->execute();
+    }
+    $this->refused(fn() => $writer->update($id, (int) $updated->getRevisionId(), ['label' => 'Foreign']), 'CRM record is not editable');
+    $unqualifiedManager = $this->createMock(EntityTypeManagerInterface::class);
+    $unqualifiedManager->method('getStorage')->willReturn(SqlContentEntityStorage::createInstance(
+      $this->container, $manager->getDefinition('agency_commercial_contact')));
+    $unqualified = new ContactRecords($database, $unqualifiedManager, $this->container->get('current_user'),
+      $tenant, $validation, static fn(): bool => TRUE, static function (): void {});
+    $this->refused(fn() => $unqualified->create($values), 'contact_storage_unqualified');
+    Database::addConnectionInfo('contact_command_other', 'default', $database->getConnectionOptions());
+    try {
+      $otherConnection = new ContactRecords(Database::getConnection('default', 'contact_command_other'), $manager,
+        $this->container->get('current_user'), $tenant, $validation, static fn(): bool => TRUE, static function (): void {});
+      $this->refused(fn() => $otherConnection->create($values), 'contact_storage_unqualified');
+    }
+    finally {
+      Database::removeConnection('contact_command_other');
+    }
+    // A cleanup backend fault after commit must not invite a duplicate retry.
+    $memory = new \ReflectionProperty(EntityStorageBase::class, 'memoryCache');
+    $originalMemory = $memory->getValue($storage);
+    $faultingMemory = $this->createMock(MemoryCacheInterface::class);
+    $faultingMemory->method('delete')->willReturnCallback(static function () use ($database, $policy): void {
+      if (!$database->inTransaction()) {
+        $policy->cleanupFailures++;
+        throw new \RuntimeException('synthetic_post_commit_cache_failure');
+      }
+    });
+    $memory->setValue($storage, $faultingMemory);
+    $cleanupLog = tempnam(sys_get_temp_dir(), 'agency-contact-cleanup-');
+    if ($cleanupLog === FALSE) {
+      throw new \RuntimeException('Synthetic cleanup log unavailable.');
+    }
+    $originalLog = ini_set('error_log', $cleanupLog);
+    try {
+      $committed = $writer->create($values);
+      $this->assertSame(1, $policy->cleanupFailures);
+      $this->assertSame(2, $count('agency_commercial_contact'));
+      $this->assertSame($committed->uuid(), $database->select('agency_commercial_contact')->fields('agency_commercial_contact', ['uuid'])
+        ->condition('id', $committed->id())->execute()->fetchField());
+      $this->assertStringContainsString('Agency contact cache invalidation failed', file_get_contents($cleanupLog));
+    }
+    finally {
+      $memory->setValue($storage, $originalMemory);
+      if ($originalLog !== FALSE) {
+        ini_set('error_log', $originalLog);
+      }
+      unlink($cleanupLog);
+    }
+    $this->operator->block()->save();
+    $this->refused(fn() => $writer->create($values), 'contact_identity_unavailable');
+  }
+
+  /**
+   * Counts persisted revisions, identity reservations and evidence together.
+   */
+  private function counts(): array {
+    $database = $this->container->get('database');
+    $counts = [];
+    foreach (['agency_commercial_contact_revision', 'agency_migrate_identity_reservation', 'contact_command_evidence'] as $table) {
+      $counts[] = (int) $database->select($table)->countQuery()->execute()->fetchField();
+    }
+    return $counts;
+  }
+
+  /**
+   * Refusals remain observable through native storage exception wrappers.
+   */
+  private function refused(callable $operation, string $reason): void {
+    try {
+      $operation();
+      $this->fail('An unqualified contact write succeeded.');
+    }
+    catch (\Throwable $error) {
+      $this->assertStringContainsString($reason, $error->getMessage());
+    }
+  }
+
+}

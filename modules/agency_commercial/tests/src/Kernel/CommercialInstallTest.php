@@ -24,6 +24,7 @@ final class CommercialInstallTest extends CommercialKernelTestBase {
    */
   public function testMixedContactUpgradePreservesHistory(): void {
     $this->enableModules(['agency_pipeline_storage_test']);
+    $this->container->set('agency_commercial.pipeline_write_guard', new PipelineStorageFixtureGuard());
     $updates = $this->container->get('entity.definition_update_manager');
     $fields = $this->container->get('entity_field.manager');
     $manager = $this->container->get('entity_type.manager');
