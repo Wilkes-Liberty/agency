@@ -83,10 +83,14 @@ final class ContactClaims {
     if ($result !== NULL && $result['contact_id'] !== NULL) {
       $id = $result['contact_id'];
       $type = $this->entities->getDefinition($this->contactType);
+      if (!$type->isRevisionable() || !$type->getKey('uuid')) {
+        throw new \LogicException('Contact claims require revisioned identity.');
+      }
       $query = $this->database->select($type->getBaseTable(), 'c')
-        ->fields('c', [$type->getKey('id')])->condition($type->getKey('id'), $id);
+        ->fields('c', [$type->getKey('id'), $type->getKey('revision'), $type->getKey('uuid')])
+        ->condition($type->getKey('id'), $id);
       $query->forUpdate();
-      $query->execute();
+      $locked = $query->execute()->fetchAssoc();
       $result = $lookup->lookup($email);
       if (($result['contact_id'] ?? NULL) !== $id) {
         throw new ConflictHttpException('Contact selection changed during source review.');
@@ -94,7 +98,12 @@ final class ContactClaims {
       $storage = $this->entities->getStorage($this->contactType);
       $storage->resetCache([$id]);
       $contact = $storage->loadUnchanged($id);
-      if (!$contact instanceof ContentEntityInterface) {
+      // A locking read sees the latest commit, while MySQL's ordinary entity
+      // reload can still see an older repeatable-read snapshot. Refuse before
+      // recording claims or returning that snapshot's permissive decision.
+      if (!$contact instanceof ContentEntityInterface || $locked === FALSE
+        || $contact->uuid() !== $locked[$type->getKey('uuid')]
+        || (int) $contact->getRevisionId() !== (int) $locked[$type->getKey('revision')]) {
         throw new ConflictHttpException('Contact selection changed during source review.');
       }
     }
