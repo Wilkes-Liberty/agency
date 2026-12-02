@@ -215,7 +215,11 @@ final class NativeOrganizationStorageTest extends MigrateKernelTestBase {
       }
       $actualRoots[$record['uuid']] = $reader->read($record, $tenant);
       $this->assertSame($record, $actualRoots[$record['uuid']], 'Stored roots and components reconstruct the independent source projection.');
-      $manifest = ContactLineageManifest::create($scope, $record);
+      // A qualified adapter may supply history in nonascending VID order.
+      $historyKey = $record['kind'] === 'person' ? 'revisions' : 'commercial_extension';
+      $reviewed = $record;
+      $reviewed[$historyKey] = array_reverse($record[$historyKey], TRUE);
+      $manifest = ContactLineageManifest::create($scope, $reviewed);
       // Seed the existing lineage format, then discard the in-memory manifest.
       // This tests retained-map reads, not a qualified host population copier.
       $database->insert('agency_migrate_lineage')->fields([
@@ -243,7 +247,7 @@ final class NativeOrganizationStorageTest extends MigrateKernelTestBase {
           $this->assertSame([], $items, 'No source field values are retained in the structural mapping.');
         }
       }
-      $this->assertSame($record, ContactLineageManifest::reconstruct($manifest, $scope, $reader));
+      $this->assertSame($reviewed, ContactLineageManifest::reconstruct($manifest, $scope, $reader));
       $this->refused(fn () => ContactLineageManifest::reconstruct($manifest, array_replace($scope, ['tenant' => 'other']), $reader), 'contact_lineage_mapping_invalid');
       $defaultReader = $this->container->get('agency_commercial_contacts.root_projection');
       $this->refused(fn () => ContactLineageManifest::reconstruct($manifest, $scope, $defaultReader), 'contact_projection_unqualified');

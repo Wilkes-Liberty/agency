@@ -82,7 +82,9 @@ final class ContactRootProjection {
       $result = $mapping;
       $result['default_revision_id'] = (int) $base['revision_id'];
       $result[$key] = [];
-      foreach ($history as $vid => $row) {
+      // SQL order establishes the revision set, not the reviewed source order.
+      foreach (array_keys($mapping[$key]) as $vid) {
+        $row = $history[$vid];
         $values = array_replace($this->values($tableMap, $tables[0], $base), $this->values($tableMap, $tables[1], $row));
         $entity = $storage->create($values);
         if (!$entity instanceof ContentEntityInterface || (int) $entity->id() !== $mapping['id']
