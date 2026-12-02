@@ -7,6 +7,8 @@ namespace Drupal\Tests\agency\Kernel\Migrate;
 use Drupal\agency_commercial\ContactMigration\ContactPreflight;
 use Drupal\agency_commercial\ContactMigration\ContactProjection;
 use Drupal\agency_commercial_contacts\ContactRestorationGuardInterface;
+use Drupal\agency_commercial_contacts\ContactProjectionGuardInterface;
+use Drupal\agency_commercial_contacts\ContactLineageManifest;
 use Drupal\agency_commercial_contacts\ContactRootRestorer;
 use Drupal\agency_commercial_contacts\ContactRootProjection;
 use Drupal\agency_commercial_contacts\SourceClaimGuardInterface;
@@ -63,7 +65,8 @@ final class NativeOrganizationStorageTest extends MigrateKernelTestBase {
     $database = $this->container->get('database');
     $manager = $this->container->get('entity_type.manager');
     $tenant = '90000000-0000-4000-8000-000000000001';
-    $guard = new class() implements ContactRestorationGuardInterface {
+    $scope = ['host' => $fixture['source']['host'], 'tenant' => $fixture['source']['tenant'], 'tenant_uuid' => $tenant];
+    $guard = new class() implements ContactRestorationGuardInterface, ContactProjectionGuardInterface {
 
       /**
        * Synthetic required-evidence outage.
@@ -96,6 +99,13 @@ final class NativeOrganizationStorageTest extends MigrateKernelTestBase {
        * {@inheritdoc}
        */
       public function assertRestoring(array $root, string $tenantUuid): void {
+        ($this->onAssert ?? static fn () => NULL)();
+      }
+
+      /**
+       * {@inheritdoc}
+       */
+      public function assertReading(array $mapping, string $tenantUuid): void {
         ($this->onAssert ?? static fn () => NULL)();
       }
 
@@ -205,6 +215,38 @@ final class NativeOrganizationStorageTest extends MigrateKernelTestBase {
       }
       $actualRoots[$record['uuid']] = $reader->read($record, $tenant);
       $this->assertSame($record, $actualRoots[$record['uuid']], 'Stored roots and components reconstruct the independent source projection.');
+      $manifest = ContactLineageManifest::create($scope, $record);
+      // Seed the existing lineage format, then discard the in-memory manifest.
+      // This tests retained-map reads, not a qualified host population copier.
+      $database->insert('agency_migrate_lineage')->fields([
+        'run_id' => '90000000-0000-4000-8000-000000000011',
+        'source_entity_type' => 'crm_contact',
+        'source_id' => $record['id'],
+        'source_uuid' => $record['uuid'],
+        'source_revision_id' => $record['default_revision_id'],
+        'target_entity_type' => $record['type'],
+        'target_id' => $record['id'],
+        'target_uuid' => $record['uuid'],
+        'target_revision_id' => $record['default_revision_id'],
+        'content_digest' => hash('sha256', json_encode($manifest, JSON_THROW_ON_ERROR)),
+        'history_manifest' => json_encode($manifest, JSON_THROW_ON_ERROR),
+        'recorded' => 101,
+      ])->execute();
+      unset($manifest);
+      $lineage = $this->container->get('agency_migrate.lineage');
+      $manifest = $lineage->manifest($lineage->bySource('crm_contact', $record['id']));
+      $this->assertIsArray($manifest);
+      $historyKey = $record['kind'] === 'person' ? 'revisions' : 'commercial_extension';
+      foreach ($manifest['contact_projection']['mapping'][$historyKey] as $revisionMap) {
+        $this->assertSame(['revision_id', 'default', 'langcode', 'fields'], array_keys($revisionMap));
+        foreach ($revisionMap['fields'] as $items) {
+          $this->assertSame([], $items, 'No source field values are retained in the structural mapping.');
+        }
+      }
+      $this->assertSame($record, ContactLineageManifest::reconstruct($manifest, $scope, $reader));
+      $this->refused(fn () => ContactLineageManifest::reconstruct($manifest, array_replace($scope, ['tenant' => 'other']), $reader), 'contact_lineage_mapping_invalid');
+      $defaultReader = $this->container->get('agency_commercial_contacts.root_projection');
+      $this->refused(fn () => ContactLineageManifest::reconstruct($manifest, $scope, $defaultReader), 'contact_projection_unqualified');
       $tamper = $database->startTransaction();
       if ($record['kind'] === 'person') {
         $database->update('agency_commercial_contact_revision')->fields(['label' => 'Changed native value'])
@@ -218,6 +260,7 @@ final class NativeOrganizationStorageTest extends MigrateKernelTestBase {
       $historyKey = $record['kind'] === 'person' ? 'revisions' : 'commercial_extension';
       $this->assertSame('Changed native value', $read[$historyKey][$record['default_revision_id']]['fields']['label'][0]['value']);
       $this->assertNotSame($record, $read, 'Reconciliation cannot mask stored drift with cached source values.');
+      $this->refused(fn () => ContactLineageManifest::reconstruct($manifest, $scope, $reader), 'contact_lineage_drift');
       TransactionScope::rollBack($database, $tamper);
       unset($tamper);
       $this->assertSame($record, $reader->read($record, $tenant));
