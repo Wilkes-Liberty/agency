@@ -54,7 +54,7 @@ function agency_migrate_test_agency_migrate_agency_item_presave(ContentEntityInt
  * Implements hook_ENTITY_TYPE_insert() for the synthetic target.
  */
 function agency_migrate_test_agency_migrate_agency_item_insert(ContentEntityInterface $entity): void {
-  if (\Drupal::state()->get('agency_migrate_test.fail_shared_postsave')) {
+  if (\Drupal::state()->get('agency_migrate_test.fail_shared_postsave') && $entity->label() === 'Late failure') {
     throw new \TypeError('synthetic_late_write_failure');
   }
 }
