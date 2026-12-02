@@ -141,14 +141,17 @@ final class ContactClaims {
     $key = ContactEmail::key($email);
     $storage = $this->entities->getStorage($this->contactType);
     $type = $this->entities->getDefinition($this->contactType);
-    if ($key === '' || !$storage instanceof SqlContentEntityStorage
-      || !$type->isRevisionable() || !$type->getKey('uuid') || !$type->getKey('label')) {
+    $idKey = $type->getKey('id');
+    $revisionKey = $type->getKey('revision');
+    $uuidKey = $type->getKey('uuid');
+    $label = $type->getKey('label');
+    $dataTable = $type->getDataTable() ?: $type->getBaseTable();
+    if ($key === '' || !$storage instanceof SqlContentEntityStorage || !$type->isRevisionable()
+      || !is_string($idKey) || !is_string($revisionKey) || !is_string($uuidKey) || !is_string($label)
+      || !is_string($dataTable)) {
       throw new \LogicException('Contact claims require revisioned SQL identity.');
     }
-    $dataTable = $type->getDataTable() ?: $type->getBaseTable();
-    $definitions = $storage->getFieldStorageDefinitions();
     $mapping = $storage->getTableMapping();
-    $label = $type->getKey('label');
     $fields = [
       'email_match_key' => 'value',
       'merged_into' => 'target_id',
@@ -160,15 +163,21 @@ final class ContactClaims {
     ];
     $columns = [];
     foreach ($fields as $field => $property) {
-      if (!isset($definitions[$field]) || $mapping->getFieldTableName($field) !== $dataTable) {
+      $names = $mapping->getColumnNames($field);
+      if (!isset($names[$property]) || $mapping->getFieldTableName($field) !== $dataTable) {
         throw new \LogicException('Contact claims require current shared match columns.');
       }
-      $columns[$field] = $mapping->getFieldColumnName($definitions[$field], $property);
+      $columns[$field] = $names[$property];
+    }
+    foreach (['email_match_key', 'merged_into', 'contact_restriction', 'mailbox_kind', 'client_user', $label, $this->organizationField] as $field) {
+      if (!isset($columns[$field])) {
+        throw new \LogicException('Contact claims require current shared match columns.');
+      }
     }
     $query = $this->database->select($dataTable, 'c');
-    $query->addField('c', $type->getKey('id'), 'id');
-    $query->addField('c', $type->getKey('revision'), 'revision');
-    $query->addField('c', $type->getKey('uuid'), 'uuid');
+    $query->addField('c', $idKey, 'id');
+    $query->addField('c', $revisionKey, 'revision');
+    $query->addField('c', $uuidKey, 'uuid');
     $query->addField('c', $columns['contact_restriction'], 'contact_restriction');
     $query->addField('c', $columns['mailbox_kind'], 'mailbox_kind');
     $query->addField('c', $columns['client_user'], 'client_user');
@@ -179,7 +188,7 @@ final class ContactClaims {
     if ($type->isTranslatable()) {
       $query->condition('default_langcode', 1);
     }
-    $query->orderBy($type->getKey('id'));
+    $query->orderBy($idKey);
     $query->forUpdate();
     $rows = [];
     $selected = $query->execute();
