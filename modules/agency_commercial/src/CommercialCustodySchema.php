@@ -9,8 +9,6 @@ namespace Drupal\agency_commercial;
  *
  * Schema installation grants no writer or execution authority. No source rows
  * are copied, numbers allocated, leases renewed or instructions dispatched.
- *
- * @internal
  */
 final class CommercialCustodySchema {
 
