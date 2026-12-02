@@ -45,6 +45,8 @@ final class ContactClaims {
     }
     catch (\Throwable $error) {
       IntakeTransaction::rollBack($this->database, $transaction);
+      // A refused MySQL snapshot may have populated the shared entity cache.
+      $this->entities->getStorage($this->contactType)->resetCache();
       throw $error;
     }
   }
@@ -169,20 +171,6 @@ final class ContactClaims {
       }
       $columns[$field] = $names[$property];
     }
-    $required = [
-      'email_match_key',
-      'merged_into',
-      'contact_restriction',
-      'mailbox_kind',
-      'client_user',
-      $label,
-      $this->organizationField,
-    ];
-    foreach ($required as $field) {
-      if (!isset($columns[$field])) {
-        throw new \LogicException('Contact claims require current shared match columns.');
-      }
-    }
     $query = $this->database->select($dataTable, 'c');
     $query->addField('c', $idKey, 'id');
     $query->addField('c', $revisionKey, 'revision');
@@ -197,7 +185,7 @@ final class ContactClaims {
     if ($type->isTranslatable()) {
       $query->condition('default_langcode', 1);
     }
-    $query->orderBy($idKey);
+    $query->orderBy($idKey)->range(0, 2);
     $query->forUpdate();
     $rows = [];
     $selected = $query->execute();

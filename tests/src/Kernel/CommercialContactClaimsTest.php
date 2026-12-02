@@ -199,16 +199,13 @@ final class CommercialContactClaimsTest extends KernelTestBase {
       $base['uuid'] = $uuid;
       $base['name'] = 'Second exact';
       $other->insert('entity_test_rev')->fields($base)->execute();
-    });
+    }, TRUE);
   }
 
   /**
    * An in-place restriction change is current even when the revision id is not.
    */
   public function testSameRevisionRestrictionRefusesStaleSnapshot(): void {
-    if ($this->container->get('database')->driver() !== 'mysql') {
-      $this->markTestSkipped('Exercises the MySQL repeatable-read snapshot.');
-    }
     $this->race(function ($other, ContentEntityInterface $contact): void {
       $other->update('entity_test_rev')->fields([
         'contact_restriction' => 'do_not_contact',
@@ -222,7 +219,7 @@ final class CommercialContactClaimsTest extends KernelTestBase {
   /**
    * Runs a committed competing write after this connection's snapshot starts.
    */
-  private function race(callable $mutate): void {
+  private function race(callable $mutate, bool $ambiguous = FALSE): void {
     $db = $this->container->get('database');
     if ($db->driver() === 'mysql') {
       $db->query('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
@@ -240,12 +237,20 @@ final class CommercialContactClaimsTest extends KernelTestBase {
     $other = Database::getConnection('default', 'contact_claim_match_race');
     $claims = new ContactClaims($db, $manager, $this->container->get('datetime.time'), 'entity_test_rev', 'synthetic_contact_claims', 'name');
     try {
-      $claims->fromSource(function () use ($db, $other, $contact, $mutate): array {
+      $result = $claims->fromSource(function () use ($db, $other, $contact, $mutate): array {
         $db->select('entity_test_rev', 'c')->fields('c')->execute()->fetchAll();
         $mutate($other, $contact);
         return ['token' => 'concurrent-match', 'data' => ['email' => 'person@example.test']];
       });
-      $this->fail('A stale contact selection must not produce a claim.');
+      if ($db->driver() === 'mysql') {
+        $this->fail('A stale contact selection must not produce a claim.');
+      }
+      // PostgreSQL READ COMMITTED sees the competing change before lookup:
+      // ambiguity stays unbound and a current restriction stays restrictive.
+      $this->assertSame($ambiguous ? NULL : (int) $contact->id(), $result['contact_id']);
+      $this->assertFalse($result['allow_opportunity']);
+      $this->assertFalse($result['allow_marketing']);
+      $this->assertSame(!$ambiguous, $result['do_not_contact']);
     }
     catch (ConflictHttpException $error) {
       $this->assertSame('Contact selection changed during source review.', $error->getMessage());
@@ -254,7 +259,17 @@ final class CommercialContactClaimsTest extends KernelTestBase {
       Database::closeConnection('default', 'contact_claim_match_race');
       Database::removeConnection('contact_claim_match_race');
     }
-    $this->assertSame(0, (int) $db->select('synthetic_contact_claims', 'c')->countQuery()->execute()->fetchField());
+    $stored = $db->select('synthetic_contact_claims', 'c')->fields('c')->execute()->fetchAll();
+    $this->assertCount($db->driver() === 'mysql' ? 0 : 1, $stored);
+    if ($stored) {
+      $this->assertSame($ambiguous ? 0 : (int) $contact->id(), (int) $stored[0]->contact_id);
+    }
+    if (!$ambiguous) {
+      // Even a refused snapshot must not leave a permissive cached contact.
+      $reloaded = $storage->load($contact->id());
+      $this->assertInstanceOf(ContentEntityInterface::class, $reloaded);
+      $this->assertSame('do_not_contact', $reloaded->get('contact_restriction')->value);
+    }
   }
 
 }
