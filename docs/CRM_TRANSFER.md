@@ -5,7 +5,11 @@ The accepted Slice 3 design is not a completed expand, authority or retirement
 gate. The package registers revisioned `agency_opportunity`, `agency_activity`
 and `agency_intake_submission` storage. Optional `agency_commercial_contacts`
 and workforce `agency_organization` add private revisioned contact roots and a
-typed Organization commerce component. Direct entity access remains denied;
+typed Organization commerce component. Private source-claim custody now retains
+pending and bound claim rows with exact source text and pinned native roots.
+Root restoration and current-SQL reconstruction are implemented helpers;
+durable map/lineage orchestration and host qualification remain outstanding.
+Direct entity access remains denied;
 installing these modules does not copy host records or transfer CRM authority.
 
 The commercial and intake modules also provide explicitly constructed writers
@@ -439,9 +443,9 @@ record answers and is not that gate.
    and the optional contact/Organization capabilities; production authority
    qualification remains independent of module registration.
 
-## This change
+## Implementation boundary
 
-Documentation only. No `agency_*` CRM entity type, no copier plugin, no
-service registration, no schema change and no Discovery behavior
-change. Expand implements the types and the contact-policy replacement
-after a Slice 3 G1.
+The package foundations described above are implemented. The remaining transfer
+steps and gates in this document remain requirements, not completed behavior.
+Installing the package does not register a complete CRM population copier,
+replace host callers or transfer business authority.

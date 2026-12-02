@@ -1,4 +1,9 @@
 services:
+  agency_commercial_contacts.source_claim_guard:
+    class: Drupal\agency_commercial_contacts\UnavailableSourceClaimGuard
+  agency_commercial_contacts.source_claim_history:
+    class: Drupal\agency_commercial_contacts\SourceClaimHistory
+    arguments: ['@database', '@agency_commercial_contacts.source_claim_guard']
   agency_commercial_contacts.write_guard:
     class: Drupal\agency_commercial_contacts\UnavailableContactWriter
   agency_commercial_contacts.commerce_history_guard:

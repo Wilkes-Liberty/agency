@@ -62,6 +62,7 @@ final class RecoveryUninstallValidator implements ModuleUninstallValidatorInterf
       'agency_commercial_contact',
       'agency_commercial_contact_revision',
       'agency_organization_commerce',
+      'agency_contact_source_claim',
     ],
     'agency_organization' => [
       'agency_organization',

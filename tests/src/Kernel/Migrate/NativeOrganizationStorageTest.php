@@ -9,6 +9,8 @@ use Drupal\agency_commercial\ContactMigration\ContactProjection;
 use Drupal\agency_commercial_contacts\ContactRestorationGuardInterface;
 use Drupal\agency_commercial_contacts\ContactRootRestorer;
 use Drupal\agency_commercial_contacts\ContactRootProjection;
+use Drupal\agency_commercial_contacts\SourceClaimGuardInterface;
+use Drupal\agency_commercial_contacts\SourceClaimHistory;
 use Drupal\agency_commercial_contacts\UnavailableContactRestorationGuard;
 use Drupal\agency_migrate\SharedIdentityAllocator;
 use Drupal\agency_commercial_contacts\OrganizationCommerceHistory;
@@ -52,7 +54,7 @@ final class NativeOrganizationStorageTest extends MigrateKernelTestBase {
   public function testRestoreReviewedSourceRootHistory(): void {
     $this->installEntitySchema('agency_organization');
     $this->installEntitySchema('agency_commercial_contact');
-    $this->installSchema('agency_commercial_contacts', ['agency_organization_commerce']);
+    $this->installSchema('agency_commercial_contacts', ['agency_organization_commerce', 'agency_contact_source_claim']);
     $fixture = json_decode(file_get_contents(__DIR__ . '/../../../fixtures/contact-source-history.json'), TRUE, 512, JSON_THROW_ON_ERROR);
     $projection = ContactPreflight::preflight($fixture['source'], $fixture['crosswalk'], [
       'person' => ['ids' => [], 'uuids' => [], 'revision_ids' => []],
@@ -235,8 +237,24 @@ final class NativeOrganizationStorageTest extends MigrateKernelTestBase {
 
     }
 
-    $actualProjection = new ContactProjection($fixture['source']['host'], $fixture['source']['tenant'], $actualRoots, $fixture['source']['users'], []);
-    $this->assertSame($fixture['source']['contacts'], $actualProjection->inverse()['contacts'], 'Native histories reconstruct exact source contact values; claim copying is separate.');
+    $claimGuard = new class() implements SourceClaimGuardInterface {
+
+      /**
+       * {@inheritdoc}
+       */
+      public function assertAccess(array $scope, string $operation, ?array $claims): void {}
+
+      /**
+       * {@inheritdoc}
+       */
+      public function recordEvidence(array $scope, int $inserted): void {}
+
+    };
+    $claims = new SourceClaimHistory($database, $claimGuard);
+    $scope = ['host' => $fixture['source']['host'], 'tenant' => $fixture['source']['tenant'], 'tenant_uuid' => $tenant];
+    $this->assertSame(count($fixture['source']['claims']), $claims->restore($scope, $fixture['source']['claims']));
+    $actualProjection = new ContactProjection($scope['host'], $scope['tenant'], $actualRoots, $fixture['source']['users'], $claims->read($scope));
+    $this->assertSame($fixture['source'], $actualProjection->inverse(), 'Native roots, components and stored claims reconstruct the independent source envelope with its reviewed user bindings.');
     $changed = $root;
     $vid = $changed['default_revision_id'];
     $changed['revisions'][$vid]['fields']['label'][0]['value'] = 'Changed source';

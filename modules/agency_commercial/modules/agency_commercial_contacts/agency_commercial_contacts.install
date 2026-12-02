@@ -6,10 +6,24 @@
  */
 
 use Drupal\agency_commercial_contacts\CommerceRevision;
+use Drupal\agency_commercial_contacts\SourceClaimHistory;
 
 /**
  * Implements hook_schema().
  */
 function agency_commercial_contacts_schema(): array {
-  return ['agency_organization_commerce' => CommerceRevision::schema()];
+  return [
+    'agency_organization_commerce' => CommerceRevision::schema(),
+    'agency_contact_source_claim' => SourceClaimHistory::schema(),
+  ];
+}
+
+/**
+ * Adds private source-claim custody without copying or modifying source data.
+ */
+function agency_commercial_contacts_update_10001(): void {
+  $schema = \Drupal::database()->schema();
+  if (!$schema->tableExists('agency_contact_source_claim')) {
+    $schema->createTable('agency_contact_source_claim', SourceClaimHistory::schema());
+  }
 }
