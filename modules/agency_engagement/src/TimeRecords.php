@@ -117,6 +117,37 @@ final class TimeRecords {
   }
 
   /**
+   * Withdraws an offered or accepted capability without deleting its history.
+   */
+  public function revokeAssignment(string $key, int $assignment, int $revision): array {
+    return $this->command('assignment_revoked', $key, [$assignment, $revision], 'coordinate',
+      fn(TimeActor $actor) => $this->load('agency_assignment', $assignment, $actor),
+      function (TimeActor $actor) use ($assignment, $revision): array {
+        $record = $this->load('agency_assignment', $assignment, $actor);
+        if ($revision < 1 || (int) $record->getRevisionId() !== $revision
+          || !in_array($record->get('status')->value, ['offered', 'accepted'], TRUE)) {
+          throw new ConflictHttpException('Assignment changed. Reload its current version.');
+        }
+        // Withdrawal must also release this assignment's open timer fence.
+        $ids = $this->entities->getStorage('agency_time_session')->getQuery()->accessCheck(FALSE)
+          ->condition('tenant_uuid', $actor->tenant)->condition('assignment_uuid', $record->uuid())
+          ->condition('status', 'open')->sort('id')->execute();
+        foreach ($ids as $id) {
+          $timer = $this->load('agency_time_session', (int) $id, $actor);
+          $now = $this->clock->getCurrentTime();
+          if ($timer->get('person_uuid')->value !== $record->get('person_uuid')->value
+            || $now < (int) $timer->get('started_at')->value) {
+            throw new ConflictHttpException('Open timer context changed.');
+          }
+          $timer->set('status', 'void')->set('ended_at', $now);
+          $this->save($timer, $actor, 'timer_voided');
+        }
+        $record->set('status', 'revoked');
+        return $this->save($record, $actor, 'assignment_revoked');
+      });
+  }
+
+  /**
    * Records exact duration and provenance under an accepted own assignment.
    */
   public function createEntry(string $key, int $assignment, array $input): array {
