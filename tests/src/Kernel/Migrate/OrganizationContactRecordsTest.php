@@ -1,0 +1,265 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Drupal\Tests\agency\Kernel\Migrate;
+
+use Drupal\agency_commercial\RecordValidation;
+use Drupal\agency_commercial_contacts\CommerceRevision;
+use Drupal\agency_commercial_contacts\Entity\CommercialContact;
+use Drupal\agency_commercial_contacts\OrganizationCommerceHistory;
+use Drupal\agency_commercial_contacts\OrganizationRecords;
+use Drupal\agency_migrate\SharedIdentityAllocator;
+use Drupal\agency_organization\Entity\Organization;
+use Drupal\Core\Entity\RevisionableStorageInterface;
+use Drupal\user\Entity\User;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+
+/**
+ * One native organization and private commerce revision share a transaction.
+ *
+ * Failure cases precede this case in docs/ORGANIZATION_CONTACT_WRITES.md.
+ * Policy and writer exclusion are synthetic, not host acceptance.
+ *
+ * @group agency
+ */
+#[Group('agency')]
+#[RunTestsInSeparateProcesses]
+final class OrganizationContactRecordsTest extends MigrateKernelTestBase {
+
+  /**
+   * {@inheritdoc}
+   */
+  protected static $modules = [
+    'agency_workforce', 'agency_organization', 'agency_commercial',
+    'agency_commercial_contacts', 'options', 'telephone',
+    'telephone_validation', 'address',
+  ];
+
+  /**
+   * Native create/edit, separate policy, retained history and atomic rollback.
+   */
+  public function testOrganizationCommands(): void {
+    $this->installEntitySchema('agency_organization');
+    $this->installEntitySchema('agency_commercial_contact');
+    $this->installSchema('agency_commercial_contacts', ['agency_organization_commerce']);
+    $database = $this->container->get('database');
+    $manager = $this->container->get('entity_type.manager');
+    $authority = $this->container->get('agency_migrate.authority');
+    $authority->register('crm', 'Synthetic organization command qualification.');
+    $database->update('agency_migrate_authority_state')->fields(['state' => 'agency', 'version' => 2])->condition('domain', 'crm')->execute();
+    $this->container->set('agency_migrate.shared_identity_allocator', new SharedIdentityAllocator(
+      $database, $authority, $this->container->get('agency_migrate.host_writer_fence'), [
+        'crm_contacts' => [
+          'domain' => 'crm',
+          'owners' => ['organization', 'contact'],
+          'id' => [
+            'agency_migrate_legacy_item' => 'id',
+            'agency_organization' => 'id',
+            'agency_commercial_contact' => 'id',
+          ],
+          'revision' => [
+            'agency_migrate_legacy_item_revision' => 'revision_id',
+            'agency_organization_revision' => 'revision_id',
+            'agency_commercial_contact_revision' => 'revision_id',
+          ],
+        ],
+      ]));
+    $manager->clearCachedDefinitions();
+    $database->schema()->createTable('contact_command_evidence', [
+      'fields' => [
+        'id' => ['type' => 'serial', 'not null' => TRUE],
+        'uuid' => ['type' => 'varchar', 'length' => 36, 'not null' => TRUE],
+      ],
+      'primary key' => ['id'],
+    ]);
+    $tenant = '10000000-0000-4000-8000-000000000001';
+    $policy = (object) ['root' => TRUE, 'commerce' => TRUE, 'fail' => FALSE, 'evidence' => NULL, 'authorize' => NULL];
+    $validation = new RecordValidation(['agency_commercial_contact' => 'contact'],
+      static fn($owner): bool => $owner !== NULL && $owner->isActive(),
+      static fn(): bool => FALSE, static function (): void {});
+    $writer = new OrganizationRecords($database, $manager, $this->container->get('current_user'), $tenant, $validation,
+      static fn(): bool => $policy->root,
+      static function (CommercialContact $contact, $actor, bool $agent) use ($policy): bool {
+        if ($policy->authorize !== NULL) {
+          ($policy->authorize)($contact);
+        }
+        return $policy->commerce && !$agent;
+      },
+      static function (Organization $root, CommercialContact $contact) use ($database, $policy): void {
+        $database->insert('contact_command_evidence')->fields(['uuid' => $root->uuid()])->execute();
+        if ($policy->evidence !== NULL) {
+          ($policy->evidence)($root, $contact);
+        }
+        if ($policy->fail) {
+          throw new \LogicException('synthetic_evidence_failed');
+        }
+      });
+    $values = [
+      'label' => 'Private supplier label',
+      'owner' => $this->operator->id(),
+      'email' => 'Sales@Example.test',
+      'source' => 'referral',
+    ];
+    $this->refused(fn() => $writer->create([], $values), 'organization_writer_unqualified');
+    $this->container->set('agency_organization.write_guard', $writer);
+    $storage = $manager->getStorage('agency_organization');
+    $this->assertInstanceOf(RevisionableStorageInterface::class, $storage);
+    $this->refused(fn() => $storage->create(['tenant_uuid' => $tenant])->save(), 'organization_writer_unqualified');
+    $this->refused(fn() => $writer->create(['tenant_uuid' => $tenant], $values), 'organization_field_not_editable');
+    $this->refused(fn() => $writer->create([], $values + ['client_user' => $this->operator->id()]), 'organization_field_not_editable');
+    $policy->root = FALSE;
+    $this->refused(fn() => $writer->create([], $values), 'organization_access_denied');
+    $policy->root = TRUE;
+    $policy->commerce = FALSE;
+    $this->refused(fn() => $writer->create([], $values), 'Commercial write is not permitted');
+    $policy->commerce = TRUE;
+    $this->refused(fn() => $writer->create([], $values, TRUE), 'Commercial write is not permitted');
+    $this->assertSame([0, 0, 0, 0, 0, 0], $this->counts());
+    $root = $writer->create([], $values);
+    $id = (int) $root->id();
+    $vid = (int) $root->getRevisionId();
+    $this->assertTrue($root->get('display_name')->isEmpty());
+    $this->assertTrue($root->get('legal_name')->isEmpty());
+    // Imported inactive clients remain bound without granting profile access.
+    $client = User::create(['name' => 'private-inactive-client', 'status' => 0]);
+    $client->save();
+    $this->assertFalse($client->access('view', $this->operator));
+    // Organization has no language key; private history still retains its own.
+    $database->update('agency_organization_commerce')->fields([
+      'langcode' => 'es',
+      'client_user_id' => $client->id(),
+      'client_user_uuid' => $client->uuid(),
+    ])
+      ->condition('organization_uuid', $root->uuid())->execute();
+    $private = $this->component($root->uuid(), $vid);
+    $this->assertSame('Private supplier label', $private['fields']['label'][0]['value']);
+    $this->assertSame('sales@example.test', $private['fields']['email'][0]['value']);
+    $this->assertSame('Sales@Example.test', $private['fields']['email_original'][0]['value']);
+    $this->assertSame(['id' => (int) $this->operator->id(), 'uuid' => $this->operator->uuid()], $private['owner']);
+    $this->assertSame($private['owner'], $private['revision_user']);
+    $this->assertSame(0, (int) $database->select('agency_commercial_contact')->countQuery()->execute()->fetchField());
+    $this->refused(fn() => (new OrganizationCommerceHistory($database, $writer))->append($root->uuid(), $private), 'commerce_history_caller_transaction_required');
+    $updated = $writer->update($id, $vid, ['display_name' => 'Approved shareable name'], ['label' => 'Revised private label'], FALSE, 'Reviewed correction');
+    $newVid = (int) $updated->getRevisionId();
+    $this->assertGreaterThan($vid, $newVid);
+    $this->assertSame($root->uuid(), $updated->uuid());
+    $this->assertSame('Approved shareable name', $updated->get('display_name')->value);
+    $this->assertSame($private, $this->component($root->uuid(), $vid));
+    $this->assertSame('Revised private label', $this->component($root->uuid(), $newVid)['fields']['label'][0]['value']);
+    $this->assertSame('es', $this->component($root->uuid(), $newVid)['langcode']);
+    $priorRoot = $storage->loadRevision($vid);
+    $this->assertInstanceOf(Organization::class, $priorRoot);
+    $this->assertTrue($priorRoot->get('display_name')->isEmpty());
+    $this->refused(fn() => $writer->update($id, $vid, [], []), 'This record changed');
+    $this->refused(fn() => $updated->save(), 'organization_writer_unqualified');
+    $before = $this->counts();
+    $policy->fail = TRUE;
+    $this->refused(fn() => $writer->update($id, $newVid, [], ['label' => 'Uncommitted']), 'synthetic_evidence_failed');
+    $policy->fail = FALSE;
+    $this->assertSame($before, $this->counts());
+    $outer = $database->startTransaction();
+    $writer->update($id, $newVid, ['display_name' => 'Rolled back'], ['email' => 'Other@example.test']);
+    $outer->rollBack();
+    unset($outer);
+    $this->assertSame($before, $this->counts());
+    $currentRoot = $storage->loadUnchanged($id);
+    $this->assertInstanceOf(Organization::class, $currentRoot);
+    $this->assertSame('Approved shareable name', $currentRoot->get('display_name')->value);
+    $policy->authorize = fn() => $writer->create([], $values);
+    $this->refused(fn() => $writer->create([], $values), 'contact_writer_reentrant');
+    $policy->authorize = NULL;
+    $policy->evidence = static fn(Organization $record) => $record->set('display_name', 'Unapproved mutation');
+    $this->refused(fn() => $writer->create([], $values), 'contact_callback_changed');
+    $policy->evidence = static function (Organization $record) use ($database): void {
+      $database->update('agency_organization_commerce')->fields(['label_value' => 'Unapproved SQL mutation'])
+        ->condition('organization_uuid', $record->uuid())->execute();
+    };
+    $this->refused(fn() => $writer->create([], $values), 'commerce_history_changed');
+    $policy->evidence = static function () use ($database, $root, $newVid): void {
+      $database->update('agency_organization_commerce')->fields(['label_value' => 'Changed prior history'])
+        ->condition('organization_uuid', $root->uuid())->condition('revision_id', $newVid)->execute();
+    };
+    // Editing the selected revision must not modify its original component.
+    $this->refused(fn() => $writer->update($id, $newVid, [], ['label' => 'Rollback prior mutation']), 'commerce_history_changed');
+    $policy->evidence = static function () use ($database, $newVid): void {
+      $database->update('agency_organization_revision')->fields(['display_name' => 'Corrupted prior root'])
+        ->condition('revision_id', $newVid)->execute();
+    };
+    $this->refused(fn() => $writer->update($id, $newVid, [], ['label' => 'Rollback root history']), 'commerce_history_changed');
+    $policy->evidence = static function () use ($database, $client): void {
+      $database->update('users')->fields(['uuid' => '30000000-0000-4000-8000-000000000003'])
+        ->condition('uid', $client->id())->execute();
+    };
+    $this->refused(fn() => $writer->update($id, $newVid, [], ['label' => 'Changed client UUID']), 'contact_client_identity_changed');
+    $policy->evidence = NULL;
+    $this->container->set('agency_migrate_test.organization_presave', static fn(Organization $record) => $record->set('display_name', '0123'));
+    $this->refused(fn() => $writer->create(['display_name' => '123'], $values), 'contact_storage_changed');
+    $this->container->set('agency_migrate_test.organization_presave', static function (): void {});
+    $this->container->set('agency_migrate_test.organization_insert', static function (Organization $record) use ($database): void {
+      foreach (['agency_organization', 'agency_organization_revision'] as $table) {
+        $database->update($table)->fields(['display_name' => 'Changed SQL'])->condition('id', $record->id())->execute();
+      }
+    });
+    $this->refused(fn() => $writer->create([], $values), 'contact_storage_changed');
+    $this->container->set('agency_migrate_test.organization_insert', static function (): void {});
+    $this->assertSame($before, $this->counts());
+    $selected = $this->component($root->uuid(), $newVid);
+    $database->delete('agency_organization_commerce')->condition('organization_uuid', $root->uuid())->condition('revision_id', $newVid)->execute();
+    $this->refused(fn() => $writer->update($id, $newVid, [], []), 'organization_commerce_missing');
+    $database->insert('agency_organization_commerce')->fields(CommerceRevision::encode($root->uuid(), $selected))->execute();
+    $database->update('agency_organization_commerce')->fields(['merged_into_kind' => 'organization'])
+      ->condition('organization_uuid', $root->uuid())->condition('revision_id', $newVid)->execute();
+    $this->refused(fn() => $writer->update($id, $newVid, [], []), 'commerce_binding_invalid');
+    $database->update('agency_organization_commerce')->fields([
+      'merged_into_id' => $id,
+      'merged_into_uuid' => $root->uuid(),
+      'merged_into_kind' => 'organization',
+    ])
+      ->condition('organization_uuid', $root->uuid())->condition('revision_id', $newVid)->execute();
+    $this->refused(fn() => $writer->update($id, $newVid, [], []), 'Merged contacts are tombstones');
+    $this->operator->block()->save();
+    $this->refused(fn() => $writer->create([], $values), 'contact_identity_unavailable');
+  }
+
+  /**
+   * Reads typed component history without calling the command policy.
+   */
+  private function component(string $uuid, int $vid): array {
+    $row = $this->container->get('database')->select('agency_organization_commerce', 'c')->fields('c')
+      ->condition('organization_uuid', $uuid)->condition('revision_id', $vid)->execute()->fetchAssoc();
+    $this->assertIsArray($row);
+    return CommerceRevision::decode($row, TRUE);
+  }
+
+  /**
+   * Counts both roots, revisions, reservations and evidence together.
+   */
+  private function counts(): array {
+    $database = $this->container->get('database');
+    $counts = [];
+    foreach ([
+      'agency_organization', 'agency_organization_revision',
+      'agency_organization_commerce', 'agency_commercial_contact',
+      'agency_migrate_identity_reservation', 'contact_command_evidence',
+    ] as $table) {
+      $counts[] = (int) $database->select($table)->countQuery()->execute()->fetchField();
+    }
+    return $counts;
+  }
+
+  /**
+   * Refusals remain observable through storage wrappers.
+   */
+  private function refused(callable $operation, string $reason): void {
+    try {
+      $operation();
+      $this->fail('An unqualified organization write succeeded.');
+    }
+    catch (\Throwable $error) {
+      $this->assertStringContainsString($reason, $error->getMessage());
+    }
+  }
+
+}

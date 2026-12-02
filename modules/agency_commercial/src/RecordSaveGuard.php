@@ -59,17 +59,28 @@ final class RecordSaveGuard {
    * Checks one save using operation/draft context owned by its trusted adapter.
    */
   public function beforeSave(ContentEntityInterface $record, string $operation = 'edit', ?int $draftActor = NULL, int $actorId = 0): void {
+    $this->kind($record);
+    $original = $record->isNew() ? NULL : $this->lock($record->getEntityTypeId(), (int) $record->id());
+    $this->prepare($record, $original, $operation, $draftActor, $actorId);
+  }
+
+  /**
+   * Applies invariants to a command-owned record and its locked prior values.
+   *
+   * Component commands supply a private, non-persisted field projection. They
+   * must lock and qualify its original root/component before calling here and
+   * independently enforce their actual storage write permit and final checks.
+   * This method grants no authority to persist a record or supplied identity.
+   */
+  public function prepare(ContentEntityInterface $record, ?ContentEntityInterface $original, string $operation = 'edit', ?int $draftActor = NULL, int $actorId = 0): void {
     $type = $record->getEntityTypeId();
-    $kind = $this->kinds[$type] ?? NULL;
-    if (!in_array($kind, ['contact', 'opportunity', 'activity'], TRUE)) {
-      throw new \LogicException('Commercial record mapping is unavailable.');
-    }
-    if (!$this->database->inTransaction()) {
-      throw new \LogicException('Commercial saves require an enclosing storage transaction.');
-    }
+    $kind = $this->kind($record);
     $agent = str_starts_with($operation, 'agent_');
     $draft = $draftActor !== NULL;
-    $original = $record->isNew() ? NULL : $this->lock($type, (int) $record->id());
+    if ($original !== NULL && ($original->getEntityTypeId() !== $type || $original->id() != $record->id())
+      || $record->isNew() !== ($original === NULL)) {
+      throw new \LogicException('Commercial original record is unavailable.');
+    }
     if (($original && !(($this->authorize)($original, $agent, $draft)))
       || !(($this->authorize)($record, $agent, $draft))) {
       throw new AccessDeniedHttpException('Commercial write is not permitted.');
@@ -198,6 +209,23 @@ final class RecordSaveGuard {
       throw new AccessDeniedHttpException('Activity parent is not accessible.');
     }
     ($this->evidence)($record, $operation);
+  }
+
+  /**
+   * Qualifies the mapping and transaction before any storage lookup.
+   *
+   * @return 'contact'|'opportunity'|'activity'
+   *   The qualified commercial kind.
+   */
+  private function kind(ContentEntityInterface $record): string {
+    $kind = $this->kinds[$record->getEntityTypeId()] ?? NULL;
+    if (!in_array($kind, ['contact', 'opportunity', 'activity'], TRUE)) {
+      throw new \LogicException('Commercial record mapping is unavailable.');
+    }
+    if (!$this->database->inTransaction()) {
+      throw new \LogicException('Commercial saves require an enclosing storage transaction.');
+    }
+    return $kind;
   }
 
   /**

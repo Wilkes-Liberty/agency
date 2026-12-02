@@ -39,5 +39,6 @@ qualified commands. Updates require the current revision ID.
 
 Qualification must use installed native entities and actual shared allocation,
 with synthetic policy and fence fixtures identified as such. This path does not
-establish Organization commercial-component commands, pipeline commands,
-production writer exclusion or complete CRM provider acceptance.
+establish pipeline commands, production writer exclusion or complete CRM
+provider acceptance. Organization-shaped commands have a separate
+[root and private-component contract](ORGANIZATION_CONTACT_WRITES.md).
