@@ -24,7 +24,7 @@ final class ContactRootProjection {
   public function __construct(
     private readonly Connection $database,
     private readonly EntityTypeManagerInterface $manager,
-    private readonly ContactRestorationGuardInterface $guard,
+    private readonly ContactProjectionGuardInterface $guard,
     private readonly OrganizationCommerceHistory $commerce,
   ) {}
 
@@ -32,7 +32,7 @@ final class ContactRootProjection {
    * Reads actual private history through the reviewed structural source map.
    *
    * Compare this result with the trusted preflight before recording lineage.
-   * This is not a public read or a substitute for durable source mapping.
+   * This is not a public read. Use qualified retained mapping for later reads.
    * Claims and the population's verified account map are reconciled separately.
    */
   public function read(array $mapping, string $tenantUuid): array {
@@ -41,7 +41,7 @@ final class ContactRootProjection {
     }
     $transaction = $this->database->startTransaction('agency_contact_projection_' . bin2hex(random_bytes(12)));
     try {
-      $this->guard->assertRestoring($mapping, $tenantUuid);
+      $this->guard->assertReading($mapping, $tenantUuid);
       $this->assertScope($transaction->name());
       $type = match ($mapping['kind'] ?? NULL) {
         'person' => 'agency_commercial_contact',
@@ -82,7 +82,9 @@ final class ContactRootProjection {
       $result = $mapping;
       $result['default_revision_id'] = (int) $base['revision_id'];
       $result[$key] = [];
-      foreach ($history as $vid => $row) {
+      // SQL order establishes the revision set, not the reviewed source order.
+      foreach (array_keys($mapping[$key]) as $vid) {
+        $row = $history[$vid];
         $values = array_replace($this->values($tableMap, $tables[0], $base), $this->values($tableMap, $tables[1], $row));
         $entity = $storage->create($values);
         if (!$entity instanceof ContentEntityInterface || (int) $entity->id() !== $mapping['id']
@@ -138,7 +140,7 @@ final class ContactRootProjection {
         }
         $result[$key][(int) $vid] = $revision;
       }
-      $this->guard->assertRestoring($mapping, $tenantUuid);
+      $this->guard->assertReading($mapping, $tenantUuid);
       $this->assertScope($transaction->name());
       if ($before !== $this->rows($tables, $mapping['id'])
         || ($mapping['kind'] === 'organization' && $components !== $this->componentRows($mapping['uuid']))) {

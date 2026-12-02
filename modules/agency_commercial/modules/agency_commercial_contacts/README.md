@@ -69,14 +69,39 @@ rows and the private Organization commerce component. Only structural source
 layout, language and reviewed identity bindings come from the trusted migration
 map; business field values come from the target. This lets the copier detect
 stored drift instead of echoing cached source values as apparent reconciliation.
-It requires the same qualified restoration boundary and enclosing transaction;
-the default service refuses. Both root and commerce access are required.
+It requires a qualified private reconstruction guard and enclosing transaction;
+the default service refuses. The read guard verifies the retained structural map
+and current authority; the separate restoration guard still requires the exact
+complete preflight values before a write. Both root and commerce access apply.
 
 Missing or extra revisions, tenant/identity changes, disclosed private Organization
 names and changes during authorization callbacks refuse. A changed stored business
 value appears in the returned projection so the caller's exact comparison fails.
 Durable source-map custody, lineage and complete inverse orchestration
 remain separate work; this internal reader is not a public contact API.
+
+## Retained reconstruction mapping
+
+`ContactLineageManifest` produces the existing version-1 migration history
+manifest plus a versioned contact projection map and source/native tenant scope.
+Revision digests cover the complete original source-shaped history. The retained
+map keeps layout, revision IDs/language/default flags and reviewed root bindings;
+it removes business field values and per-revision reference payloads. This is
+private metadata, not a public or anonymous representation.
+
+After JSON persistence, `reconstruct()` reads actual native values through
+`ContactRootProjection` and checks the entire resulting manifest. Changed values,
+scope, history or default selection fail reconciliation. Supplying a map cannot
+authorize its own read. A qualified copier must obtain it from immutable lineage
+under its current private guard and writer fence, then separately reconcile the
+complete population, referenced accounts and source claims.
+
+The host copier supplies these manifests through `HistoryCopierInterface`;
+`MigrationRunner` and `LineageStore` remain the persistence and retry owners.
+There is no second migration journal, automatic copier registration or authority
+change. The installed fixture verifies the existing lineage format's stored-map
+round trip and detects injected native-value drift; host orchestration remains
+unqualified until its own complete workflow passes.
 
 ## Source-claim custody
 
