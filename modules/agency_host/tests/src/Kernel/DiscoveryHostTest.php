@@ -4865,6 +4865,7 @@ final class DiscoveryHostTest extends KernelTestBase {
     $this->assertFalse($retry['successful']);
     $this->assertSame('sent', $retry['alert_delivery']);
     $this->assertSame('degraded', $delivered[1]['status']);
+    $outbox = $this->container->get('agency_staff.outbox');
     Key::create([
       'id' => 'synthetic_worker_chain',
       'label' => 'Synthetic worker chain',
@@ -4873,12 +4874,16 @@ final class DiscoveryHostTest extends KernelTestBase {
       'key_provider_settings' => ['key_value' => 'synthetic-only-signing-material'],
     ])->save();
     $this->config('audit_chain.settings')->set('hash_key', 'synthetic_worker_chain')->save();
-    $outbox = $this->container->get('agency_staff.outbox');
-    // Keep the failed older rows ahead of the new bounded-batch workload.
-    // Equal timestamps otherwise let random UUID order postpone recovery.
-    $this->now++;
+    // Keep the outbox captured before the key write. Saving config entities
+    // can rebuild the container and replace that service with a live clock.
+    // Tied created times then let UUID order hide a failed row after the
+    // first bounded drain, so health stays degraded while this case expects
+    // healthy.
     $transaction = $this->container->get('database')->startTransaction();
     for ($i = 0; $i < 25; $i++) {
+      // Each filler row gets its own later time so claim order stays behind
+      // every failed recovery row and does not depend on UUID sort.
+      $this->now++;
       $outbox->recordObservation('not_found', str_repeat('a', 64));
     }
     unset($transaction);
