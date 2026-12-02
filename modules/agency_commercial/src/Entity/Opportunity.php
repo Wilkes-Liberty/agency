@@ -26,7 +26,11 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
  *   base_table = "agency_opportunity",
  *   revision_table = "agency_opportunity_revision",
  *   entity_keys = {"id" = "id", "uuid" = "uuid", "revision" = "revision_id"},
- *   revision_metadata_keys = {"revision_created" = "revision_created"},
+ *   revision_metadata_keys = {
+ *     "revision_created" = "revision_created",
+ *     "revision_user" = "revision_user",
+ *     "revision_log_message" = "revision_log_message"
+ *   },
  *   internal = TRUE
  * )
  */
@@ -40,7 +44,11 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
   base_table: 'agency_opportunity',
   revision_table: 'agency_opportunity_revision',
   entity_keys: ['id' => 'id', 'uuid' => 'uuid', 'revision' => 'revision_id'],
-  revision_metadata_keys: ['revision_created' => 'revision_created'],
+  revision_metadata_keys: [
+    'revision_created' => 'revision_created',
+    'revision_user' => 'revision_user',
+    'revision_log_message' => 'revision_log_message',
+  ],
   internal: TRUE,
 )]
 final class Opportunity extends CommercialRecord {
@@ -66,7 +74,7 @@ final class Opportunity extends CommercialRecord {
     'changed' => 'internal',
     'revision_id' => 'internal',
     'organization_uuid' => 'internal',
-    'title' => 'internal',
+    'title' => 'confidential',
     'stage' => 'internal',
     'amount' => 'financial',
     'status' => 'internal',

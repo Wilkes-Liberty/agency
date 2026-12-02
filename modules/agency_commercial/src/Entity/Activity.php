@@ -25,7 +25,11 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
  *   base_table = "agency_activity",
  *   revision_table = "agency_activity_revision",
  *   entity_keys = {"id" = "id", "uuid" = "uuid", "revision" = "revision_id"},
- *   revision_metadata_keys = {"revision_created" = "revision_created"},
+ *   revision_metadata_keys = {
+ *     "revision_created" = "revision_created",
+ *     "revision_user" = "revision_user",
+ *     "revision_log_message" = "revision_log_message"
+ *   },
  *   internal = TRUE
  * )
  */
@@ -39,7 +43,11 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
   base_table: 'agency_activity',
   revision_table: 'agency_activity_revision',
   entity_keys: ['id' => 'id', 'uuid' => 'uuid', 'revision' => 'revision_id'],
-  revision_metadata_keys: ['revision_created' => 'revision_created'],
+  revision_metadata_keys: [
+    'revision_created' => 'revision_created',
+    'revision_user' => 'revision_user',
+    'revision_log_message' => 'revision_log_message',
+  ],
   internal: TRUE,
 )]
 final class Activity extends CommercialRecord {

@@ -6,6 +6,7 @@
  */
 
 use Drupal\Core\Entity\EntityTypeInterface;
+use Drupal\agency_commercial\NativePipelineFields;
 
 /**
  * Implements hook_entity_base_field_info_alter().
@@ -13,5 +14,21 @@ use Drupal\Core\Entity\EntityTypeInterface;
 function agency_pipeline_storage_test_entity_base_field_info_alter(array &$fields, EntityTypeInterface $entity_type): void {
   if ($entity_type->id() === 'agency_opportunity' && \Drupal::state()->get('agency_pipeline_storage_test.legacy', FALSE)) {
     unset($fields['contact']);
+  }
+  if (in_array($entity_type->id(), ['agency_opportunity', 'agency_activity'], TRUE)
+    && \Drupal::state()->get('agency_pipeline_storage_test.legacy_values', FALSE)) {
+    $fields = array_diff_key($fields, NativePipelineFields::additions($entity_type->id()));
+  }
+}
+
+/**
+ * Implements hook_entity_type_alter().
+ */
+function agency_pipeline_storage_test_entity_type_alter(array &$types): void {
+  if (\Drupal::state()->get('agency_pipeline_storage_test.legacy_values', FALSE)) {
+    foreach (['agency_opportunity', 'agency_activity'] as $type) {
+      $types[$type]->setRevisionMetadataKey('revision_user', NULL);
+      $types[$type]->setRevisionMetadataKey('revision_log_message', NULL);
+    }
   }
 }
