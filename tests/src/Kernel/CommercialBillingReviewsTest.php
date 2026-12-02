@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Drupal\Tests\agency\Kernel;
 
 use Drupal\agency_commercial\BillingReviews;
+use Drupal\agency_commercial\SharedCommercialSequence;
+use Drupal\Tests\agency\Traits\CommercialSequenceFixtureTrait;
 use Drupal\agency_commercial\IntakeTransaction;
 use Drupal\Core\Database\Database;
 use Drupal\Core\Database\IntegrityConstraintViolationException;
@@ -28,6 +30,13 @@ use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 #[Group('agency')]
 #[RunTestsInSeparateProcesses]
 final class CommercialBillingReviewsTest extends KernelTestBase {
+
+  use CommercialSequenceFixtureTrait;
+
+  /**
+   * Optional explicit allocation selected only by the integration case.
+   */
+  private ?SharedCommercialSequence $sequence = NULL;
 
   /**
    * {@inheritdoc}
@@ -96,8 +105,10 @@ final class CommercialBillingReviewsTest extends KernelTestBase {
    * Exact lost-response retries retain one receipt and subject identity.
    */
   public function testBillingReviewReplayAndSubject(): void {
+    $this->sequence = $this->sharedSequence('billing_reviews');
     $this->approve();
     $first = $this->writer()->latest(11);
+    $this->assertSame(2001, (int) $first['id']);
     $this->approve();
     $this->assertSame($first, $this->writer()->latest(11));
     $this->assertSame(1, $this->rows('billing_reviews'));
@@ -113,6 +124,7 @@ final class CommercialBillingReviewsTest extends KernelTestBase {
     }
     $this->assertSame(2, $this->rows('billing_reviews'));
     $this->assertSame(2, $this->rows('billing_review_evidence'));
+    $this->assertSame(2, $this->sequenceReservations());
   }
 
   /**
@@ -589,6 +601,7 @@ final class CommercialBillingReviewsTest extends KernelTestBase {
           throw new \RuntimeException('Required review evidence unavailable.');
         }
       },
+      $this->sequence,
     );
   }
 

@@ -28,6 +28,7 @@ final class BillingReviews {
     private readonly \Closure $reviewerEligible,
     private readonly \Closure $actorId,
     private readonly \Closure $evidence,
+    private readonly ?SharedCommercialSequence $sequence = NULL,
   ) {
     if (!preg_match('/^[a-z][a-z0-9_]{0,62}$/D', $table)
       || !preg_match('/^[a-z][a-z0-9_.:-]{0,63}$/D', $lockPrefix)) {
@@ -76,7 +77,7 @@ final class BillingReviews {
         }
         throw new \LogicException('A newer billing review exists. Reload before reviewing.');
       }
-      $id = $this->database->insert($this->table)->fields([
+      $values = [
         'profile_id' => $profileId,
         'opportunity_id' => $opportunityId,
         'reviewer' => $actor,
@@ -85,7 +86,10 @@ final class BillingReviews {
         'tax_review' => $tax,
         'po_review' => $po,
         'created' => time(),
-      ])->execute();
+      ];
+      $id = $this->sequence !== NULL
+        ? $this->sequence->insert($this->database, $this->table, $values)
+        : $this->database->insert($this->table)->fields($values)->execute();
       ($this->evidence)($profileId, (int) $id, $decision, $token);
       IntakeTransaction::commit($transaction);
     }
