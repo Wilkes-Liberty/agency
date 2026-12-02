@@ -42,6 +42,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   replaceable payment engines.
 
 ### Fixed
+- Refuse contact-history reconstruction when current base fields disagree with
+  the selected revision. Both person contacts and organizations now detect
+  base-only or revision-only drift before verifying retained migration lineage.
 - Refuse migration copier callbacks that lose or replace transaction scopes
   before writing lineage, progress or evidence. Retained savepoints roll back
   with their batch, and a lost caller transaction cannot receive new failure

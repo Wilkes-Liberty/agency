@@ -3,7 +3,7 @@
 This candidate adds optional private Organization and commercial-contact stores,
 shared identity fixes and the primitives for preserving reviewed contact history.
 It follows alpha19 preparation `8e5e6bdf2067dd15c0f2fc2a52fc163d327bb641`.
-The runtime candidate is `a076893dca5ed9cc7abffafca1209239155a0a76`, including
+The runtime candidate is `02e3c71c8165a12033919835b97d03c6d3d07f30`, including
 the contact lineage baseline `feca53c24a7a5d3a69b99f895d54694f7f915ff8`.
 
 ## Included behavior
@@ -22,7 +22,8 @@ the contact lineage baseline `feca53c24a7a5d3a69b99f895d54694f7f915ff8`.
   evidence and the caller's outer transaction govern the write.
 - Private reconstruction reads actual native rows and commerce values. It
   detects missing history, identity/tenant drift and authorization callback
-  mutations. It does not substitute cached source values for current storage.
+  mutations. Current base fields must agree with the selected revision before
+  reconstruction. It does not substitute cached source values for current storage.
 - Structural mapping fits the existing migration history manifest and lineage
   store. Revision digests cover original source-shaped history; retained mapping
   excludes private business field values. Reconstruction preserves reviewed
