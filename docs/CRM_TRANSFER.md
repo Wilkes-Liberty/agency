@@ -538,3 +538,35 @@ compares locked rows after callbacks. The coordinator must reconcile the actual
 native history and receipt population together and include receipts in its
 final integrity check before commit. This storage helper does not enable native
 business writers, transfer authority or establish an actor's retry entitlement.
+
+### Remaining commercial custody
+
+`CommercialCustodySchema` defines native account-number reservations and request
+subjects, operating cursors and runs, billing instructions and delivery intent,
+billing reviews and intake receipts. Update 10005 creates empty stores; it does
+not import data, allocate a number, renew a lease or dispatch an instruction.
+Removal refuses while any of these stores contains records, including retired
+account reservations and completed work.
+
+`CommercialCustodyCopy` accepts the complete eight-table population under a
+caller-owned root transaction and mandatory authorization and evidence guards.
+It preserves stored values, including instruction and snapshot text bytes,
+nullable values and original IDs. The target must be completely empty or match
+the complete prior copy. Partial or conflicting populations are refused; retry
+does not repair them or create extra evidence. Required-evidence failure rolls
+back every insert in the owned child scope. Reconciliation uses current locking
+reads and requires the caller to roll back on any failure.
+
+Closed schema and uniqueness checks do not qualify business relationships. The
+host must separately qualify the full source population, current actor, referenced
+identities, immutable instruction digest and cross-table links, and all-writer
+exclusion. It must pin source and target rows through the final commit together
+with contact and pipeline histories. Retired reservations must not be discarded
+when their original profile no longer exists. Serial allocation positions and
+ordinary writer adoption require separate qualification before activation.
+
+The installed account issuance/retry journey verifies faithful reservation and
+request copying, required-evidence rollback, exact retry and changed-target
+refusal. Install and removal checks cover all eight stores. This is storage
+custody evidence, not qualification of every billing or operating workflow.
+Billing execution and settlement remain behind the selected payment adapter.

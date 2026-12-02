@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\Tests\agency_commercial\Kernel;
 
 use Drupal\agency_commercial\Entity\Opportunity;
+use Drupal\agency_commercial\CommercialCustodySchema;
 use Drupal\agency_commercial\Storage\IdentityPreservingStorage;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -143,6 +144,29 @@ final class CommercialInstallTest extends CommercialKernelTestBase {
     $database->insert('agency_activity_request')->fields($row)->execute();
     agency_commercial_update_10004();
     $this->assertEquals((object) $row, $database->select('agency_activity_request', 'r')->fields('r')->execute()->fetchObject());
+    // An older install receives empty custody; retries retain actual records.
+    foreach (CommercialCustodySchema::tables() as $table => $definition) {
+      $this->assertTrue($schema->tableExists($table));
+      $schema->dropTable($table);
+    }
+    agency_commercial_update_10005();
+    $retained = [];
+    foreach (CommercialCustodySchema::tables() as $table => $definition) {
+      $this->assertSame(0, (int) $database->select($table)->countQuery()->execute()->fetchField());
+      $values = [];
+      foreach ($definition['fields'] as $name => $field) {
+        if ($field['type'] === 'serial' || empty($field['not null'])) {
+          continue;
+        }
+        $values[$name] = $field['default'] ?? ($field['type'] === 'int' ? 1 : 'upgrade');
+      }
+      $database->insert($table)->fields($values)->execute();
+      $retained[$table] = $database->select($table, 'r')->fields('r')->execute()->fetchAll();
+    }
+    agency_commercial_update_10005();
+    foreach ($retained as $table => $values) {
+      $this->assertEquals($values, $database->select($table, 'r')->fields('r')->execute()->fetchAll());
+    }
   }
 
   /**

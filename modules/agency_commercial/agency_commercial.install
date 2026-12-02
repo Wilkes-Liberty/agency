@@ -7,6 +7,7 @@
 
 use Drupal\agency_commercial\Entity\Opportunity;
 use Drupal\agency_commercial\ActivityCapacityUpgrade;
+use Drupal\agency_commercial\CommercialCustodySchema;
 use Drupal\agency_commercial\PipelineStorageUpgrade;
 use Drupal\Core\Utility\UpdateException;
 
@@ -14,7 +15,7 @@ use Drupal\Core\Utility\UpdateException;
  * Implements hook_schema().
  */
 function agency_commercial_schema(): array {
-  return [
+  return CommercialCustodySchema::tables() + [
     'agency_activity_request' => [
       'description' => 'Original actor-bound activity inputs retained as fingerprints.',
       'fields' => [
@@ -80,5 +81,17 @@ function agency_commercial_update_10004(): void {
   $schema = \Drupal::database()->schema();
   if (!$schema->tableExists('agency_activity_request')) {
     $schema->createTable('agency_activity_request', agency_commercial_schema()['agency_activity_request']);
+  }
+}
+
+/**
+ * Adds empty native custody without importing or executing commercial work.
+ */
+function agency_commercial_update_10005(): void {
+  $schema = \Drupal::database()->schema();
+  foreach (CommercialCustodySchema::tables() as $table => $definition) {
+    if (!$schema->tableExists($table)) {
+      $schema->createTable($table, $definition);
+    }
   }
 }

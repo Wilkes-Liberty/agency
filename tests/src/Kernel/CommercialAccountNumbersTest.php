@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Drupal\Tests\agency\Kernel;
 
 use Drupal\agency_commercial\AccountNumbers;
+use Drupal\agency_commercial\CommercialCustodySchema;
+use Drupal\agency_commercial\PipelineMigration\CommercialCustodyCopy;
+use Drupal\agency_commercial\Exception\CommercialRefusal;
 use Drupal\Core\Database\DatabaseExceptionWrapper;
 use Drupal\Core\Entity\RevisionableStorageInterface;
 use Drupal\Core\Entity\ContentEntityInterface;
@@ -119,6 +122,64 @@ final class CommercialAccountNumbersTest extends KernelTestBase {
     $this->assertSame(1, $this->rows('account_registry'));
     $this->assertSame(1, $this->rows('account_evidence'));
     $this->assertSame($number, $this->reload($record)->get('account_number')->value);
+    $this->enableModules(['key', 'encrypt', 'audit_chain', 'agency_migrate']);
+    $this->container->get('module_handler')->loadInclude('agency_commercial', 'install');
+    $this->installSchema('agency_commercial', array_keys(agency_commercial_schema()));
+    $db = $this->container->get('database');
+    $population = array_fill_keys(array_keys(CommercialCustodySchema::tables()), []);
+    $population['agency_account_number_registry'] = array_map(static fn(object $row): array => (array) $row,
+      $db->select('account_registry', 'r')->fields('r')->execute()->fetchAll());
+    $population['agency_account_number_request'] = array_map(static fn(object $row): array => (array) $row,
+      $db->select('account_requests', 'r')->fields('r')->execute()->fetchAll());
+    $fault = new class() {
+
+      /**
+       * Simulates a required custody-evidence outage after all inserts.
+       */
+      public bool $fail = TRUE;
+
+    };
+    $copy = new CommercialCustodyCopy($db,
+      function (array $actual) use ($population): void {
+        $this->assertSame($population, $actual);
+      },
+      static function () use ($fault): void {
+        if ($fault->fail) {
+          throw new CommercialRefusal('synthetic_custody_evidence_failure');
+        }
+      },
+    );
+    $root = $db->startTransaction();
+    try {
+      try {
+        $copy->restore($population);
+        $this->fail('Missing custody evidence must roll back every native table.');
+      }
+      catch (CommercialRefusal $error) {
+        $this->assertSame('synthetic_custody_evidence_failure', $error->getMessage());
+      }
+      $this->assertSame(0, $this->rows('agency_account_number_registry'));
+      $this->assertSame(0, $this->rows('agency_account_number_request'));
+      $fault->fail = FALSE;
+      $copy->restore($population);
+      $copy->restore($population);
+      $copy->reconcile($population, static function (): void {});
+      $this->assertEquals($population['agency_account_number_registry'], array_map(static fn(object $row): array => (array) $row,
+        $db->select('agency_account_number_registry', 'r')->fields('r')->execute()->fetchAll()));
+      $db->update('agency_account_number_registry')->fields(['canonical_number' => 'CHANGED'])->execute();
+      try {
+        $copy->restore($population);
+        $this->fail('Changed reserved numbers cannot be overwritten by retry.');
+      }
+      catch (CommercialRefusal $error) {
+        $this->assertSame('commercial_custody_conflict', $error->getMessage());
+      }
+    }
+    finally {
+      $root->rollBack();
+    }
+    $this->assertSame(0, $this->rows('agency_account_number_registry'));
+    $this->assertSame($number, $this->writer->issue((int) $record->id(), 'synthetic-request-0001'));
   }
 
   /**
