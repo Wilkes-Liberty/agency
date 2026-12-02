@@ -12,5 +12,5 @@ use Drupal\Core\Entity\EntityTypeInterface;
  * Implements hook_entity_base_field_info().
  */
 function agency_contact_fields_test_entity_base_field_info(EntityTypeInterface $entity_type): array {
-  return $entity_type->id() === 'entity_test_rev' ? ContactFieldDefinitions::build() : [];
+  return $entity_type->id() === 'entity_test_rev' ? ContactFieldDefinitions::recordFields('entity_test_rev') : [];
 }
