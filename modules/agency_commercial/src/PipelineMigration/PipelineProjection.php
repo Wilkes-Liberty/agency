@@ -31,6 +31,36 @@ final readonly class PipelineProjection {
   }
 
   /**
+   * Replaces projected values with separately loaded native revision fields.
+   *
+   * Structural source metadata is retained; missing or additional roots and
+   * revisions refuse. This method does not itself qualify the supplied read.
+   */
+  public function withStoredFields(array $fields): self {
+    if (array_keys($fields) !== array_keys($this->roots)) {
+      throw new CommercialRefusal('pipeline_native_shape_changed');
+    }
+    $roots = $this->roots;
+    foreach ($roots as $type => &$records) {
+      if (array_keys($fields[$type]) !== array_keys($records)) {
+        throw new CommercialRefusal('pipeline_native_shape_changed');
+      }
+      foreach ($records as $uuid => &$root) {
+        if (array_keys($fields[$type][$uuid]) !== array_keys($root['revisions'])) {
+          throw new CommercialRefusal('pipeline_native_shape_changed');
+        }
+        foreach ($root['revisions'] as $vid => &$revision) {
+          $revision['fields'] = $fields[$type][$uuid][$vid];
+        }
+        unset($revision);
+      }
+      unset($root);
+    }
+    unset($records);
+    return new self($this->scope, $roots, $this->bindings, $this->contacts);
+  }
+
+  /**
    * Reconstructs source values from native fields, preserving original order.
    *
    * Actual stored readback must supply actual native fields before using this

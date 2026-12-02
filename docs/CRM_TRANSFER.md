@@ -470,3 +470,25 @@ Comparing the untouched preflight projection proves no stored copy. A copier
 must supply actual persisted readback and reconcile every revision and dedicated
 field row before acceptance. No route, service selection, writer authority or
 provider qualification is established by these helpers.
+
+### Native pipeline history copy
+
+`PipelineHistory` accepts the qualified projection inside the enclosing copier
+transaction. Its complete target population must be empty or exactly match a
+prior copy; partial or unrelated target populations refuse. The helper checks
+the native entity classes and physical table ownership, plans all shared and
+dedicated rows before insertion, and preserves every current and historical
+value without normal save hooks. Identical retries do not add another receipt.
+
+Both callbacks are mandatory: the access guard must requalify the complete source,
+tenant, actor, writer exclusion and any prior-copy journal; the evidence callback
+must record the required durable evidence. Both must throw on denial or failure.
+A callback cannot retain a nested transaction or change the transaction boundary.
+The helper rolls back its rows and evidence together, including retained child
+scopes. Final readback hydrates typed fields from current locked SQL rows, avoiding
+a caller's older MySQL snapshot, and requires an exact source inverse.
+
+The enclosing copier still owns retained reconstruction metadata, contact-root
+and claims reconciliation, serial qualification, lineage, current authorization
+and source exclusion through commit. This helper registers no provider and does
+not enable ordinary native writers or change domain authority.
