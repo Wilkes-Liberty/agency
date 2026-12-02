@@ -7,18 +7,23 @@ namespace Drupal\Tests\agency\Kernel\Migrate;
 use Drupal\agency\Storage\TransactionScope;
 use Drupal\agency_commercial\ContactMigration\ContactPreflight;
 use Drupal\agency_commercial\Exception\CommercialRefusal;
+use Drupal\agency_commercial\Storage\IdentityPreservingStorage;
 use Drupal\agency_commercial\PipelineMigration\PipelinePreflight;
+use Drupal\agency_commercial\PipelineMigration\PipelineHistory;
+use Drupal\agency_commercial\PipelineMigration\PipelineProjection;
 use Drupal\agency_migrate\RevisionHistorySnapshot;
 use Drupal\agency_pipeline_source_test\SourceRecord;
 use Drupal\Core\Entity\ContentEntityStorageInterface;
+use Drupal\Core\Database\Database;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
- * Reconstructs independently stored source history into native typed values.
+ * Reconstructs and copies independently stored pipeline history.
  *
  * Failure cases: lost/reordered revisions, contact order, date narrowing,
  * unverified document revisions, occupied identities and lost transactions.
+ * Copy cases cover retained children, stale snapshots, extra rows and rollback.
  *
  * @group agency
  */
@@ -119,6 +124,9 @@ final class PipelineProjectionTest extends MigrateKernelTestBase {
     $documents = ['user' => [(int) $this->author->id() => [7 => $this->author->uuid()]]];
     $project = fn () => $preflight->project($source, $contacts, $scope, $occupied, $documents);
     $this->refused($project, 'pipeline_projection_transaction_required');
+    $database->schema()->createTable('pipeline_copy_evidence', [
+      'fields' => ['rows' => ['type' => 'int', 'not null' => TRUE]],
+    ]);
     $transaction = $database->startTransaction();
     try {
       $projection = $project();
@@ -150,9 +158,113 @@ final class PipelineProjectionTest extends MigrateKernelTestBase {
       $source = $original;
       $this->assertSame([], $entities->getStorage('agency_opportunity')->loadMultiple());
       $this->assertSame([], $entities->getStorage('agency_activity')->loadMultiple());
+      $fault = new class() {
+
+        /**
+         * Simulates unavailable required evidence.
+         */
+        public bool $fail = TRUE;
+
+        /**
+         * Simulates a late callback changing copied history.
+         */
+        public bool $tamper = FALSE;
+
+        /**
+         * Keeps a callback-owned savepoint alive across the operation boundary.
+         */
+        public bool $retain = FALSE;
+
+        /**
+         * Retained callback transaction wrappers.
+         */
+        public array $children = [];
+
+      };
+      $copier = new PipelineHistory($database, $entities,
+        function (PipelineProjection $candidate) use ($source): void {
+          $this->assertSame($source, $candidate->inverse());
+        },
+        static function () use ($database, $fault): void {
+          $database->insert('pipeline_copy_evidence')->fields(['rows' => 1])->execute();
+          if ($fault->fail) {
+            throw new CommercialRefusal('synthetic_pipeline_evidence_failure');
+          }
+          if ($fault->retain) {
+            $fault->children[] = $database->startTransaction('synthetic_retained_child');
+          }
+          if ($fault->tamper) {
+            $database->update('agency_activity_revision')->fields(['summary' => 'Changed by callback'])->execute();
+          }
+        },
+      );
+      $targetDefinition = $entities->getStorage('agency_activity')->getEntityType();
+      $targetDefinition->set('base_table', 'unreviewed_activity');
+      $this->refused(fn () => $copier->restore($projection), 'pipeline_history_layout_unreviewed');
+      $targetDefinition->set('base_table', 'agency_activity');
+      $this->refused(fn () => $copier->restore($projection), 'synthetic_pipeline_evidence_failure');
+      $this->assertSame(0, (int) $database->select('agency_opportunity')->countQuery()->execute()->fetchField());
+      $this->assertSame(0, (int) $database->select('pipeline_copy_evidence')->countQuery()->execute()->fetchField());
+      $fault->fail = FALSE;
+      $fault->retain = TRUE;
+      $this->refused(fn () => $copier->restore($projection), 'pipeline_history_transaction_changed');
+      $fault->children = [];
+      $this->assertSame(0, (int) $database->select('agency_opportunity')->countQuery()->execute()->fetchField());
+      $this->assertSame(0, (int) $database->select('pipeline_copy_evidence')->countQuery()->execute()->fetchField());
+      $fault->retain = FALSE;
+      $fault->tamper = TRUE;
+      $this->refused(fn () => $copier->restore($projection), 'pipeline_history_changed');
+      $this->assertSame(0, (int) $database->select('agency_activity')->countQuery()->execute()->fetchField());
+      $fault->tamper = FALSE;
+      $this->assertSame($source, $copier->restore($projection)->inverse());
+      $this->assertSame($source, $copier->restore($projection)->inverse());
+      $this->assertSame(1, (int) $database->select('pipeline_copy_evidence')->countQuery()->execute()->fetchField());
+      $copiedRows = [];
+      foreach (['agency_opportunity', 'agency_activity'] as $type) {
+        $targetStorage = $entities->getStorage($type);
+        $this->assertInstanceOf(IdentityPreservingStorage::class, $targetStorage);
+        foreach ($targetStorage->getTableMapping()->getTableNames() as $table) {
+          $copiedRows[$table] = array_map(static fn(object $row): array => (array) $row,
+            $database->select($table, 'r')->fields('r')->execute()->fetchAll());
+        }
+      }
+      $extra = $database->startTransaction();
+      $extraRow = $database->select('agency_opportunity__contact', 'c')->fields('c')->range(0, 1)->execute()->fetchAssoc();
+      $this->assertIsArray($extraRow);
+      $extraRow['delta'] = 99;
+      $database->insert('agency_opportunity__contact')->fields($extraRow)->execute();
+      $this->refused(fn () => $copier->restore($projection), 'pipeline_history_conflict');
+      $extra->rollBack();
+      $database->update('agency_activity_revision')->fields(['summary' => 'Substituted stored history'])->execute();
+      $this->refused(fn () => $copier->restore($projection), 'pipeline_history_conflict');
     }
     finally {
       $transaction->rollBack();
+    }
+    $this->assertSame(0, (int) $database->select('agency_opportunity')->countQuery()->execute()->fetchField());
+    $this->assertSame(0, (int) $database->select('pipeline_copy_evidence')->countQuery()->execute()->fetchField());
+    // A committed copy can become visible after an older caller snapshot.
+    if ($database->driver() === 'mysql') {
+      $database->query('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    }
+    Database::addConnectionInfo('pipeline_retry', 'default', $database->getConnectionOptions());
+    $other = Database::getConnection('default', 'pipeline_retry');
+    $retry = $database->startTransaction();
+    try {
+      $this->assertSame(0, (int) $database->select('agency_opportunity')->countQuery()->execute()->fetchField());
+      $publication = $other->startTransaction();
+      foreach ($copiedRows as $table => $rows) {
+        foreach ($rows as $row) {
+          $other->insert($table)->fields($row)->execute();
+        }
+      }
+      TransactionScope::commit($publication);
+      $this->assertSame($source, $copier->restore($projection)->inverse());
+    }
+    finally {
+      $retry->rollBack();
+      Database::closeConnection('default', 'pipeline_retry');
+      Database::removeConnection('pipeline_retry');
     }
     $transaction = $database->startTransaction();
     $lost = new PipelinePreflight($database, $entities, static function () use ($database): void {
