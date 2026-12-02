@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\agency\Kernel\Migrate;
 
+use Drupal\agency_commercial\ContactMigration\ContactPreflight;
+use Drupal\agency_commercial_contacts\ContactRestorationGuardInterface;
+use Drupal\agency_commercial_contacts\ContactRootRestorer;
+use Drupal\agency_commercial_contacts\UnavailableContactRestorationGuard;
 use Drupal\agency_migrate\SharedIdentityAllocator;
 use Drupal\agency_commercial_contacts\OrganizationCommerceHistory;
 use Drupal\agency_commercial_contacts\CommerceHistoryGuardInterface;
@@ -39,6 +43,134 @@ final class NativeOrganizationStorageTest extends MigrateKernelTestBase {
     'agency_commercial_contacts', 'options', 'telephone',
     'telephone_validation', 'address',
   ];
+
+  /**
+   * Exact source roots survive restoration, retries, evidence and rollback.
+   */
+  public function testRestoreReviewedSourceRootHistory(): void {
+    $this->installEntitySchema('agency_organization');
+    $this->installEntitySchema('agency_commercial_contact');
+    $fixture = json_decode(file_get_contents(__DIR__ . '/../../../fixtures/contact-source-history.json'), TRUE, 512, JSON_THROW_ON_ERROR);
+    $projection = ContactPreflight::preflight($fixture['source'], $fixture['crosswalk'], [
+      'person' => ['ids' => [], 'uuids' => [], 'revision_ids' => []],
+      'organization' => ['ids' => [], 'uuids' => [], 'revision_ids' => []],
+    ]);
+    $database = $this->container->get('database');
+    $manager = $this->container->get('entity_type.manager');
+    $tenant = '90000000-0000-4000-8000-000000000001';
+    $guard = new class() implements ContactRestorationGuardInterface {
+
+      /**
+       * Synthetic required-evidence outage.
+       */
+      public bool $fail = FALSE;
+
+      /**
+       * Evidence calls, not a durable event counter.
+       */
+      public int $events = 0;
+
+      /**
+       * Synthetic evidence callback mutation.
+       */
+      public ?\Closure $mutate = NULL;
+
+      /**
+       * {@inheritdoc}
+       */
+      public function assertRestoring(array $root, string $tenantUuid): void {}
+
+      /**
+       * {@inheritdoc}
+       */
+      public function recordEvidence(array $root, string $tenantUuid): void {
+        if ($this->fail) {
+          throw new \RuntimeException('synthetic_restoration_evidence_failed');
+        }
+        if ($this->mutate !== NULL) {
+          ($this->mutate)();
+        }
+        $this->events++;
+      }
+
+    };
+    $restorer = new ContactRootRestorer($database, $manager, $guard);
+    $default = new ContactRootRestorer($database, $manager, new UnavailableContactRestorationGuard());
+    $records = $projection->records();
+    $root = reset($records);
+    $transaction = $database->startTransaction();
+    try {
+      $default->restore($root, $tenant);
+      $this->fail('Unqualified restoration must refuse.');
+    }
+    catch (\LogicException $error) {
+      $this->assertSame('contact_restoration_unqualified', $error->getMessage());
+    }
+    $guard->fail = TRUE;
+    try {
+      $restorer->restore($root, $tenant);
+      $this->fail('Missing evidence must refuse.');
+    }
+    catch (\RuntimeException $error) {
+      $this->assertSame('synthetic_restoration_evidence_failed', $error->getMessage());
+    }
+    $this->assertSame(0, (int) $database->select('agency_commercial_contact')->countQuery()->execute()->fetchField());
+    $guard->fail = FALSE;
+    $guard->mutate = function () use ($database, $root): void {
+      $row = $database->select('agency_commercial_contact_revision', 'r')->fields('r')
+        ->condition('id', $root['id'])->range(0, 1)->execute()->fetchAssoc();
+      $row['revision_id'] = 999;
+      $database->insert('agency_commercial_contact_revision')->fields($row)->execute();
+    };
+    try {
+      $restorer->restore($root, $tenant);
+      $this->fail('Unexpected history from an evidence callback must refuse.');
+    }
+    catch (\LogicException $error) {
+      $this->assertSame('contact_restoration_changed', $error->getMessage());
+    }
+    $this->assertSame(0, (int) $database->select('agency_commercial_contact_revision')->countQuery()->execute()->fetchField());
+    $guard->mutate = NULL;
+    $guard->events = 0;
+    foreach ($projection->records() as $record) {
+      $this->assertTrue($restorer->restore($record, $tenant));
+      $this->assertFalse($restorer->restore($record, $tenant));
+      $stored = $manager->getStorage($record['type'])->loadUnchanged($record['id']);
+      $this->assertInstanceOf(ContentEntityInterface::class, $stored);
+      $this->assertSame($record['uuid'], $stored->uuid());
+      $this->assertSame($record['default_revision_id'], (int) $stored->getRevisionId());
+      $snapshot = $this->container->get('agency_migrate.identity_writer')->captureHistory($stored);
+      $this->assertSame(count($record['revisions'] ?? $record['commercial_extension']), $snapshot['revision_count']);
+      foreach ($snapshot['revisions'] as $revision) {
+        $source = ($record['revisions'] ?? $record['commercial_extension'])[$revision['revision_id']];
+        $this->assertSame($source['default'], $revision['default']);
+        if ($record['kind'] === 'person') {
+          foreach ($source['fields'] as $name => $items) {
+            $this->assertSame($items, $revision['fields'][$name][$revision['langcode']], $name);
+          }
+        }
+        else {
+          $this->assertSame([], $revision['fields']['legal_name'][$revision['langcode']]);
+        }
+      }
+    }
+    $this->assertSame(count($projection->records()), $guard->events);
+    $changed = $root;
+    $vid = $changed['default_revision_id'];
+    $changed['revisions'][$vid]['fields']['label'][0]['value'] = 'Changed source';
+    try {
+      $restorer->restore($changed, $tenant);
+      $this->fail('A changed immutable retry must refuse.');
+    }
+    catch (\LogicException $error) {
+      $this->assertSame('contact_restoration_conflict', $error->getMessage());
+    }
+    $transaction->rollBack();
+    unset($transaction);
+    $manager->getStorage('agency_commercial_contact')->resetCache();
+    $this->assertSame(0, (int) $database->select('agency_commercial_contact')->countQuery()->execute()->fetchField());
+    $this->assertSame(0, (int) $database->select('agency_organization_revision')->countQuery()->execute()->fetchField());
+  }
 
   /**
    * Current and historical identities share the enrolled source namespace.
