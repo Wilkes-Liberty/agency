@@ -1484,6 +1484,8 @@ objects:
           terminal: true
         - id: completed
           terminal: true
+        - id: revoked
+          terminal: true
       transitions:
         - from: none
           to: offered
@@ -1491,6 +1493,12 @@ objects:
         - from: offered
           to: accepted
           action: acceptAssignment
+        - from: offered
+          to: revoked
+          action: revokeAssignment
+        - from: accepted
+          to: revoked
+          action: revokeAssignment
     properties:
       - name: id
         type: integer
@@ -2937,6 +2945,24 @@ actions:
     evidence: *native_time_evidence
     idempotency_key: *native_time_idempotency
     reduces_access: false
+  - id: revokeAssignment
+    target_type: Assignment
+    status: implemented
+    slice: S4
+    owning_service: agency_engagement.time
+    input_schema:
+      type: object
+    validation_rules:
+      - A current coordinator withdraws the exact offered or accepted revision and atomically voids open timers without creating time.
+      - Current identity and authority are checked under an owned transaction before retry and after callbacks.
+    permission:
+      id: agency_engagement.environment.coordinate
+      kind: entitled_principal
+      notes: Explicit TimeEnvironmentInterface authority; no Discovery entitlement or implicit Drupal role grants this capability.
+    approval_rule: null
+    evidence: *native_time_evidence
+    idempotency_key: *native_time_idempotency
+    reduces_access: true
   - id: createEntry
     target_type: TimeEntry
     status: implemented
