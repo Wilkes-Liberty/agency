@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\agency_commercial\Kernel;
 
+use Drupal\agency_commercial\Entity\Opportunity;
+use Drupal\agency_commercial\Storage\IdentityPreservingStorage;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
@@ -55,11 +57,15 @@ final class CommercialInstallTest extends CommercialKernelTestBase {
     agency_commercial_update_10001();
     $this->assertEquals($before, $rows());
     $storage = $manager->getStorage('agency_opportunity');
+    $this->assertInstanceOf(IdentityPreservingStorage::class, $storage);
     $storage->resetCache();
     $loaded = $storage->load($opportunity->id());
+    $this->assertInstanceOf(Opportunity::class, $loaded);
     $this->assertSame($second, (int) $loaded->getRevisionId());
     $this->assertTrue($loaded->get('contact')->isEmpty());
-    $this->assertSame('Synthetic opportunity', $storage->loadRevision($first)->get('title')->value);
+    $historical = $storage->loadRevision($first);
+    $this->assertInstanceOf(Opportunity::class, $historical);
+    $this->assertSame('Synthetic opportunity', $historical->get('title')->value);
     $person = ['kind' => 'person', 'target_id' => 7, 'target_uuid' => '00000000-0000-4000-8000-000000000007'];
     $organization = [
       'kind' => 'organization',
@@ -74,14 +80,21 @@ final class CommercialInstallTest extends CommercialKernelTestBase {
     $linked = (int) $loaded->getRevisionId();
     $storage->resetCache();
     $loaded = $storage->load($loaded->id());
+    $this->assertInstanceOf(Opportunity::class, $loaded);
     $this->assertEquals($contacts, $loaded->get('contact')->getValue());
     $loaded->set('contact', [$person, $organization]);
     $loaded->setNewRevision(TRUE);
     $loaded->save();
     $storage->resetCache();
-    $this->assertEquals($contacts, $storage->loadRevision($linked)->get('contact')->getValue());
-    $this->assertEquals([$person, $organization], $storage->load($loaded->id())->get('contact')->getValue());
-    $this->assertTrue($storage->loadRevision($second)->get('contact')->isEmpty());
+    $historical = $storage->loadRevision($linked);
+    $this->assertInstanceOf(Opportunity::class, $historical);
+    $this->assertEquals($contacts, $historical->get('contact')->getValue());
+    $current = $storage->load($loaded->id());
+    $this->assertInstanceOf(Opportunity::class, $current);
+    $this->assertEquals([$person, $organization], $current->get('contact')->getValue());
+    $historical = $storage->loadRevision($second);
+    $this->assertInstanceOf(Opportunity::class, $historical);
+    $this->assertTrue($historical->get('contact')->isEmpty());
     $this->assertFalse($loaded->access('view'));
     foreach ([
       ['kind' => 'person'],

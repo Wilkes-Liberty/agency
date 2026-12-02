@@ -5,6 +5,9 @@
  * Commercial records use the Entity API; this module ships no extra tables.
  */
 
+use Drupal\agency_commercial\Entity\Opportunity;
+use Drupal\Core\Utility\UpdateException;
+
 /**
  * Adds ordered mixed-contact identities without rewriting existing histories.
  */
@@ -19,10 +22,10 @@ function agency_commercial_update_10001(): void {
     if ($installed->getType() !== 'agency_commercial_contact_reference'
       || $installed->getCardinality() !== -1 || !$installed->isRevisionable()
       || $installed->isTranslatable() || $installed->hasCustomStorage()) {
-      throw new \Drupal\Core\Utility\UpdateException('Unreviewed opportunity contact storage.');
+      throw new UpdateException('Unreviewed opportunity contact storage.');
     }
     return;
   }
-  $fields = \Drupal\agency_commercial\Entity\Opportunity::baseFieldDefinitions($entity);
+  $fields = Opportunity::baseFieldDefinitions($entity);
   $updates->installFieldStorageDefinition('contact', 'agency_opportunity', 'agency_commercial', $fields['contact']->getFieldStorageDefinition());
 }
