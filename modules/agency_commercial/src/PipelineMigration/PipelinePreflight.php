@@ -8,6 +8,7 @@ use Drupal\agency_commercial\ContactMigration\ContactProjection;
 use Drupal\agency_commercial\Entity\Activity;
 use Drupal\agency_commercial\Entity\Opportunity;
 use Drupal\agency_commercial\Storage\IdentityPreservingStorage;
+use Drupal\agency_migrate\SharedIdentityStorage;
 use Drupal\agency_commercial\Exception\CommercialRefusal;
 use Drupal\agency_migrate\RevisionHistorySnapshot;
 use Drupal\agency_migrate\TransactionBoundary;
@@ -103,8 +104,12 @@ final class PipelinePreflight {
     foreach (self::TYPES as $key => [$from, $to]) {
       $sourceStorage = $this->entities->getStorage($from);
       $targetStorage = $this->entities->getStorage($to);
-      if (!$sourceStorage instanceof ContentEntityStorageInterface || !$targetStorage instanceof IdentityPreservingStorage
-        || $targetStorage->storageConnection() !== $this->database
+      if (!$targetStorage instanceof IdentityPreservingStorage && !$targetStorage instanceof SharedIdentityStorage) {
+        throw new CommercialRefusal('pipeline_storage_unqualified');
+      }
+      $connection = $targetStorage instanceof SharedIdentityStorage
+        ? $targetStorage->operationConnection() : $targetStorage->storageConnection();
+      if (!$sourceStorage instanceof ContentEntityStorageInterface || $connection !== $this->database
         || $sourceStorage->getEntityTypeId() !== $from || $targetStorage->getEntityTypeId() !== $to) {
         throw new CommercialRefusal('pipeline_storage_unqualified');
       }
