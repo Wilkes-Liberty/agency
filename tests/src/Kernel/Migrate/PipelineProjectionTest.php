@@ -12,6 +12,7 @@ use Drupal\agency_commercial\PipelineMigration\PipelinePreflight;
 use Drupal\agency_commercial\PipelineMigration\PipelineHistory;
 use Drupal\agency_commercial\PipelineMigration\PipelineProjection;
 use Drupal\agency_commercial\PipelineMigration\PipelineLineageManifest;
+use Drupal\agency_commercial\PipelineMigration\ActivityReceiptCopy;
 use Drupal\agency_migrate\LineageStore;
 use Drupal\agency_migrate\RevisionHistorySnapshot;
 use Drupal\agency_pipeline_source_test\SourceRecord;
@@ -48,6 +49,7 @@ final class PipelineProjectionTest extends MigrateKernelTestBase {
     foreach (['crm_opportunity', 'crm_activity', 'agency_opportunity', 'agency_activity'] as $type) {
       $this->installEntitySchema($type);
     }
+    $this->installSchema('agency_commercial', ['agency_activity_request']);
     $fixture = json_decode(file_get_contents(__DIR__ . '/../../../fixtures/contact-source-history.json'), TRUE, 512, JSON_THROW_ON_ERROR);
     $empty = ['ids' => [], 'uuids' => [], 'revision_ids' => []];
     $contacts = ContactPreflight::preflight($fixture['source'], $fixture['crosswalk'], [
@@ -90,6 +92,7 @@ final class PipelineProjectionTest extends MigrateKernelTestBase {
       'occurred_at' => '0001-01-01T00:00:00',
       'created_by' => $this->author->id(),
       'revision_user' => 0,
+      'idempotency_key' => hash('sha256', 'synthetic-actor:original-request'),
     ]);
     $this->assertInstanceOf(SourceRecord::class, $activity);
     $activity->save();
@@ -222,6 +225,68 @@ final class PipelineProjectionTest extends MigrateKernelTestBase {
       $this->assertSame($source, $copier->restore($projection)->inverse());
       $this->assertSame($source, $copier->restore($projection)->inverse());
       $this->assertSame(1, (int) $database->select('pipeline_copy_evidence')->countQuery()->execute()->fetchField());
+      $receipts = [
+        [
+          'request_key' => $activity->get('idempotency_key')->value,
+          'input_hash' => hash('sha256', 'original-input-not-current-fields'),
+          'activity_id' => (int) $activity->id(),
+        ],
+      ];
+      $receiptFault = new class() {
+
+        /**
+         * Selects the next receipt evidence callback failure.
+         */
+        public string $mode = 'evidence';
+
+      };
+      $receiptChildren = [];
+      $receiptCopy = new ActivityReceiptCopy($database,
+        function (array $candidate, PipelineProjection $candidateProjection) use ($receipts, $projection): void {
+          $this->assertSame($receipts, $candidate);
+          $this->assertSame($projection, $candidateProjection);
+        },
+        static function () use ($database, $receiptFault, &$receiptChildren): void {
+          $database->insert('pipeline_copy_evidence')->fields(['rows' => 2])->execute();
+          if ($receiptFault->mode === 'evidence') {
+            throw new CommercialRefusal('synthetic_receipt_evidence_failure');
+          }
+          if ($receiptFault->mode === 'child') {
+            $receiptChildren[] = $database->startTransaction('receipt_retained_child');
+          }
+          if ($receiptFault->mode === 'tamper') {
+            $database->update('agency_activity_request')->fields(['input_hash' => str_repeat('a', 64)])->execute();
+          }
+        },
+      );
+      foreach ([
+        'evidence' => 'synthetic_receipt_evidence_failure',
+        'child' => 'activity_receipt_transaction_changed',
+        'tamper' => 'activity_receipt_changed',
+      ] as $mode => $reason) {
+        $receiptFault->mode = $mode;
+        $this->refused(fn () => $receiptCopy->restore($receipts, $projection), $reason);
+        $receiptChildren = [];
+        $this->assertSame(0, (int) $database->select('agency_activity_request')->countQuery()->execute()->fetchField());
+        $this->assertSame(1, (int) $database->select('pipeline_copy_evidence')->countQuery()->execute()->fetchField());
+      }
+      foreach (['activity_id' => 999, 'request_key' => str_repeat('b', 64), 'input_hash' => 'invalid'] as $field => $value) {
+        $invalid = $receipts;
+        $invalid[0][$field] = $value;
+        $this->refused(fn () => ActivityReceiptCopy::normalize($invalid, $projection), 'activity_receipt_invalid');
+      }
+      $this->refused(fn () => ActivityReceiptCopy::normalize([$receipts[0], $receipts[0]], $projection), 'activity_receipt_invalid');
+      $receiptFault->mode = '';
+      $receiptCopy->restore($receipts, $projection);
+      $receiptCopy->restore($receipts, $projection);
+      $receiptCopy->reconcile($receipts, $projection, static function (): void {});
+      $this->assertSame(2, (int) $database->select('pipeline_copy_evidence')->countQuery()->execute()->fetchField());
+      $this->assertSame($receipts[0]['input_hash'], $database->select('agency_activity_request', 'r')->fields('r', ['input_hash'])->execute()->fetchField());
+      $receiptTamper = $database->startTransaction();
+      $database->update('agency_activity_request')->fields(['input_hash' => str_repeat('c', 64)])->execute();
+      $this->refused(fn () => $receiptCopy->restore($receipts, $projection), 'activity_receipt_conflict');
+      $this->refused(fn () => $receiptCopy->reconcile($receipts, $projection, static function (): void {}), 'activity_receipt_changed');
+      $receiptTamper->rollBack();
       $manifests = PipelineLineageManifest::create($projection);
       $encoded = json_encode($manifests, JSON_THROW_ON_ERROR);
       $this->assertStringNotContainsString('Revised synthetic opportunity', $encoded);

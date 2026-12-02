@@ -35,7 +35,7 @@ final class CommercialScaffoldingTest extends CommercialKernelTestBase {
     $handler = $this->container->get('module_handler');
     $this->assertTrue($handler->moduleExists('agency'));
     $this->assertTrue($handler->moduleExists('agency_commercial'));
-    $this->assertFalse(function_exists('agency_commercial_schema'));
+    $this->assertTrue($this->container->get('database')->schema()->tableExists('agency_activity_request'));
 
     $definitions = $this->container->get('entity_type.manager')->getDefinitions();
     $this->assertArrayHasKey('agency_opportunity', $definitions);
