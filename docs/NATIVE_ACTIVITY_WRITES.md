@@ -50,8 +50,9 @@ avoid a new default service, route, role, authority transfer or CI job.
 
 The installed journey covers the actual scalar and form input shapes, copied
 legacy history and receipts, replay, mismatched payload, parent access, stale
-correction and rollback on both SQL drivers. Native stage movement, conversion
-and host caller transfer remain separate unfinished work.
+correction and rollback on both SQL drivers. Explicit [stage movement](NATIVE_STAGE_WRITES.md)
+now composes these commands; conversion and host caller transfer remain
+separate unfinished work.
 
 ## Input and receipt compatibility decision
 
