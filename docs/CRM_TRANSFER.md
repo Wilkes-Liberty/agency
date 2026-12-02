@@ -517,3 +517,24 @@ revision ordering is preserved; aggregate reference-binding maps are sorted by
 provider and numeric ID, so whole-envelope comparisons must normalize that
 metadata ordering. These helpers do not register pipeline copiers, persist
 lineage themselves, qualify normal writers or complete the CRM transfer.
+
+### Original activity input receipts
+
+`agency_commercial` owns `agency_activity_request`, retaining the opaque
+actor-scoped request key, original input fingerprint and activity ID. Install
+and update create an empty table. They never guess original inputs from current
+activity values. Routine uninstall refuses while receipts remain.
+
+`ActivityReceiptCopy` validates a complete source receipt population against the
+preflighted activity default revisions, preserving each original fingerprint.
+Missing historical receipts stay missing. Malformed, duplicate, orphaned or
+misbound rows refuse. The target must be empty or an exact complete prior copy;
+partial or conflicting custody is not repaired implicitly.
+
+The enclosing coordinator supplies current source, actor and writer-exclusion
+guards, owns the root transaction, and records durable evidence through the
+required callback. The helper rolls back its nested writes on failure and
+compares locked rows after callbacks. The coordinator must reconcile the actual
+native history and receipt population together and include receipts in its
+final integrity check before commit. This storage helper does not enable native
+business writers, transfer authority or establish an actor's retry entitlement.

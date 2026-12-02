@@ -21,6 +21,9 @@ final class RecoveryUninstallValidator implements ModuleUninstallValidatorInterf
    * Recovery records remain protected whether evidence was delivered or not.
    */
   private const TABLES = [
+    'agency_commercial' => [
+      'agency_activity_request',
+    ],
     'agency_migrate' => [
       'agency_migrate_identity_reservation',
       'agency_migrate_lineage',

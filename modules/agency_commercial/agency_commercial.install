@@ -2,13 +2,31 @@
 
 /**
  * @file
- * Commercial records use the Entity API; this module ships no extra tables.
+ * Commercial entity storage and durable activity retry receipts.
  */
 
 use Drupal\agency_commercial\Entity\Opportunity;
 use Drupal\agency_commercial\ActivityCapacityUpgrade;
 use Drupal\agency_commercial\PipelineStorageUpgrade;
 use Drupal\Core\Utility\UpdateException;
+
+/**
+ * Implements hook_schema().
+ */
+function agency_commercial_schema(): array {
+  return [
+    'agency_activity_request' => [
+      'description' => 'Original actor-bound activity inputs retained as fingerprints.',
+      'fields' => [
+        'request_key' => ['type' => 'varchar', 'length' => 64, 'not null' => TRUE],
+        'input_hash' => ['type' => 'varchar', 'length' => 64, 'not null' => TRUE],
+        'activity_id' => ['type' => 'int', 'not null' => TRUE],
+      ],
+      'primary key' => ['request_key'],
+      'indexes' => ['activity' => ['activity_id']],
+    ],
+  ];
+}
 
 /**
  * Adds ordered mixed-contact identities without rewriting existing histories.
@@ -53,4 +71,14 @@ function agency_commercial_update_10003(): void {
     \Drupal::service('entity_field.manager'),
     \Drupal::database(),
   ))->apply();
+}
+
+/**
+ * Creates receipt custody without inferring original inputs from current data.
+ */
+function agency_commercial_update_10004(): void {
+  $schema = \Drupal::database()->schema();
+  if (!$schema->tableExists('agency_activity_request')) {
+    $schema->createTable('agency_activity_request', agency_commercial_schema()['agency_activity_request']);
+  }
 }

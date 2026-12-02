@@ -132,6 +132,17 @@ final class CommercialInstallTest extends CommercialKernelTestBase {
     $this->assertTrue($schema->tableExists('agency_opportunity_revision'));
     $this->assertTrue($schema->tableExists('agency_activity'));
     $this->assertTrue($schema->tableExists('agency_activity_revision'));
+    // Upgrade an earlier installation without inventing historical receipts.
+    $this->assertTrue($schema->tableExists('agency_activity_request'));
+    $schema->dropTable('agency_activity_request');
+    $handler->loadInclude('agency_commercial', 'install');
+    agency_commercial_update_10004();
+    $database = $this->container->get('database');
+    $this->assertSame(0, (int) $database->select('agency_activity_request')->countQuery()->execute()->fetchField());
+    $row = ['request_key' => str_repeat('a', 64), 'input_hash' => str_repeat('b', 64), 'activity_id' => 7];
+    $database->insert('agency_activity_request')->fields($row)->execute();
+    agency_commercial_update_10004();
+    $this->assertEquals((object) $row, $database->select('agency_activity_request', 'r')->fields('r')->execute()->fetchObject());
   }
 
   /**

@@ -25,7 +25,8 @@ final class RecoveryUninstallTest extends KernelTestBase {
    */
   protected static $modules = [
     'system', 'user', 'key', 'encrypt', 'audit_chain',
-    'agency', 'agency_migrate', 'agency_workforce',
+    'agency', 'agency_migrate', 'agency_workforce', 'agency_commercial',
+    'field', 'text', 'options', 'datetime',
   ];
 
   /**
@@ -34,8 +35,10 @@ final class RecoveryUninstallTest extends KernelTestBase {
   protected function setUp(): void {
     parent::setUp();
     $this->installSchema('user', ['users_data']);
+    $this->installEntitySchema('agency_opportunity');
+    $this->installEntitySchema('agency_activity');
     $handler = $this->container->get('module_handler');
-    foreach (['agency_migrate', 'agency_workforce'] as $module) {
+    foreach (['agency_migrate', 'agency_workforce', 'agency_commercial'] as $module) {
       $handler->loadInclude($module, 'install');
       $schema = ($module . '_schema')();
       $this->installSchema($module, array_keys($schema));
@@ -83,6 +86,7 @@ final class RecoveryUninstallTest extends KernelTestBase {
    */
   public static function protectedTables(): array {
     return [
+      'activity input receipt' => ['agency_commercial', 'agency_activity_request'],
       'invitation receipt' => ['agency_workforce', 'agency_workforce_receipt'],
       'invitation evidence' => ['agency_workforce', 'agency_workforce_outbox'],
       'shared identity reservations' => ['agency_migrate', 'agency_migrate_identity_reservation'],
@@ -177,7 +181,11 @@ final class RecoveryUninstallTest extends KernelTestBase {
    * Lists modules that remain removable before they contain recovery data.
    */
   public static function emptyModules(): array {
-    return ['invitations' => ['agency_workforce'], 'migration' => ['agency_migrate']];
+    return [
+      'invitations' => ['agency_workforce'],
+      'migration' => ['agency_migrate'],
+      'commercial' => ['agency_commercial'],
+    ];
   }
 
 }
