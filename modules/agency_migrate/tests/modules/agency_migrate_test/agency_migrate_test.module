@@ -11,6 +11,24 @@ use Drupal\Core\Entity\EntityTypeInterface;
 use Drupal\Core\Field\BaseFieldDefinition;
 
 /**
+ * Implements hook_ENTITY_TYPE_presave() for a late native contact callback.
+ */
+function agency_migrate_test_agency_commercial_contact_presave(ContentEntityInterface $entity): void {
+  if (\Drupal::hasService('agency_migrate_test.contact_presave')) {
+    (\Drupal::service('agency_migrate_test.contact_presave'))($entity);
+  }
+}
+
+/**
+ * Implements hook_ENTITY_TYPE_insert() for a raw post-save mutation fixture.
+ */
+function agency_migrate_test_agency_commercial_contact_insert(ContentEntityInterface $entity): void {
+  if (\Drupal::hasService('agency_migrate_test.contact_insert')) {
+    (\Drupal::service('agency_migrate_test.contact_insert'))($entity);
+  }
+}
+
+/**
  * Implements hook_agency_migrate_copier_info_alter().
  */
 function agency_migrate_test_agency_migrate_copier_info_alter(array &$definitions): void {
