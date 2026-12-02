@@ -1,0 +1,31 @@
+<?php
+
+/**
+ * @file
+ * Revisioned synthetic contacts and ordered opportunity references.
+ */
+
+use Drupal\Core\Entity\EntityTypeInterface;
+use Drupal\Core\Field\BaseFieldDefinition;
+
+/**
+ * Implements hook_entity_base_field_info().
+ */
+function agency_contact_merge_test_entity_base_field_info(EntityTypeInterface $type): array {
+  if (!in_array($type->id(), ['entity_test_rev', 'entity_test_mulrev'], TRUE)) {
+    return [];
+  }
+  $fields = [];
+  foreach (['contact_restriction', 'merge_token', 'email_match_key', 'email_merge_hint', 'mailbox_kind'] as $name) {
+    $fields[$name] = BaseFieldDefinition::create('string')->setRevisionable(TRUE);
+  }
+  foreach (['merged_into', 'contact', 'client_user'] as $name) {
+    $fields[$name] = BaseFieldDefinition::create('entity_reference')
+      ->setSetting('target_type', $name === 'client_user' ? 'user' : 'entity_test_rev')
+      ->setRevisionable(TRUE);
+    if ($name === 'contact') {
+      $fields[$name]->setCardinality(-1);
+    }
+  }
+  return $fields;
+}
