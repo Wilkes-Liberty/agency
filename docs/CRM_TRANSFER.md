@@ -449,3 +449,24 @@ The package foundations described above are implemented. The remaining transfer
 steps and gates in this document remain requirements, not completed behavior.
 Installing the package does not register a complete CRM population copier,
 replace host callers or transfer business authority.
+
+### Native pipeline reconstruction
+
+`PipelinePreflight` requires Agency Migrate and an enclosing transaction. It
+accepts the complete source Opportunity/Activity snapshots, a separately reviewed
+contact projection, explicit host/tenant scope, per-type target occupancy and
+independently verified document revision ownership. The caller supplies a current
+authorization/source guard and must qualify writer exclusion through commit.
+
+The projection retains original revision ordering and source shapes, maps mixed
+contact references with explicit kind/ID/UUID, and preserves anonymous revision
+authors without inventing UUIDs. Occurrence dates use strict UTC seconds; calendar
+and next-action dates retain their source representation. Missing amount, status
+and organization identity values remain absent. Unknown native fields, changed
+references, occupied identities and lost transactions refuse reconstruction.
+
+`PipelineProjection::inverse()` reconstructs from its supplied native values.
+Comparing the untouched preflight projection proves no stored copy. A copier
+must supply actual persisted readback and reconcile every revision and dedicated
+field row before acceptance. No route, service selection, writer authority or
+provider qualification is established by these helpers.
