@@ -49,9 +49,19 @@ anonymous author ID of zero is preserved. The complete property-marking map is
 available from `NativePipelineFields::markings()`, with private opportunity titles
 classified confidential and operator identities personal.
 
-These additions do not yet qualify the native provider. Activity summary capacity
-and timestamp conversion, source-history projection, identity reconciliation and
-business writer adoption remain separate work.
+Activity summaries use core `string_long` storage. Occurrence times remain epoch
+seconds, now stored as signed `integer(size=big)` with explicit UTC bounds for
+years 0001 through 9999. This deliberately changes the old timestamp typed-data
+and formatter contract; a native adapter must convert canonical source UTC
+strings strictly and must not pass an ISO date directly into the integer field.
+Update `10003` widens the existing base and revision columns without changing
+stored values, including nulls, zero and pre-1970 timestamps. It requires 64-bit
+PHP. Both field contracts are checked before any schema operation; completed
+updates can be repeated, but interrupted individual DDL recovery is not claimed.
+
+These additions do not yet qualify the native provider. Source-history projection,
+strict datetime conversion, identity reconciliation and business writer adoption
+remain separate work.
 
 Ratified source, stage, restriction and activity labels live on
 Vocabulary. TYPES lists agency_opportunity and agency_activity only;

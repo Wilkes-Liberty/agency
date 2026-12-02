@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Drupal\agency_commercial\Entity;
 
 use Drupal\Core\Entity\Attribute\ContentEntityType;
+use Drupal\Core\Entity\EntityTypeInterface;
+use Drupal\Core\Field\BaseFieldDefinition;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 
 /**
@@ -58,9 +60,24 @@ final class Activity extends CommercialRecord {
   protected const FIELDS = [
     'opportunity_uuid' => 'uuid_string',
     'kind' => 'string',
-    'summary' => 'string',
-    'occurred_at' => 'timestamp',
+    'summary' => 'string_long',
+    'occurred_at' => 'integer',
   ];
+
+  /**
+   * Retains epoch seconds across the full four-digit UTC calendar range.
+   */
+  public static function baseFieldDefinitions(EntityTypeInterface $entity_type): array {
+    $fields = parent::baseFieldDefinitions($entity_type);
+    $fields['occurred_at'] = BaseFieldDefinition::create('integer')
+      ->setLabel(new TranslatableMarkup('Occurred at'))
+      ->setRevisionable(TRUE)
+      ->setSetting('size', 'big')
+      ->setSetting('unsigned', FALSE)
+      ->setSetting('min', -62135596800)
+      ->setSetting('max', 253402300799);
+    return $fields;
+  }
 
   /**
    * {@inheritdoc}
