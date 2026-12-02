@@ -1,0 +1,34 @@
+<?php
+
+/**
+ * @file
+ * Shared identity enrollment and private query boundary for organizations.
+ */
+
+declare(strict_types=1);
+
+use Drupal\Core\Database\Query\AlterableInterface;
+use Drupal\Core\Database\Query\SelectInterface;
+
+/**
+ * Implements hook_entity_type_build().
+ */
+function agency_organization_entity_type_build(array &$entity_types): void {
+  if (isset($entity_types['agency_organization'])) {
+    $entity_types['agency_organization']->set('agency_shared_identity', [
+      'domain' => 'crm',
+      'space' => 'crm_contacts',
+      'owner' => 'organization',
+      'states' => ['agency'],
+    ]);
+  }
+}
+
+/**
+ * Implements hook_query_TAG_alter() for agency_organization_access.
+ */
+function agency_organization_query_agency_organization_access_alter(AlterableInterface $query): void {
+  if ($query instanceof SelectInterface) {
+    $query->where('1 = 0');
+  }
+}

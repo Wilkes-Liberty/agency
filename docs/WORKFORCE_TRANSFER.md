@@ -155,7 +155,8 @@ or recruiting paths.
 | --- | --- | --- |
 | Person | Internal `agency_person` is a thin Discovery resolver (display name and contact) | Canonical person in the ontology. Discovery, workforce and recruiting relationships may link to the same person; that link is not an entitlement. Ledger S2 split: person is not the Drupal account and not the Profile. |
 | Principal binding | Internal `agency_principal` | Exact issuer/subject from the Keycloak invitation protocol. Contact never selects a principal. Reuse the host `IdentityProviderInterface`. |
-| Organization / Membership | none in this package | Workforce membership is distinct from Discovery participation and from client membership. Draft ontology proposes `agency_organization` and `agency_membership` for S2; expand still waits on G1. |
+| Organization | Optional `agency_organization` workforce capability | Private revisioned root; default writes refuse. Shared source/target allocation must be qualified. Commercial history components, source copying and business commands remain open. |
+| Membership | none in this package | Workforce membership is distinct from Discovery participation and from client membership. `agency_membership` remains unregistered. |
 | Relationship (workforce) | Internal `agency_discovery` | New workforce relationship type (`agency_workforce`). Never the Discovery entity. |
 | Relationship (recruiting) | none | Proposed kind `recruiting` (`agency_recruiting`). Not a Discovery or workforce state. Application and posting records may link to it. No recruiting authority row ships with storage registration. |
 | Invitation (staff) | Internal `agency_invitation` (Discovery generations) | New staff invitation type `agency_staff_invitation`. Never share the Discovery generation table or command class. |

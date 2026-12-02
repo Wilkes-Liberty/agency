@@ -56,6 +56,10 @@ final class RecoveryUninstallValidator implements ModuleUninstallValidatorInterf
       'agency_time_submission',
       'agency_time_submission_revision',
     ],
+    'agency_organization' => [
+      'agency_organization',
+      'agency_organization_revision',
+    ],
     'agency_workforce' => [
       'agency_workforce_receipt',
       'agency_workforce_outbox',

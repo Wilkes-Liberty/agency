@@ -317,7 +317,7 @@ objects:
     status: proposed
     slice: S2
     owning_submodule:
-      name: agency_workforce
+      name: agency_organization
       status: proposed
     identifiers:
       integer_id: true
@@ -368,7 +368,7 @@ objects:
     tenant_scope: *shared_scope
     legacy_sources:
       - crm_contact
-    notes: First consumer is workforce. Commercial slices reuse the same type.
+    notes: Optional workforce root storage is registered; qualified business commands and commercial history components remain incomplete.
   - id: Membership
     machine_name: agency_membership
     label: Membership
