@@ -53,7 +53,7 @@ and [changelog](../CHANGELOG.md).
 
 Focused source-claim custody checks pass three tests and 81 assertions on Drupal
 10.6/PostgreSQL, Drupal 11.4/PostgreSQL and Drupal 11.4/MySQL. The combined native
-root, commerce, claim and stored-mapping scenario passes one test and 189
+root, commerce, claim and stored-mapping scenario passes one test and 197
 assertions on each of those lanes. It exercises actual stored reconstruction,
 changed-value refusal, default-guard refusal, scope mismatch and reversed
 revision order. Ten focused migration batch and resume cases pass on those
