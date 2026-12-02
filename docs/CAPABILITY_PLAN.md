@@ -17,7 +17,7 @@ this plan or by installing the base module.
 | `agency_commercial` | Commercial records, commands and payment instruction orchestration | Existing implementations; CRM preservation and authority work continues |
 | `agency_commercial_contacts` | Private person-shaped commercial contact history | Native storage registered; authority qualification remains separate |
 | `agency_recruiting` | Career postings, applications and candidate progression | Storage registered; full recruiting workflow remains incomplete |
-| `agency_engagement` | Engagement, client membership, time records and statement snapshots | Existing implementations; migration and authority work continues |
+| `agency_engagement` | Engagement, client membership, time records, statement snapshots and invoice draft rules | Existing implementations; migration and authority work continues |
 | `agency_expense` | Expense submission, review and reimbursement obligations | Storage and recordExpense implemented; later transitions remain planned |
 | `agency_agreement` | Agreements, changes, renewals and termination | Storage registered; named write actions remain planned |
 | `agency_campaign` | Campaign planning and launch | Storage and launchCampaign implemented; channel adapters remain planned |
@@ -32,7 +32,7 @@ this plan or by installing the base module.
 | `agency_time` | Time-entry and statement workflow presentation over the existing time owner. | Hidden experimental scaffold; no domain implementation |
 | `agency_personnel` | Confidential employment and contractor administration, personnel records and offboarding. | Hidden experimental scaffold; no domain implementation |
 | `agency_credential` | Credential evidence, verification source, scope, validity and renewal workflow. | Hidden experimental scaffold; no domain implementation |
-| `agency_availability` | Offered capacity, timezone, freshness and tentative holds. | Hidden experimental scaffold; no domain implementation |
+| `agency_availability` | Offered capacity, timezone, freshness, tentative holds and conflicts with accepted commitments. | Hidden experimental scaffold; no domain implementation |
 | `agency_roster` | Continuing approved participation, pause, return and departure between engagements. | Hidden experimental scaffold; no domain implementation |
 | `agency_portal` | Audience-specific participant and client workspace composition. | Hidden experimental scaffold; no domain implementation |
 | `agency_jsonapi` | Explicitly reviewed entity resources for clients that need JSON:API. | Hidden experimental scaffold; no domain implementation |
@@ -106,6 +106,7 @@ all transports, private document handling or a particular payment engine.
    scaffold label and hidden flag only when the advertised slice works. Release notes
    distinguish available behavior from the remaining product direction.
 
+Package-wide scaffolding is tracked in [3643448](https://www.drupal.org/project/agency/issues/3643448).
 Existing public records remain canonical for their domains:
 [workforce/recruiting](https://www.drupal.org/project/agency/issues/3637792),
 [commercial](https://www.drupal.org/project/agency/issues/3637787),

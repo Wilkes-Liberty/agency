@@ -11,7 +11,7 @@ Merchant invoice creation, review, issuance, corrections and obligation tracking
 
 ## Ownership and compatibility
 
-Invoice lifecycle belongs to Agency. Use replaceable payment-engine adapters; Moneta is one implementation. Provider acceptance is not settlement. Retain agency_engagement time-to-invoice helpers until a versioned transfer is implemented. Tax calculation, payment execution and payroll require explicit specialist contracts.
+Invoice lifecycle belongs to Agency. Use replaceable payment-engine adapters; Moneta is one implementation. Provider acceptance is not settlement. Retain `agency_engagement` invoice draft rules and `agency_commercial` billing instructions and payment outcome adapters until a compatible versioned transfer is implemented. Tax calculation, payment execution and payroll require explicit specialist contracts.
 
 The directory reserves this machine name within the Agency package only. It
 is not a separate Drupal.org project or a registry-level namespace reservation.
