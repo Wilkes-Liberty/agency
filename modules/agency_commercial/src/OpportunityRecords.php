@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\agency_commercial;
 
 use Drupal\agency_commercial\Entity\CommercialRecord;
+use Drupal\agency_commercial\Entity\Activity;
 use Drupal\agency_commercial\Entity\Opportunity;
 use Drupal\agency_commercial\PipelineMigration\PipelineValues;
 use Drupal\agency_commercial_contacts\CommerceRevision;
@@ -93,6 +94,16 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
   private bool $inCallback = FALSE;
 
   /**
+   * Controlled target available only inside a stage-movement command.
+   */
+  private ?string $stageTarget = NULL;
+
+  /**
+   * Locked historical active stage used to qualify a holding-state exit.
+   */
+  private ?array $stageHistory = NULL;
+
+  /**
    * Constructs commands with explicit current record and reference policy.
    *
    * Record/root policy receives record, actor and agent flag. Private policy
@@ -103,6 +114,9 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
    * Provider types are an explicit allowlist of same-database content entities;
    * only identity and selected document revision ownership are read or locked.
    * Hosts still supply current provider access policy through metadata checks.
+   * Optional stage movement requires the ActivityRecords instance on this exact
+   * database/storage/actor/tenant context and a separate current transition
+   * policy receiving record, target stage, actor and agent flag.
    */
   public function __construct(
     private readonly Connection $database,
@@ -116,10 +130,13 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
     private readonly \Closure $metadata,
     private readonly \Closure $evidence,
     private readonly array $providerTypes = [],
+    private readonly ?ActivityRecords $activities = NULL,
+    private readonly ?\Closure $transitionAuthorize = NULL,
   ) {
     if (!Uuid::isValid($tenantUuid)) {
       throw new \InvalidArgumentException('pipeline_tenant_invalid');
     }
+    $activities?->assertComposition($database, $entities, $account, $tenantUuid);
     $this->scope = new NativeCommandScope($database);
     $this->records = new NativeRecordStorage($database, $entities);
   }
@@ -160,6 +177,54 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
         $record->set($field, $value);
       }
       $record->setNewRevision(TRUE);
+      $this->persist($record, $reason);
+      return $record;
+    }, $agent);
+  }
+
+  /**
+   * Moves a non-won stage with current permission and required native activity.
+   */
+  public function move(int $id, int $revision, string $stage, string $reason, bool $agent = FALSE): Opportunity {
+    if ($this->activities === NULL || $this->transitionAuthorize === NULL) {
+      throw new \LogicException('pipeline_transition_unqualified');
+    }
+    if (!isset(Vocabulary::STAGES[$stage]) || $stage === 'won'
+      || trim($reason) === '' || mb_strlen($reason) > 1900) {
+      throw new \InvalidArgumentException('pipeline_transition_invalid');
+    }
+    return $this->run(function () use ($id, $revision, $stage, $reason): Opportunity {
+      $edits = new RecordEdits($this->database, $this->entities, [self::TYPE => self::EDITABLE],
+        static fn(): bool => FALSE, static function (): void {});
+      $record = $edits->lock(self::TYPE, $id, $revision);
+      if (!$record instanceof Opportunity || $record->get('tenant_uuid')->value !== $this->tenantUuid) {
+        throw new \LogicException('pipeline_record_unavailable');
+      }
+      $this->records->assertPersisted($record, $this->records->businessValues($record), $this->records->storage(self::TYPE));
+      $before = (string) $record->get('stage')->value;
+      if (!isset(Vocabulary::STAGES[$before]) || $before === 'won' || $before === $stage) {
+        throw new \InvalidArgumentException('pipeline_transition_invalid');
+      }
+      $keys = array_keys(Vocabulary::STAGES);
+      $active = array_slice($keys, 0, array_search('won', $keys, TRUE));
+      $from = array_search($before, $active, TRUE);
+      $to = array_search($stage, $active, TRUE);
+      if ($from === FALSE) {
+        $query = $this->database->select('agency_opportunity_revision', 'r')->fields('r', ['revision_id', 'stage'])
+          ->condition('id', $id)->condition('stage', $active, 'IN')->orderBy('revision_id', 'DESC')->range(0, 1);
+        $query->forUpdate();
+        $row = $query->execute()->fetchAssoc();
+        if ($row) {
+          $this->stageHistory = ['revision_id' => (int) $row['revision_id'], 'stage' => $row['stage']];
+        }
+        $from = array_search($row['stage'] ?? '', $active, TRUE);
+      }
+      if ($to !== FALSE && $to > ($from === FALSE ? -1 : $from) + 1) {
+        throw new \InvalidArgumentException('pipeline_transition_skip');
+      }
+      $this->stageTarget = $stage;
+      $this->original = clone $record;
+      $record->set('stage', $stage)->set('outcome_reason', $reason)->setNewRevision(TRUE);
       $this->persist($record, $reason);
       return $record;
     }, $agent);
@@ -220,8 +285,31 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
     if (!$this->entered || $this->approved === NULL) {
       throw new \LogicException('pipeline_writer_guard_missing');
     }
+    $requiredActivity = $activityValues = $activityReceipt = NULL;
+    if ($this->stageTarget !== NULL) {
+      if ($this->activities === NULL || $this->original === NULL) {
+        throw new \LogicException('pipeline_transition_unqualified');
+      }
+      $activity = $this->callback($record, fn() => $this->activities->append([
+        'opportunity' => (int) $record->id(),
+        'type' => 'note',
+        'summary' => Vocabulary::STAGES[$this->original->get('stage')->value] . ' → ' . Vocabulary::STAGES[$this->stageTarget] . ': ' . $reason,
+        'occurred_at' => gmdate('Y-m-d\TH:i:s'),
+      ], 'transition-' . bin2hex(random_bytes(16)), $this->agent));
+      if (!$activity instanceof Activity) {
+        throw new \LogicException('pipeline_transition_activity_missing');
+      }
+      // Keep a private snapshot after the nested command's own verification.
+      $requiredActivity = clone $activity;
+      $activityValues = $this->records->businessValues($requiredActivity);
+      $activityReceipt = (new ActivityReceipts($this->database))->read((string) $requiredActivity->get('idempotency_key')->value);
+      if ($activityReceipt === NULL || $activityReceipt['activity_id'] !== (int) $requiredActivity->id()) {
+        throw new \LogicException('pipeline_transition_activity_missing');
+      }
+    }
     $actor = $this->currentActor();
-    $this->callback($record, fn() => ($this->evidence)($record, $actor, $this->agent ? 'agent_edit' : 'edit'));
+    $operation = $this->stageTarget === NULL ? 'edit' : 'transition';
+    $this->callback($record, fn() => ($this->evidence)($record, $actor, ($this->agent ? 'agent_' : '') . $operation));
     $this->authorized($record);
     if ($this->records->businessValues($record) !== $this->approved) {
       throw new \LogicException('contact_storage_changed');
@@ -246,6 +334,19 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
       }
       $this->records->assertPersisted($this->original, $prior, $storage, FALSE);
     }
+    if ($this->stageHistory !== NULL) {
+      $query = $this->database->select('agency_opportunity_revision', 'r')->fields('r', ['stage'])
+        ->condition('id', $record->id())->condition('revision_id', $this->stageHistory['revision_id']);
+      $query->forUpdate();
+      if ($query->execute()->fetchField() !== $this->stageHistory['stage']) {
+        throw new \LogicException('pipeline_stage_history_changed');
+      }
+    }
+    // Later opportunity callbacks must not invalidate the required activity.
+    if ($requiredActivity !== NULL) {
+      $this->records->assertPersisted($requiredActivity, $activityValues, $this->records->storage('agency_activity'));
+      (new ActivityReceipts($this->database))->assert($activityReceipt['request_key'], $activityReceipt['input_hash'], $activityReceipt['activity_id']);
+    }
     $id = $record->id();
     $this->database->transactionManager()->addPostTransactionCallback(function (bool $success) use ($storage, $id): void {
       $this->records->resetCache($storage, [$id]);
@@ -268,6 +369,12 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
     }
     foreach ($current as $name => $value) {
       if (in_array($name, self::EDITABLE, TRUE) || in_array($name, $assigned, TRUE)) {
+        continue;
+      }
+      if ($name === 'stage' && $prior !== NULL && $this->stageTarget !== NULL) {
+        if ($record->get('stage')->value !== $this->stageTarget) {
+          throw new \LogicException('pipeline_controlled_field_changed');
+        }
         continue;
       }
       if ($prior !== NULL) {
@@ -535,6 +642,10 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
       || $this->callback($record, fn() => ($this->authorize)($record, $actor, $this->agent)) !== TRUE) {
       throw new \LogicException('pipeline_access_denied');
     }
+    if ($this->stageTarget !== NULL && ($this->transitionAuthorize === NULL
+      || $this->callback($record, fn() => ($this->transitionAuthorize)($record, $this->stageTarget, $actor, $this->agent)) !== TRUE)) {
+      throw new \LogicException('pipeline_transition_denied');
+    }
   }
 
   /**
@@ -626,6 +737,8 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
           $this->active = $this->original = NULL;
           $this->actor = $this->approved = $this->prepared = NULL;
           $this->references = $this->providerBindings = [];
+          $this->stageTarget = NULL;
+          $this->stageHistory = NULL;
           $this->entered = $this->agent = FALSE;
         }
       });
