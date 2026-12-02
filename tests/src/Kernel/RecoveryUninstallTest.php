@@ -58,6 +58,9 @@ final class RecoveryUninstallTest extends KernelTestBase {
       }
       $row[$name] = $field['default'] ?? (in_array($field['type'], ['int', 'float', 'numeric'], TRUE) ? 1 : 'synthetic');
     }
+    if ($table === 'agency_migrate_identity_reservation') {
+      $row['kind'] = 'id';
+    }
     if ($table === 'agency_migrate_rollback_record') {
       $row['origin'] = 'create';
     }
@@ -82,6 +85,7 @@ final class RecoveryUninstallTest extends KernelTestBase {
     return [
       'invitation receipt' => ['agency_workforce', 'agency_workforce_receipt'],
       'invitation evidence' => ['agency_workforce', 'agency_workforce_outbox'],
+      'shared identity reservations' => ['agency_migrate', 'agency_migrate_identity_reservation'],
       'migration lineage' => ['agency_migrate', 'agency_migrate_lineage'],
       'migration run' => ['agency_migrate', 'agency_migrate_run'],
       'migration evidence' => ['agency_migrate', 'agency_migrate_outbox'],

@@ -21,7 +21,7 @@ final class TimeRecords {
 
   public const TYPES = [
     'agency_engagement', 'agency_assignment', 'agency_time_entry',
-    'agency_time_session', 'agency_time_submission',
+    'agency_time_session', 'agency_time_submission', 'agency_statement',
   ];
 
   /**
@@ -409,6 +409,122 @@ final class TimeRecords {
   }
 
   /**
+   * Issues one frozen public statement from inspected accepted entry revisions.
+   */
+  public function issueStatement(string $key, array $versions, ?int $includedSeconds = NULL, string $budgetReference = ''): array {
+    TimeStatementSnapshot::validateBudget($includedSeconds, $budgetReference);
+    if (!array_is_list($versions) || $versions === [] || count($versions) > 100) {
+      throw new \InvalidArgumentException('Use a bounded nonempty entry revision list.');
+    }
+    $seen = [];
+    foreach ($versions as $version) {
+      if (!is_array($version) || count($version) !== 2 || array_diff(array_keys($version), ['id', 'revision'])
+        || !is_int($version['id']) || $version['id'] < 1 || !is_int($version['revision']) || $version['revision'] < 1
+        || isset($seen[$version['id']])) {
+        throw new \InvalidArgumentException('Use distinct inspected entry revisions.');
+      }
+      $seen[$version['id']] = TRUE;
+    }
+    return $this->command('statement_issued', $key, [$versions, $includedSeconds, $budgetReference], 'publish',
+      function (TimeActor $actor) use ($versions): void {
+        foreach ($versions as $version) {
+          $this->statementEntry($version['id'], $actor);
+        }
+      }, function (TimeActor $actor) use ($versions, $includedSeconds, $budgetReference): array {
+        $lines = $pins = $works = [];
+        $organization = NULL;
+        foreach ($versions as $version) {
+          [$entry, $work] = $this->statementEntry($version['id'], $actor);
+          $this->expected($entry, $version['revision'], 'accepted');
+          $current = $work->get('organization_uuid')->value;
+          if ($organization !== NULL && $organization !== $current) {
+            throw new ConflictHttpException('A statement must have one verified organization.');
+          }
+          $organization = $current;
+          $works[$work->uuid()] = $work->uuid();
+          $pins[] = $this->receipt($entry);
+          $lines[] = $version + [
+            'engagement' => (int) $work->id(),
+            'title' => (string) $work->get('title')->value,
+            'public_summary' => (string) $entry->get('public_summary')->value,
+            'seconds' => (int) $entry->get('seconds')->value,
+            'date' => (string) $entry->get('entry_date')->value,
+          ];
+        }
+        $body = TimeStatementSnapshot::snapshot($lines, $includedSeconds, $budgetReference);
+        return $this->save($this->create('agency_statement', $actor, [
+          'organization_uuid' => $organization,
+          'status' => 'issued',
+          'body' => json_encode($body, JSON_THROW_ON_ERROR),
+          'entry_revisions' => json_encode($pins, JSON_THROW_ON_ERROR),
+          'engagement_uuids' => json_encode(array_values($works), JSON_THROW_ON_ERROR),
+        ]), $actor, 'statement_issued');
+      });
+  }
+
+  /**
+   * Reads frozen public prose under current publisher and reviewer authority.
+   */
+  public function readStatement(int $id): array {
+    return $this->scope(function () use ($id): array {
+      $this->serialize();
+      $actor = $this->environment->actor('publish');
+      $record = $this->load('agency_statement', $id, $actor);
+      $this->statementAuthority($record, $actor);
+      $result = $this->receipt($record) + ['body' => json_decode($record->get('body')->value, TRUE, 32, JSON_THROW_ON_ERROR)];
+      $this->statementAuthority($record, $actor);
+      $this->sameActor($actor, 'publish');
+      return $result;
+    });
+  }
+
+  /**
+   * Resolves current review scope independently of the pinned entry revision.
+   */
+  private function statementEntry(int $id, TimeActor $actor): array {
+    $entry = $this->load('agency_time_entry', $id, $actor);
+    if ($entry->get('person_uuid')->value === $actor->person) {
+      throw new AccessDeniedHttpException();
+    }
+    $assignment = $this->byUuid('agency_assignment', $entry->get('assignment_uuid')->value, $actor);
+    if ($assignment->get('person_uuid')->value !== $entry->get('person_uuid')->value
+      || $assignment->get('capability')->value !== 'contributor') {
+      throw new AccessDeniedHttpException();
+    }
+    $work = $this->workForAssignment($assignment, $actor);
+    $this->reviewerForWork($work, $actor);
+    $organization = $work->get('organization_uuid')->value;
+    if (!is_string($organization) || !Uuid::isValid($organization)) {
+      throw new AccessDeniedHttpException();
+    }
+    $this->environment->organization($actor->tenant, $organization);
+    return [$entry, $work];
+  }
+
+  /**
+   * A stored snapshot is not a grant to any current engagement or client.
+   */
+  private function statementAuthority(TimeRecord $record, TimeActor $actor): void {
+    $organization = $record->get('organization_uuid')->value;
+    $this->environment->organization($actor->tenant, $organization);
+    $works = json_decode($record->get('engagement_uuids')->value, TRUE, 8, JSON_THROW_ON_ERROR);
+    if (!is_array($works) || !array_is_list($works) || $works === [] || count($works) > 100) {
+      throw new AccessDeniedHttpException();
+    }
+    foreach ($works as $uuid) {
+      if (!is_string($uuid) || !Uuid::isValid($uuid)) {
+        throw new AccessDeniedHttpException();
+      }
+      $work = $this->byUuid('agency_engagement', $uuid, $actor);
+      $this->engagement((int) $work->id(), $actor);
+      if ($work->get('organization_uuid')->value !== $organization) {
+        throw new AccessDeniedHttpException();
+      }
+      $this->reviewerForWork($work, $actor);
+    }
+  }
+
+  /**
    * Reads current or historical own time only under current assignment access.
    */
   public function readEntry(int $id, ?int $revision = NULL): array {
@@ -657,6 +773,14 @@ final class TimeRecords {
       throw new AccessDeniedHttpException();
     }
     $work = $this->workForAssignment($contributor, $actor);
+    $this->reviewerForWork($work, $actor);
+    return $submission;
+  }
+
+  /**
+   * Requires an explicit accepted reviewer capability on this exact work.
+   */
+  private function reviewerForWork(TimeRecord $work, TimeActor $actor): void {
     $ids = $this->entities->getStorage('agency_assignment')->getQuery()->accessCheck(FALSE)
       ->condition('tenant_uuid', $actor->tenant)->condition('engagement_uuid', $work->uuid())
       ->condition('person_uuid', $actor->person)->condition('capability', 'reviewer')
@@ -665,7 +789,6 @@ final class TimeRecords {
       throw new AccessDeniedHttpException();
     }
     $this->assignment((int) reset($ids), $actor, 'reviewer');
-    return $submission;
   }
 
   /**

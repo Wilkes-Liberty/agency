@@ -22,6 +22,7 @@ final class RecoveryUninstallValidator implements ModuleUninstallValidatorInterf
    */
   private const TABLES = [
     'agency_migrate' => [
+      'agency_migrate_identity_reservation',
       'agency_migrate_lineage',
       'agency_migrate_run',
       'agency_migrate_outbox',
@@ -54,6 +55,8 @@ final class RecoveryUninstallValidator implements ModuleUninstallValidatorInterf
       'agency_time_session_revision',
       'agency_time_submission',
       'agency_time_submission_revision',
+      'agency_statement',
+      'agency_statement_revision',
     ],
     'agency_workforce' => [
       'agency_workforce_receipt',

@@ -35,7 +35,7 @@ final class CommercialContactFieldsTest extends KernelTestBase {
    * {@inheritdoc}
    */
   protected static $modules = [
-    'system', 'user', 'field', 'text', 'entity_test', 'telephone', 'address',
+    'system', 'user', 'field', 'text', 'options', 'entity_test', 'telephone', 'address',
     'telephone_validation', 'agency', 'agency_commercial', 'agency_contact_fields_test',
   ];
 
