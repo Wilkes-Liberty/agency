@@ -118,3 +118,19 @@ Current signed-source qualification is available through explicitly constructed
 
 [OperatingRunQueue](../../docs/OPERATING_RUN_QUEUE.md) provides explicit durable
 queue composition without activating the default operating-run hatch.
+
+## Reviewed contact merging
+
+`ContactMerge` owns the reviewed diff token, deterministic row locks, portal-link
+protection, restrictive contact-policy propagation, ordered opportunity reference
+updates, claim reassignment and retained loser revision. Exact retries require
+current authorization and emit no duplicate revision or merge evidence.
+
+Hosts explicitly supply installed revisioned contact/opportunity types, the claims
+table, preview fields, current operator authorization, guarded revision persistence
+and required same-connection evidence. Default services grant no merge authority.
+The writer joins caller transactions and clears cached observations after rollback.
+Persistence cannot replace reviewed field values or identity; ordinary Drupal
+empty-item cleanup and revision metadata changes are accepted. No external effect
+belongs in these callbacks. Historical source copying and native commercial contact
+storage are separate responsibilities.
