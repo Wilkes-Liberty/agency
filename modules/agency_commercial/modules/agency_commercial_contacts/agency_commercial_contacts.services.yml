@@ -6,3 +6,8 @@ services:
   agency_commercial_contacts.commerce_history:
     class: Drupal\agency_commercial_contacts\OrganizationCommerceHistory
     arguments: ['@database', '@agency_commercial_contacts.commerce_history_guard']
+  agency_commercial_contacts.restoration_guard:
+    class: Drupal\agency_commercial_contacts\UnavailableContactRestorationGuard
+  agency_commercial_contacts.root_restorer:
+    class: Drupal\agency_commercial_contacts\ContactRootRestorer
+    arguments: ['@database', '@entity_type.manager', '@agency_commercial_contacts.restoration_guard']
