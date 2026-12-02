@@ -6,6 +6,7 @@ namespace Drupal\Tests\agency\Kernel;
 
 use Drupal\agency_commercial\ContactClaims;
 use Drupal\agency_commercial\IntakeTransaction;
+use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\Core\Database\Database;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
@@ -139,6 +140,7 @@ final class CommercialContactClaimsTest extends KernelTestBase {
       'email_match_key' => 'person@example.test',
       'mailbox_kind' => 'person',
     ]);
+    $this->assertInstanceOf(ContentEntityInterface::class, $contact);
     $contact->save();
     Database::addConnectionInfo('contact_claim_race', 'default', $db->getConnectionOptions());
     $other = Database::getConnection('default', 'contact_claim_race');
@@ -169,7 +171,9 @@ final class CommercialContactClaimsTest extends KernelTestBase {
     }
     $this->assertSame(0, (int) $db->select('synthetic_contact_claims', 'c')->countQuery()->execute()->fetchField());
     $storage->resetCache([$contact->id()]);
-    $this->assertSame('do_not_contact', $storage->loadUnchanged($contact->id())->get('contact_restriction')->value);
+    $reloaded = $storage->loadUnchanged($contact->id());
+    $this->assertInstanceOf(ContentEntityInterface::class, $reloaded);
+    $this->assertSame('do_not_contact', $reloaded->get('contact_restriction')->value);
   }
 
 }
