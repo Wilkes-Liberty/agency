@@ -25,6 +25,8 @@ final class ContactLookup {
 
   /**
    * Returns restrictions and hints without writing or selecting a fuzzy match.
+   *
+   * @phpstan-impure
    */
   public function lookup(string $email): ?array {
     $key = ContactEmail::key($email);
