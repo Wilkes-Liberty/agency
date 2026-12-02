@@ -151,8 +151,11 @@ source submission validation, immutable claim capture and authorized review UI.
 mapped contact type and claims table. Its source callback locks and reloads an
 eligible stored submission in the same transaction, returning only the original
 source token and declared business values. Webform eligibility remains a host
-adapter. A changed exact contact selection while acquiring its lock refuses;
-ambiguity and hints never select an identity. The first source-event claim is
+adapter. A changed exact contact selection while acquiring its lock refuses.
+That re-check locks the current exact-match rows and compares revision,
+restriction, mailbox, client link, label and organization, so a MySQL
+snapshot cannot keep a stale or no-longer-unique contact. Ambiguity and
+hints never select an identity. The first source-event claim is
 retained on retries, and a caller rollback removes a pending insert.
 
 Claim readers supply current private-read authorization, checked before and

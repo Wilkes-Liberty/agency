@@ -8,6 +8,7 @@ use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\Core\Entity\Sql\SqlContentEntityStorage;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 /**
@@ -82,28 +83,23 @@ final class ContactClaims {
     $contact = NULL;
     if ($result !== NULL && $result['contact_id'] !== NULL) {
       $id = $result['contact_id'];
-      $type = $this->entities->getDefinition($this->contactType);
-      if (!$type->isRevisionable() || !$type->getKey('uuid')) {
-        throw new \LogicException('Contact claims require revisioned identity.');
-      }
-      $query = $this->database->select($type->getBaseTable(), 'c')
-        ->fields('c', [$type->getKey('id'), $type->getKey('revision'), $type->getKey('uuid')])
-        ->condition($type->getKey('id'), $id);
-      $query->forUpdate();
-      $locked = $query->execute()->fetchAssoc();
-      $result = $lookup->lookup($email);
-      if (($result['contact_id'] ?? NULL) !== $id) {
+      $locked = $this->lockCurrentMatch($email);
+      if ((int) $locked['id'] !== $id) {
         throw new ConflictHttpException('Contact selection changed during source review.');
       }
       $storage = $this->entities->getStorage($this->contactType);
       $storage->resetCache([$id]);
       $contact = $storage->loadUnchanged($id);
-      // A locking read sees the latest commit, while MySQL's ordinary entity
-      // reload can still see an older repeatable-read snapshot. Refuse before
-      // recording claims or returning that snapshot's permissive decision.
-      if (!$contact instanceof ContentEntityInterface || $locked === FALSE
-        || $contact->uuid() !== $locked[$type->getKey('uuid')]
-        || (int) $contact->getRevisionId() !== (int) $locked[$type->getKey('revision')]) {
+      // The match lock is a current read. An ordinary reload can remain on an
+      // older MySQL snapshot, including a same-revision restriction change.
+      if (!$contact instanceof ContentEntityInterface
+        || $contact->uuid() !== $locked['uuid']
+        || (int) $contact->getRevisionId() !== (int) $locked['revision']
+        || (string) $contact->get('contact_restriction')->value !== (string) ($locked['contact_restriction'] ?? '')
+        || (string) $contact->get('mailbox_kind')->value !== (string) ($locked['mailbox_kind'] ?? '')
+        || (string) ($contact->get('client_user')->target_id ?? '') !== (string) ($locked['client_user'] ?? '')
+        || (string) $contact->label() !== (string) ($locked['label'] ?? '')
+        || (string) $contact->get($this->organizationField)->value !== (string) ($locked['organization'] ?? '')) {
         throw new ConflictHttpException('Contact selection changed during source review.');
       }
     }
@@ -129,6 +125,74 @@ final class ContactClaims {
       'created' => $this->clock->getCurrentTime(),
     ])->execute();
     return $result;
+  }
+
+  /**
+   * Locks the one current exact match, or refuses when that set has changed.
+   *
+   * Entity queries are snapshot reads. A second committed contact with the
+   * same key stays invisible to them on MySQL repeatable read, so the exact
+   * set has to be read with the row lock.
+   *
+   * @return array<string, mixed>
+   *   The current id, revision, uuid and decision columns.
+   */
+  private function lockCurrentMatch(string $email): array {
+    $key = ContactEmail::key($email);
+    $storage = $this->entities->getStorage($this->contactType);
+    $type = $this->entities->getDefinition($this->contactType);
+    if ($key === '' || !$storage instanceof SqlContentEntityStorage
+      || !$type->isRevisionable() || !$type->getKey('uuid') || !$type->getKey('label')) {
+      throw new \LogicException('Contact claims require revisioned SQL identity.');
+    }
+    $dataTable = $type->getDataTable() ?: $type->getBaseTable();
+    $definitions = $storage->getFieldStorageDefinitions();
+    $mapping = $storage->getTableMapping();
+    $label = $type->getKey('label');
+    $fields = [
+      'email_match_key' => 'value',
+      'merged_into' => 'target_id',
+      'contact_restriction' => 'value',
+      'mailbox_kind' => 'value',
+      'client_user' => 'target_id',
+      $label => 'value',
+      $this->organizationField => 'value',
+    ];
+    $columns = [];
+    foreach ($fields as $field => $property) {
+      if (!isset($definitions[$field]) || $mapping->getFieldTableName($field) !== $dataTable) {
+        throw new \LogicException('Contact claims require current shared match columns.');
+      }
+      $columns[$field] = $mapping->getFieldColumnName($definitions[$field], $property);
+    }
+    $query = $this->database->select($dataTable, 'c');
+    $query->addField('c', $type->getKey('id'), 'id');
+    $query->addField('c', $type->getKey('revision'), 'revision');
+    $query->addField('c', $type->getKey('uuid'), 'uuid');
+    $query->addField('c', $columns['contact_restriction'], 'contact_restriction');
+    $query->addField('c', $columns['mailbox_kind'], 'mailbox_kind');
+    $query->addField('c', $columns['client_user'], 'client_user');
+    $query->addField('c', $columns[$label], 'label');
+    $query->addField('c', $columns[$this->organizationField], 'organization');
+    $query->condition($columns['email_match_key'], $key);
+    $query->isNull($columns['merged_into']);
+    if ($type->isTranslatable()) {
+      $query->condition('default_langcode', 1);
+    }
+    $query->orderBy($type->getKey('id'));
+    $query->forUpdate();
+    $rows = [];
+    $selected = $query->execute();
+    if (!$selected) {
+      throw new \LogicException('Contact match lock did not run.');
+    }
+    while ($row = $selected->fetchAssoc()) {
+      $rows[] = $row;
+    }
+    if (count($rows) !== 1) {
+      throw new ConflictHttpException('Contact selection changed during source review.');
+    }
+    return $rows[0];
   }
 
 }
