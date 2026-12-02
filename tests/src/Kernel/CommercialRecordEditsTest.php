@@ -109,6 +109,41 @@ final class CommercialRecordEditsTest extends KernelTestBase {
   }
 
   /**
+   * A caller snapshot cannot overwrite a revision committed before its lock.
+   */
+  public function testRecordEditRejectsConcurrentSnapshot(): void {
+    $source = $this->source();
+    $db = $this->container->get('database');
+    if ($db->driver() === 'mysql') {
+      $db->query('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    }
+    Database::addConnectionInfo('record_snapshot_writer', 'default', $db->getConnectionOptions());
+    $other = Database::getConnection('default', 'record_snapshot_writer');
+    $root = $db->startTransaction();
+    try {
+      $db->select('entity_test_rev', 'r')->fields('r')->execute()->fetchAll();
+      $revision = $other->select('entity_test_rev_revision', 'r')->fields('r')
+        ->condition('revision_id', $source->getRevisionId())->execute()->fetchAssoc();
+      $revision['revision_id'] = (int) $source->getRevisionId() + 1;
+      $revision['name'] = 'Concurrent revision';
+      $other->insert('entity_test_rev_revision')->fields($revision)->execute();
+      $other->update('entity_test_rev')->fields([
+        'revision_id' => $revision['revision_id'],
+        'name' => $revision['name'],
+      ])->condition('id', $source->id())->execute();
+      $this->refused(fn() => $this->writer()->update('entity_test_rev', (int) $source->id(), (int) $source->getRevisionId(), ['name' => 'Stale overwrite']), \LogicException::class);
+      $this->assertSame(0, $this->evidenceCount());
+    }
+    finally {
+      $root->rollBack();
+      unset($root);
+      Database::closeConnection('default', 'record_snapshot_writer');
+      Database::removeConnection('record_snapshot_writer');
+    }
+    $this->assertSame('Concurrent revision', $this->storage()->loadUnchanged($source->id())->label());
+  }
+
+  /**
    * A mixed update containing a protected field cannot partially apply.
    */
   public function testRecordEditRefusesProtectedFields(): void {
