@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Drupal\Tests\agency\Kernel\Migrate;
 
 use Drupal\agency_migrate\SharedIdentityAllocator;
+use Drupal\agency_commercial_contacts\OrganizationCommerceHistory;
+use Drupal\agency_commercial_contacts\CommerceHistoryGuardInterface;
+use Drupal\agency\Storage\TransactionScope;
 use Drupal\agency_commercial_contacts\Entity\CommercialContact;
 use Drupal\agency_commercial_contacts\ContactWriteGuardInterface;
 use Drupal\Core\Entity\ContentEntityInterface;
@@ -127,6 +130,7 @@ final class NativeOrganizationStorageTest extends MigrateKernelTestBase {
     $contactRevision = (int) $contact->getRevisionId();
     $contact->set('label', 'Revised private label')->save();
     $this->assertSame('Private source label', $contacts->loadRevision($contactRevision)->get('label')->value);
+    $this->commerceHistory($record);
     $stale = clone $record;
     $record->set('display_name', 'Reviewed alias')->save();
     $this->assertGreaterThan($first, (int) $record->getRevisionId());
@@ -140,6 +144,154 @@ final class NativeOrganizationStorageTest extends MigrateKernelTestBase {
     $this->assertNotEmpty($validator->validate('agency_organization'));
     $database->delete('agency_organization')->execute();
     $this->assertNotEmpty($validator->validate('agency_organization'), 'Orphaned revision history must also prevent uninstall.');
+    $database->delete('agency_organization_revision')->execute();
+    $database->delete('agency_commercial_contact')->execute();
+    $database->delete('agency_commercial_contact_revision')->execute();
+    $this->assertNotEmpty($validator->validate('agency_commercial_contacts'), 'A commerce component alone must prevent removal.');
+  }
+
+  /**
+   * Actual SQL retains typed private values and refuses either access veto.
+   */
+  private function commerceHistory(Organization &$record): void {
+    $this->installSchema('agency_commercial_contacts', ['agency_organization_commerce']);
+    $database = $this->container->get('database');
+    $default = $this->container->get('agency_commercial_contacts.commerce_history');
+    $uuid = $record->uuid();
+    $vid = (int) $record->getRevisionId();
+    $this->refused(fn () => $default->read($uuid, $vid), 'commerce_history_authority_unqualified');
+    $guard = new class() implements CommerceHistoryGuardInterface {
+      /**
+       * Synthetic root veto.
+       */
+      public bool $denyRoot = FALSE;
+      /**
+       * Independent private-property veto.
+       */
+      public bool $denyCommerce = FALSE;
+      /**
+       * Synthetic transactional evidence failure.
+       */
+      public bool $failEvidence = FALSE;
+      /**
+       * Synthetic mutation during required evidence.
+       */
+      public ?\Closure $onEvidence = NULL;
+      /**
+       * Successful evidence append count.
+       */
+      public int $evidence = 0;
+      /**
+       * Private-property check count.
+       */
+      public int $commerceChecks = 0;
+      /**
+       * Check at which access is withdrawn.
+       */
+      public int $denyAfter = PHP_INT_MAX;
+
+      /**
+       * {@inheritdoc}
+       */
+      public function assertRoot(string $uuid, int $revisionId, string $operation): void {
+        if ($this->denyRoot) {
+          throw new \LogicException('synthetic_root_denied');
+        }
+      }
+
+      /**
+       * {@inheritdoc}
+       */
+      public function assertCommerce(string $uuid, int $revisionId, string $operation): void {
+        if ($this->denyCommerce || ++$this->commerceChecks >= $this->denyAfter) {
+          throw new \LogicException('synthetic_commerce_denied');
+        }
+      }
+
+      /**
+       * {@inheritdoc}
+       */
+      public function recordEvidence(string $uuid, int $revisionId): void {
+        if ($this->failEvidence) {
+          throw new \LogicException('synthetic_evidence_failed');
+        }
+        ($this->onEvidence ?? static fn () => NULL)();
+        $this->evidence++;
+      }
+
+    };
+    $history = new OrganizationCommerceHistory($database, $guard);
+    $fixture = json_decode(file_get_contents(__DIR__ . '/../../../fixtures/organization-commerce-history.json'), TRUE, 512, JSON_THROW_ON_ERROR);
+    $revision = $fixture['commercial_extension'][102];
+    $revision['revision_id'] = $vid;
+    $revision['default'] = TRUE;
+    $this->refused(fn () => $history->append($uuid, $revision), 'commerce_history_caller_transaction_required');
+    $transaction = $database->startTransaction();
+    $history->append($uuid, $revision);
+    $history->append($uuid, $revision);
+    $this->assertSame(1, $guard->evidence, 'Exact retry adds no duplicate evidence.');
+    $this->assertSame($revision, $history->read($uuid, $vid));
+    $changed = $revision;
+    $changed['fields']['email_original'][0]['value'] = 'changed@example.test';
+    $this->refused(fn () => $history->append($uuid, $changed), 'commerce_history_immutable');
+    $this->assertSame($revision, $history->read($uuid, $vid));
+    TransactionScope::rollBack($database, $transaction);
+    unset($transaction);
+    $this->assertNull($history->read($uuid, $vid));
+    $guard->failEvidence = TRUE;
+    $transaction = $database->startTransaction();
+    $this->refused(fn () => $history->append($uuid, $revision), 'synthetic_evidence_failed');
+    $this->assertNull($history->read($uuid, $vid));
+    TransactionScope::rollBack($database, $transaction);
+    unset($transaction);
+    $guard->failEvidence = FALSE;
+    $guard->onEvidence = fn () => $database->update('agency_organization_commerce')
+      ->fields(['label_value' => 'Changed during evidence'])->condition('organization_uuid', $uuid)->execute();
+    $transaction = $database->startTransaction();
+    $this->refused(fn () => $history->append($uuid, $revision), 'commerce_history_changed');
+    $this->assertNull($history->read($uuid, $vid));
+    TransactionScope::rollBack($database, $transaction);
+    unset($transaction);
+    $guard->onEvidence = NULL;
+    $transaction = $database->startTransaction();
+    $history->append($uuid, $revision);
+    TransactionScope::commit($transaction);
+    $this->assertSame($revision, $history->read($uuid, $vid));
+    // A later root revision and its typed component share caller rollback.
+    $transaction = $database->startTransaction();
+    $record->set('legal_name', 'Synthetic next revision')->save();
+    $later = $fixture['commercial_extension'][103];
+    $later['revision_id'] = (int) $record->getRevisionId();
+    $history->append($uuid, $later);
+    $this->assertSame($later, $history->read($uuid, $later['revision_id']));
+    $historical = $revision;
+    $historical['default'] = FALSE;
+    $this->assertSame($historical, $history->read($uuid, $vid));
+    TransactionScope::rollBack($database, $transaction);
+    unset($transaction);
+    $storage = $this->container->get('entity_type.manager')->getStorage('agency_organization');
+    $storage->resetCache([$record->id()]);
+    $reloaded = $storage->loadUnchanged($record->id());
+    $this->assertInstanceOf(Organization::class, $reloaded);
+    $record = $reloaded;
+    $this->assertSame($vid, (int) $record->getRevisionId());
+    $this->assertSame(1, (int) $database->select('agency_organization_commerce', 'c')->countQuery()->execute()->fetchField());
+    $transaction = $database->startTransaction();
+    $database->update('agency_organization_commerce')->fields(['address_present' => 2])->condition('organization_uuid', $uuid)->execute();
+    $this->refused(fn () => $history->read($uuid, $vid), 'commerce_history_invalid');
+    TransactionScope::rollBack($database, $transaction);
+    unset($transaction);
+    $guard->denyRoot = TRUE;
+    $this->refused(fn () => $history->read($uuid, $vid), 'synthetic_root_denied');
+    $guard->denyRoot = FALSE;
+    $guard->denyCommerce = TRUE;
+    $this->refused(fn () => $history->read($uuid, $vid), 'synthetic_commerce_denied');
+    $guard->denyCommerce = FALSE;
+    $guard->denyAfter = $guard->commerceChecks + 2;
+    $this->refused(fn () => $history->read($uuid, $vid), 'synthetic_commerce_denied');
+    $guard->denyAfter = PHP_INT_MAX;
+    $this->refused(fn () => $history->read($uuid, $vid + 10000), 'commerce_history_root_missing');
+    $this->assertNotEmpty($this->container->get('agency.recovery_uninstall_validator')->validate('agency_commercial_contacts'));
   }
 
   /**
@@ -150,7 +302,7 @@ final class NativeOrganizationStorageTest extends MigrateKernelTestBase {
       $operation();
       $this->fail('An unqualified organization write succeeded.');
     }
-    catch (EntityStorageException $error) {
+    catch (EntityStorageException | \LogicException $error) {
       $this->assertStringContainsString($reason, $error->getMessage());
     }
   }

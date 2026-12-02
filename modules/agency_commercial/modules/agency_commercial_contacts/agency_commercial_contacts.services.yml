@@ -1,3 +1,8 @@
 services:
   agency_commercial_contacts.write_guard:
     class: Drupal\agency_commercial_contacts\UnavailableContactWriter
+  agency_commercial_contacts.commerce_history_guard:
+    class: Drupal\agency_commercial_contacts\UnavailableCommerceHistoryGuard
+  agency_commercial_contacts.commerce_history:
+    class: Drupal\agency_commercial_contacts\OrganizationCommerceHistory
+    arguments: ['@database', '@agency_commercial_contacts.commerce_history_guard']

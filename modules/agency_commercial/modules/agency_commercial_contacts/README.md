@@ -19,8 +19,27 @@ evidence. Every ordinary save also uses the shared `crm_contacts` ID and VID
 allocator. Its enrollment must cover source and both target populations. No
 independent target sequence is a qualified fallback.
 
-This registration is not a historical copier or a completed business writer.
-The private typed Organization commerce component and exact history/inverse
-mapping, including empty-list versus NULL distinctions, remain separate work.
+The private `agency_organization_commerce` component uses the Organization UUID
+and original revision ID. It has no separate entity identity or independent
+revision sequence. Current selection comes from the Organization root, never
+from a second component pointer. Typed columns retain source contact and address values,
+including absent item lists, NULL properties, empty strings, exact integers,
+booleans, original user IDs and their verified UUIDs. The decoded value tree is
+compatible with `ContactProjection::inverse()`.
+
+`OrganizationCommerceHistory` checks current root authority and stricter private
+commercial access separately, both before and after reading. Its default guard
+refuses. Append requires the qualified command's existing root-write transaction
+and required evidence on that same connection. The command must propagate errors
+and roll back its outer root write. Exact retries do not append evidence twice;
+changed retries refuse. Callback drift and loss of the owned transaction refuse.
+Component-only retained history blocks module removal even without root rows.
+Guards must use current authority, never an older cached or transaction-snapshot
+decision, and must not commit or perform external transport.
+
+This registration and component are not a historical copier or a completed
+business writer. Whole-population source qualification, original root/history
+copy, cross-population inverse reconciliation and production commands remain
+separate work.
 Do not populate these roots by ordinary creation to simulate identity-preserving
 copy: caller-selected IDs, ordinary restoration and history deletion refuse.

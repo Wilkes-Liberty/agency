@@ -60,6 +60,13 @@ final class ContactFields {
   ];
 
   /**
+   * Returns the reviewed typed properties used by durable history components.
+   */
+  public static function propertyTypes(): array {
+    return array_map(self::properties(...), self::FIELD_TYPES);
+  }
+
+  /**
    * Refuses unreviewed layout changes before accepting any property values.
    */
   public static function assertLayout(array $layout): void {
