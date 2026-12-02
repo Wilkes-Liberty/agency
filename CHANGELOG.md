@@ -6,6 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha21] - 2026-12-02
+
+### Added
+- Provide portable opportunity and activity field definitions with explicit
+  reference targets, revisionable values and read-only intake attribution.
+  Consumers retain their installed names, labels, access and selection handlers;
+  no storage registration or authority transfer occurs.
+
 ## [1.0.0-alpha20] - 2026-12-02
 
 ### Added
