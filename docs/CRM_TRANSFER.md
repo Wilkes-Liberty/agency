@@ -473,6 +473,13 @@ provider qualification is established by these helpers.
 
 ### Native pipeline history copy
 
+Preflight and history reconstruction accept the native identity-preserving
+handler or explicitly enrolled `SharedIdentityStorage`, on the exact caller
+connection. Both are closed, known implementations; other handlers still
+refuse. This compatibility does not select storage handlers, configure shared
+allocation spaces or authorize ordinary writes. The installation must qualify
+all source/native writers, their current authority and the shared fence.
+
 `PipelineHistory` accepts the qualified projection inside the enclosing copier
 transaction. Its complete target population must be empty or exactly match a
 prior copy; partial or unrelated target populations refuse. The helper checks

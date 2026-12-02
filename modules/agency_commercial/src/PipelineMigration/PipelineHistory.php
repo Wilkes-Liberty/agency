@@ -9,6 +9,7 @@ use Drupal\agency_commercial\Exception\CommercialRefusal;
 use Drupal\agency_commercial\Entity\Opportunity;
 use Drupal\agency_commercial\Entity\Activity;
 use Drupal\agency_commercial\Storage\IdentityPreservingStorage;
+use Drupal\agency_migrate\SharedIdentityStorage;
 use Drupal\agency_migrate\RevisionHistorySnapshot;
 use Drupal\agency_migrate\TransactionBoundary;
 use Drupal\Core\Database\Connection;
@@ -402,12 +403,17 @@ final class PipelineHistory {
   /**
    * Only the two native handlers on this exact connection participate.
    */
-  private function storage(string $type): IdentityPreservingStorage {
+  private function storage(string $type): IdentityPreservingStorage|SharedIdentityStorage {
     if (!in_array($type, ['agency_opportunity', 'agency_activity'], TRUE)) {
       throw new CommercialRefusal('pipeline_history_layout_unreviewed');
     }
     $storage = $this->entities->getStorage($type);
-    if (!$storage instanceof IdentityPreservingStorage || $storage->storageConnection() !== $this->database
+    if (!$storage instanceof IdentityPreservingStorage && !$storage instanceof SharedIdentityStorage) {
+      throw new CommercialRefusal('pipeline_history_storage_unqualified');
+    }
+    $connection = $storage instanceof SharedIdentityStorage
+      ? $storage->operationConnection() : $storage->storageConnection();
+    if ($connection !== $this->database
       || $storage->getEntityTypeId() !== $type) {
       throw new CommercialRefusal('pipeline_history_storage_unqualified');
     }
