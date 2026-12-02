@@ -177,3 +177,9 @@ address contract for existing storage upgrades.
 registers person-shaped commercial storage separately from the workforce
 Organization root. Both require qualified shared identity allocation and deny
 writes by default. Historical copying and native business commands remain open.
+
+## Capability planning
+
+See the [capability plan](../../docs/CAPABILITY_PLAN.md) for the complete domain
+scope and File Gate, Field Guard and Audit Chain integration acceptance.
+Future scaffold modules do not change this module's current storage or service ownership.

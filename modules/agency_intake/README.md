@@ -51,3 +51,9 @@ never call create again, even after the advisory lease expires. Run this worker
 outside an enclosing database transaction so its claim survives remote work.
 It does not replace the outbox's dispatch identity or create a second intent.
 There is no default service, vendor credential or authorization grant.
+
+## Capability planning
+
+See the [capability plan](../../docs/CAPABILITY_PLAN.md) for the complete domain
+scope and File Gate, Field Guard and Audit Chain integration acceptance.
+Future scaffold modules do not change this module's current storage or service ownership.

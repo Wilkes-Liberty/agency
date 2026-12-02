@@ -61,3 +61,9 @@ The enclosing copier must also retain Organization commerce rows, source claims,
 lineage and whole-population inverse reconciliation. This root helper does not
 establish those capabilities or change business authority. Ordinary restore and
 generic entity access remain denied; all later writers need shared allocation.
+
+## Capability planning
+
+See the [capability plan](../../../../docs/CAPABILITY_PLAN.md) for the complete
+domain scope and File Gate, Field Guard and Audit Chain integration acceptance.
+Future scaffold modules do not change current storage or service ownership.

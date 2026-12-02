@@ -1,0 +1,9 @@
+name: Agency GraphQL
+type: module
+description: 'Development scaffold only; no business capability is registered.'
+core_version_requirement: ^10.6 || ^11.3
+package: Agency
+lifecycle: experimental
+hidden: true
+dependencies:
+  - agency:agency

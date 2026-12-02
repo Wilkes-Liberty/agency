@@ -56,3 +56,9 @@ files are forbidden there.
 
 No host wiring ships in this package. A later host adapter may call the
 record service; that is configuration, not a second authority.
+
+## Capability planning
+
+See the [capability plan](../../docs/CAPABILITY_PLAN.md) for the complete domain
+scope and File Gate, Field Guard and Audit Chain integration acceptance.
+Future scaffold modules do not change this module's current storage or service ownership.
