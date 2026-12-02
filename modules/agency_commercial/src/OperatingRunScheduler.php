@@ -27,6 +27,8 @@ final class OperatingRunScheduler {
    *   Exclusive transaction lock shared by all schedulers in this partition.
    * @param \Closure $lockSeat
    *   Transaction lock shared with queue claim writers for the supplied seat.
+   * @param \Drupal\agency_commercial\SharedCommercialSequence|null $sequence
+   *   Explicit shared ID composition, or the existing database serial.
    */
   public function __construct(
     private readonly Connection $database,
@@ -35,6 +37,7 @@ final class OperatingRunScheduler {
     private readonly string $clockTable,
     private readonly \Closure $lockScheduler,
     private readonly \Closure $lockSeat,
+    private readonly ?SharedCommercialSequence $sequence = NULL,
   ) {
     foreach ([$queueTable, $clockTable] as $table) {
       if (!preg_match('/^[a-z][a-z0-9_]{0,62}$/D', $table)) {
@@ -119,7 +122,7 @@ final class OperatingRunScheduler {
    * Stores no source data in an unclaimed job.
    */
   private function insert(string $routine, string $seat, int $due, int $now, string $status, string $reason): void {
-    $this->database->insert($this->queueTable)->fields([
+    $values = [
       'routine' => $routine,
       'seat' => $seat,
       'scheduled_at' => $due,
@@ -129,7 +132,13 @@ final class OperatingRunScheduler {
       'finished_at' => $status === 'skipped' ? $now : 0,
       'created' => $now,
       'changed' => $now,
-    ])->execute();
+    ];
+    if ($this->sequence !== NULL) {
+      $this->sequence->insert($this->database, $this->queueTable, $values);
+    }
+    else {
+      $this->database->insert($this->queueTable)->fields($values)->execute();
+    }
   }
 
 }

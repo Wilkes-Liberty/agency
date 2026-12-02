@@ -42,6 +42,7 @@ class AccountNumbers {
     private readonly \Closure $prefix,
     private readonly \Closure $evidence,
     private readonly \Closure $identity,
+    private readonly ?SharedCommercialSequence $sequence = NULL,
   ) {
     foreach ([$type, $bundle, $field, $registry, $requests] as $name) {
       if (!preg_match('/^[a-z][a-z0-9_]{0,62}$/D', $name)) {
@@ -138,12 +139,12 @@ class AccountNumbers {
     }
     // Serial allocation uses the database sequence. Skip legacy collisions.
     for ($attempt = 0; $attempt < 100; $attempt++) {
-      $id = $this->database->insert($this->registry)->fields([
+      $id = $this->insertReservation([
         'profile_uuid' => $profileUuid,
         'idempotency_key' => $requestKey,
         'issued_at' => $this->time->getCurrentTime(),
         'issued_by' => (int) $this->account->id(),
-      ])->execute();
+      ]);
       if ($id > 99999999) {
         throw new \RuntimeException('Account number sequence exhausted.');
       }
@@ -160,6 +161,15 @@ class AccountNumbers {
     }
     $this->database->update($this->registry)->fields(['canonical_number' => $number])->condition('id', $id)->execute();
     return $number;
+  }
+
+  /**
+   * Uses the selected shared stream for both issuance and legacy registration.
+   */
+  private function insertReservation(array $values): int {
+    return $this->sequence !== NULL
+      ? $this->sequence->insert($this->database, $this->registry, $values)
+      : (int) $this->database->insert($this->registry)->fields($values)->execute();
   }
 
   /**
@@ -245,13 +255,13 @@ class AccountNumbers {
           }
           continue;
         }
-        $this->database->insert($this->registry)->fields([
+        $this->insertReservation([
           'canonical_number' => $canonical,
           'profile_uuid' => $profile->uuid(),
           'idempotency_key' => 'legacy:' . $profile->uuid(),
           'issued_at' => $this->time->getCurrentTime(),
           'issued_by' => (int) $this->account->id(),
-        ])->execute();
+        ]);
       }
       IntakeTransaction::commit($transaction);
     }

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Drupal\Tests\agency\Kernel;
 
 use Drupal\agency_commercial\OperatingRunScheduler;
+use Drupal\agency_commercial\SharedCommercialSequence;
+use Drupal\Tests\agency\Traits\CommercialSequenceFixtureTrait;
 use Drupal\agency_commercial\OperatingRunQueue;
 use Drupal\agency_commercial\IntakeTransaction;
 use Drupal\Component\Datetime\TimeInterface;
@@ -29,6 +31,13 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 #[Group('agency')]
 #[RunTestsInSeparateProcesses]
 final class CommercialOperatingRunSchedulerTest extends KernelTestBase {
+
+  use CommercialSequenceFixtureTrait;
+
+  /**
+   * Optional explicit allocation selected only by the integration case.
+   */
+  private ?SharedCommercialSequence $sequence = NULL;
 
   /**
    * {@inheritdoc}
@@ -110,10 +119,12 @@ final class CommercialOperatingRunSchedulerTest extends KernelTestBase {
    * Activation creates only current work and repeated polls are exact no-ops.
    */
   public function testOperatingSchedulerFirstPollAndReplay(): void {
+    $this->sequence = $this->sharedSequence('operating_queue');
     $scheduler = $this->scheduler();
     $scheduler->tick($this->routines());
     $before = $this->rows();
     $this->assertCount(1, $before);
+    $this->assertSame(2001, (int) $before[0]['id']);
     $this->assertSame($this->now, (int) $before[0]['scheduled_at']);
     $this->assertSame($this->now, $this->cursor());
     $scheduler->tick($this->routines());
@@ -122,6 +133,7 @@ final class CommercialOperatingRunSchedulerTest extends KernelTestBase {
     $scheduler->tick($this->routines());
     $this->assertSame($before, $this->rows());
     $this->assertSame($this->now + 60, $this->cursor());
+    $this->assertSame(1, $this->sequenceReservations());
   }
 
   /**
@@ -376,7 +388,7 @@ final class CommercialOperatingRunSchedulerTest extends KernelTestBase {
         if ($this->commitFails) {
           $db->insert('scheduler_child')->fields(['id' => 99])->execute();
         }
-      }, $lock);
+      }, $lock, $this->sequence);
   }
 
 }

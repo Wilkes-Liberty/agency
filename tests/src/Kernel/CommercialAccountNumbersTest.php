@@ -5,6 +5,12 @@ declare(strict_types=1);
 namespace Drupal\Tests\agency\Kernel;
 
 use Drupal\agency_commercial\AccountNumbers;
+use Drupal\agency_commercial\SharedCommercialSequence;
+use Drupal\agency_commercial\IntakeTransaction;
+use Drupal\Component\Uuid\UuidInterface;
+use Drupal\Core\Database\Transaction;
+use Drupal\agency_migrate\Exception\MigrateRefusal;
+use Drupal\Tests\agency\Traits\CommercialSequenceFixtureTrait;
 use Drupal\agency_commercial\CommercialCustodySchema;
 use Drupal\agency_commercial\PipelineMigration\CommercialCustodyCopy;
 use Drupal\agency_commercial\Exception\CommercialRefusal;
@@ -32,6 +38,7 @@ use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 final class CommercialAccountNumbersTest extends KernelTestBase {
 
   use UserCreationTrait;
+  use CommercialSequenceFixtureTrait;
 
   /**
    * {@inheritdoc}
@@ -93,6 +100,14 @@ final class CommercialAccountNumbersTest extends KernelTestBase {
     $db->schema()->createTable('account_evidence', [
       'fields' => ['subject_id' => ['type' => 'int', 'not null' => TRUE]],
     ]);
+    $this->configureWriter();
+  }
+
+  /**
+   * Rebuilds the same business adapters with optional shared allocation.
+   */
+  private function configureWriter(?SharedCommercialSequence $sequence = NULL): void {
+    $db = $this->container->get('database');
     $this->writer = new AccountNumbers(
       $db, $this->container->get('entity_type.manager'),
       $this->container->get('current_user'), $this->container->get('datetime.time'),
@@ -107,6 +122,7 @@ final class CommercialAccountNumbersTest extends KernelTestBase {
         $db->insert('account_evidence')->fields(['subject_id' => $record->id()])->execute();
       },
       static fn(ContentEntityInterface $record): string => (string) $record->get('user_id')->target_id,
+      $sequence,
     );
     $this->container->set('agency_account_test.writer', $this->writer);
   }
@@ -180,6 +196,108 @@ final class CommercialAccountNumbersTest extends KernelTestBase {
     }
     $this->assertSame(0, $this->rows('agency_account_number_registry'));
     $this->assertSame($number, $this->writer->issue((int) $record->id(), 'synthetic-request-0001'));
+    $boundary = new class() {
+      /**
+       * Whether the injected callback replaces the root.
+       */
+      public bool $replace = FALSE;
+
+      /**
+       * Original root held by the caller.
+       */
+      public ?Transaction $root = NULL;
+
+      /**
+       * Replacement root owned by the fault fixture for cleanup.
+       */
+      public ?Transaction $replacement = NULL;
+
+    };
+    $uuid = $this->createMock(UuidInterface::class);
+    $uuid->method('generate')->willReturnCallback(function () use ($boundary, $db): string {
+      if ($boundary->replace && $boundary->root !== NULL) {
+        $boundary->root->rollBack();
+        $boundary->root = NULL;
+        $boundary->replacement = $db->startTransaction();
+      }
+      return $this->container->get('uuid')->generate();
+    });
+    $sequence = $this->sharedSequence('account_registry', $uuid);
+    $this->configureWriter($sequence);
+    try {
+      $sequence->insert($db, 'sequence_peer', []);
+      $this->fail('An allocation cannot escape the caller root transaction.');
+    }
+    catch (MigrateRefusal $error) {
+      $this->assertSame('writer_transaction_required', $error->getMessage());
+    }
+    $this->assertSame($number, $this->writer->issue((int) $record->id(), 'synthetic-request-0001'));
+    $this->assertSame(0, $this->sequenceReservations());
+    $other = $this->record();
+    $this->assertSame('ACCT-00002001', $this->writer->issue((int) $other->id(), 'synthetic-shared-0001'));
+    $this->assertSame(1, $this->sequenceReservations());
+    $third = $this->record();
+    $this->evidenceAvailable = FALSE;
+    try {
+      $this->writer->issue((int) $third->id(), 'synthetic-shared-0002');
+      $this->fail('Evidence failure must roll back the shared reservation.');
+    }
+    catch (\RuntimeException) {
+      $this->assertSame(1, $this->sequenceReservations());
+      $this->assertTrue($this->reload($third)->get('account_number')->isEmpty());
+    }
+    $this->evidenceAvailable = TRUE;
+    $this->assertSame('ACCT-00002003', $this->writer->issue((int) $third->id(), 'synthetic-shared-0002'));
+    $legacy = $this->record();
+    $this->seedLegacy($legacy, 'HISTORIC-ACCOUNT');
+    $this->writer->registerExisting();
+    $this->assertSame(3, $this->sequenceReservations());
+    $this->assertSame(2004, (int) $db->select('account_registry', 'r')->fields('r', ['id'])
+      ->condition('profile_uuid', $legacy->uuid())->execute()->fetchField());
+    $root = $db->startTransaction();
+    try {
+      try {
+        $sequence->insert($db, 'sequence_peer', []);
+        $this->fail('Native allocation must refuse source authority.');
+      }
+      catch (MigrateRefusal $error) {
+        $this->assertSame('allocation_authority_changed', $error->getMessage());
+      }
+      $db->update('agency_migrate_authority_state')->fields(['state' => 'agency', 'version' => 2])->condition('domain', 'crm')->execute();
+      $peer = $sequence->insert($db, 'sequence_peer', []);
+      $this->assertSame(2005, $peer);
+    }
+    finally {
+      $root->rollBack();
+      unset($root);
+    }
+    $this->assertSame(3, $this->sequenceReservations());
+    $this->assertSame(1, $this->rows('sequence_peer'));
+    $nested = $this->record();
+    $outer = $db->startTransaction();
+    $child = $db->startTransaction('commercial_business_scope');
+    $this->assertSame('ACCT-00002006', $this->writer->issue((int) $nested->id(), 'synthetic-nested-0001'));
+    $child->rollBack();
+    unset($child);
+    IntakeTransaction::commit($outer);
+    $this->assertSame(3, $this->sequenceReservations());
+    $this->assertTrue($this->reload($nested)->get('account_number')->isEmpty());
+    $boundary->root = $db->startTransaction();
+    $boundary->replace = TRUE;
+    try {
+      $sequence->insert($db, 'account_registry', []);
+      $this->fail('A replaced root must be refused before inserting a business row.');
+    }
+    catch (MigrateRefusal $error) {
+      $this->assertSame('commercial_sequence_transaction_changed', $error->getMessage());
+    }
+    finally {
+      $boundary->replacement?->rollBack();
+      $boundary->replacement = NULL;
+    }
+    $this->assertSame(3, $this->sequenceReservations());
+    $this->assertSame(1, $this->rows('sequence_peer'));
+
   }
 
   /**

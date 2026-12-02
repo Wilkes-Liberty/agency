@@ -577,3 +577,25 @@ request copying, required-evidence rollback, exact retry and changed-target
 refusal. Install and removal checks cover all eight stores. This is storage
 custody evidence, not qualification of every billing or operating workflow.
 Billing execution and settlement remain behind the selected payment adapter.
+
+### Shared commercial sequence qualification
+
+Account reservations, operating runs and billing reviews have independent
+integer ID streams. Shared allocation must include every source/native table
+and its consumed serial position. Before adoption, qualify copied IDs and
+rolled-back allocations, current authority refusal, wrong-connection and
+missing-root refusal, request retries without new numbers, and required-evidence
+rollback. Account registration of pre-existing numbers uses the same allocation
+path as new issuance. UUID, request-key and fixed-cursor stores do not acquire
+new integer streams. Native business authorization and all-writer exclusion
+remain independently required.
+
+`SharedCommercialSequence` is an optional final constructor argument on the
+three commercial writers; it registers no service. Trusted composition supplies
+a complete table-to-owner/authority-state map per stream and the exact database
+connection. The concrete wrapper inserts the business row and reservation in
+the same enclosing scope, including the savepoints used during opportunity
+conversion. UUID and fence callbacks cannot replace that original scope before
+business insertion. Direct allocator callers still require a root transaction.
+Retries or updates that allocate no ID still require the host's business writer
+authority guard; this sequence helper does not supply that guard.
