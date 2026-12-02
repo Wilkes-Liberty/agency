@@ -136,19 +136,19 @@ final class CommercialAccountNumbersTest extends KernelTestBase {
    * Every account mutation retains operation authority inside its transaction.
    */
   public function testAccountAuthorityAfterIssuance(): void {
-    $allowed = TRUE;
+    $authority = new \ArrayObject(['allowed' => TRUE]);
     $db = $this->container->get('database');
-    $this->configureWriter(NULL, static function () use ($db, &$allowed): void {
+    $this->configureWriter(NULL, static function () use ($db, $authority): void {
       if (!$db->inTransaction()) {
         throw new \LogicException('Missing authority transaction.');
       }
-      if (!$allowed) {
+      if (!$authority['allowed']) {
         throw new \LogicException('Storage authority revoked.');
       }
     });
     $record = $this->record();
     $number = $this->writer->issue((int) $record->id(), 'synthetic-request-0001');
-    $allowed = FALSE;
+    $authority['allowed'] = FALSE;
     foreach ([
       fn() => $this->writer->issue((int) $record->id(), 'synthetic-request-0002'),
       fn() => $this->writer->retire($record),
