@@ -144,3 +144,26 @@ Merged losers are excluded. The reader refreshes entity caches before evaluating
 current restrictions and portal-link metadata. This internal reader grants no
 transport permission, creates no records and binds no principal. The host keeps
 source submission validation, immutable claim capture and authorized review UI.
+
+## Immutable source claims
+
+`ContactClaims` owns claim capture and bounded private reads over an explicitly
+mapped contact type and claims table. Its source callback locks and reloads an
+eligible stored submission in the same transaction, returning only the original
+source token and declared business values. Webform eligibility remains a host
+adapter. A changed exact contact selection while acquiring its lock refuses;
+ambiguity and hints never select an identity. The first source-event claim is
+retained on retries, and a caller rollback removes a pending insert.
+
+Claim readers supply current private-read authorization, checked before and
+after the bounded query. The host must refresh the current account and status;
+an earlier request account is not proof of continued access. Claim capture
+creates no contacts, opportunities, client principals or Discovery grants.
+
+`ContactFieldDefinitions::recordFields($mergeTarget)` supplies the complete
+source-compatible contact value definitions. The caller keeps its identity and
+revision metadata, entity registration, access policy and client-selection
+handler. The factory preserves field storage, validation, vocabulary, widgets
+and read-only attribution; it does not classify contacts, copy history or
+register a native provider. `build()` remains the narrow typed email, phone and
+address contract for existing storage upgrades.
