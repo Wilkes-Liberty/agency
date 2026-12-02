@@ -177,6 +177,10 @@ final class MigrateSharedIdentifiersTest extends MigrateKernelTestBase {
   /**
    * Trusted synthetic enrollment is not a production writer-fence claim.
    *
+   * @param bool $unavailable
+   *   TRUE when the refusing host fence must be used.
+   * @param bool $changed
+   *   TRUE when one enrolled population is omitted.
    * @param array<string, string> $extraIds
    *   Additional id table => column entries.
    */

@@ -206,6 +206,8 @@ final class SharedIdentityAllocator {
    *
    * @param array<string, string> $columns
    *   Enrolled table => serial column.
+   * @param int $number
+   *   Reserved identifier that native serials must not issue again.
    */
   private function advanceEnrolledSerials(array $columns, int $number): void {
     foreach ($columns as $table => $column) {

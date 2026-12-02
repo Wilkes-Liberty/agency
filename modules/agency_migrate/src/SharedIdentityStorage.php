@@ -41,7 +41,7 @@ final class SharedIdentityStorage extends OperationSqlContentEntityStorage {
    *
    * @var array<string, int>
    */
-  private array $assignedRevisions = [];
+  protected array $assignedRevisions = [];
 
   /**
    * {@inheritdoc}
