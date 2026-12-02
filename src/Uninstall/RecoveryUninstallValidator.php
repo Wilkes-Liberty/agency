@@ -23,6 +23,14 @@ final class RecoveryUninstallValidator implements ModuleUninstallValidatorInterf
   private const TABLES = [
     'agency_commercial' => [
       'agency_activity_request',
+      'agency_account_number_request',
+      'agency_account_number_registry',
+      'agency_operating_clock',
+      'agency_operating_run',
+      'agency_billing_instruction',
+      'agency_billing_instruction_dispatch',
+      'agency_billing_review',
+      'agency_intake_request',
     ],
     'agency_migrate' => [
       'agency_migrate_identity_reservation',

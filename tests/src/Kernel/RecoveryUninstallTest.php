@@ -67,6 +67,9 @@ final class RecoveryUninstallTest extends KernelTestBase {
     if ($table === 'agency_migrate_rollback_record') {
       $row['origin'] = 'create';
     }
+    if ($table === 'agency_billing_review') {
+      $row['decision'] = 'deny';
+    }
     $database->insert($table)->fields($row)->execute();
     $before = $database->select($table, 'r')->fields('r')->execute()->fetchAll();
     try {
@@ -86,6 +89,14 @@ final class RecoveryUninstallTest extends KernelTestBase {
    */
   public static function protectedTables(): array {
     return [
+      'account request' => ['agency_commercial', 'agency_account_number_request'],
+      'account reservation' => ['agency_commercial', 'agency_account_number_registry'],
+      'operating cursor' => ['agency_commercial', 'agency_operating_clock'],
+      'operating work' => ['agency_commercial', 'agency_operating_run'],
+      'billing instruction' => ['agency_commercial', 'agency_billing_instruction'],
+      'billing delivery intent' => ['agency_commercial', 'agency_billing_instruction_dispatch'],
+      'billing review' => ['agency_commercial', 'agency_billing_review'],
+      'intake receipt' => ['agency_commercial', 'agency_intake_request'],
       'activity input receipt' => ['agency_commercial', 'agency_activity_request'],
       'invitation receipt' => ['agency_workforce', 'agency_workforce_receipt'],
       'invitation evidence' => ['agency_workforce', 'agency_workforce_outbox'],

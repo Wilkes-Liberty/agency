@@ -37,7 +37,8 @@ abstract class CommercialKernelTestBase extends KernelTestBase {
     parent::setUp();
     $this->installEntitySchema('user');
     $this->installSchema('user', ['users_data']);
-    $this->installSchema('agency_commercial', ['agency_activity_request']);
+    $this->container->get('module_handler')->loadInclude('agency_commercial', 'install');
+    $this->installSchema('agency_commercial', array_keys(agency_commercial_schema()));
     $this->installEntitySchema('agency_opportunity');
     $this->installEntitySchema('agency_activity');
   }
