@@ -1,0 +1,7 @@
+name: Agency contact merge fixture
+type: module
+description: Synthetic revisioned contacts and ordered opportunity references for reviewed merge qualification.
+package: Testing
+core_version_requirement: ^10.6 || ^11.3
+dependencies:
+  - drupal:entity_test
