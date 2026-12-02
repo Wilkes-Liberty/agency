@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Drupal\agency_commercial_contacts;
+namespace Drupal\agency_commercial;
 
 use Drupal\agency_migrate\SharedIdentityStorage;
 use Drupal\Core\Database\Connection;

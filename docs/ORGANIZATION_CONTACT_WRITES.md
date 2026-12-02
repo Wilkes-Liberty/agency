@@ -59,8 +59,8 @@ locked prior component. An unchanged client binding is separately verified by
 ID and UUID so ordinary edits preserve inaccessible or inactive client accounts
 without granting access to them. Missing or replaced client identities refuse.
 
-`NativeCommandScope` and `NativeRecordStorage` are shared with person-contact
-commands. They check the original transaction, exact shared-storage connection,
+`NativeCommandScope` and `NativeRecordStorage` live in the commercial base
+module and are shared with person-contact commands. They check the original transaction, exact shared-storage connection,
 callback object changes and actual stored values. Final checks cover the newly
 saved root/component, their selected predecessor and current identity bindings.
 They do not replace the obligation to qualify adapters or prevent arbitrary SQL

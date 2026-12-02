@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Drupal\agency_commercial_contacts;
 
+use Drupal\agency_commercial\NativeCommandScope;
+use Drupal\agency_commercial\NativeRecordStorage;
 use Drupal\agency_commercial\RecordEdits;
 use Drupal\agency_commercial\RecordSaveGuard;
 use Drupal\agency_commercial\RecordValidation;
