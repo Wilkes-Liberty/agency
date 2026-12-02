@@ -7,13 +7,14 @@ and original activity retry receipts. It follows alpha21 preparation
 
 Native pipeline storage preserves ordered person/organization references,
 provider identities, revision authors and logs, full activity text and signed
-64-bit occurrence seconds. Additive installed-data updates preserve existing
+64-bit occurrence seconds. Installed-data updates preserve existing
 values and leave newly introduced values empty.
 
 Guarded preflight, complete history copying and retained per-root lineage allow
 independent reconstruction from actual current and historical SQL rows. Exact
-readback refuses missing, extra, changed or misbound rows, including stale
-database snapshots and callback changes. Original actor-scoped activity request
+readback refuses missing, extra, changed or misbound rows and callback changes,
+using current locking reads even when the connection has an older snapshot.
+Original actor-scoped activity request
 keys and input fingerprints have native retained custody; missing historical
 receipts are not guessed from current activity values.
 
