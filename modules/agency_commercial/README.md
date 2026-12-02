@@ -27,6 +27,32 @@ remains a distinct relationship; it is not inferred from display text or the
 first organizational contact. Full native pipeline history mapping and business
 writer adoption remain separate work.
 
+Native records also store optional CRM values, identity companions and revision
+author/log metadata through `NativePipelineFields`. Update `10002` preflights both
+installed entities and every addition before adding missing storage. Existing
+scalar values, revisions and default-revision selection remain unchanged; added
+values stay null until explicitly supplied. A retry accepts matching completed
+additions. Recovery from interruption inside an individual database schema
+operation is not claimed.
+
+Document and originating-content references store an explicit provider entity
+type, positive ID and nonblank UUID without loading provider content. Qualified
+writers must validate those tuples, reconcile their identities and verify that a
+selected document revision belongs to that document. User identity companions
+likewise require reconciliation; a stored locator grants no access.
+
+`next_action_at` retains a UTC datetime string and `expected_close_date` a calendar
+date string, both with the source's 20-character capacity. Date semantics remain
+a writer/preflight responsibility. Ordered external keys retain duplicates.
+Revision authors and log messages are never inferred for old records; an explicit
+anonymous author ID of zero is preserved. The complete property-marking map is
+available from `NativePipelineFields::markings()`, with private opportunity titles
+classified confidential and operator identities personal.
+
+These additions do not yet qualify the native provider. Activity summary capacity
+and timestamp conversion, source-history projection, identity reconciliation and
+business writer adoption remain separate work.
+
 Ratified source, stage, restriction and activity labels live on
 Vocabulary. TYPES lists agency_opportunity and agency_activity only;
 Optional commercial contacts register a separate private root; they do not join this generic record/search surface. ToolOperations adapts named inputs

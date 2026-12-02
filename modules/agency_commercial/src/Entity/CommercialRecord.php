@@ -4,14 +4,19 @@ declare(strict_types=1);
 
 namespace Drupal\agency_commercial\Entity;
 
+use Drupal\agency_commercial\NativePipelineFields;
 use Drupal\Core\Entity\ContentEntityBase;
 use Drupal\Core\Entity\EntityTypeInterface;
+use Drupal\Core\Entity\RevisionLogEntityTrait;
+use Drupal\Core\Entity\RevisionLogInterface;
 use Drupal\Core\Field\BaseFieldDefinition;
 
 /**
  * Shared opportunity and activity storage with explicit identity fields.
  */
-abstract class CommercialRecord extends ContentEntityBase {
+abstract class CommercialRecord extends ContentEntityBase implements RevisionLogInterface {
+
+  use RevisionLogEntityTrait;
 
   /**
    * Scalar fields declared by each record, keyed by name.
@@ -27,7 +32,7 @@ abstract class CommercialRecord extends ContentEntityBase {
    * Identifier fields kept for ID-preserving copy that the ontology omits.
    */
   public const IDENTITY_FIELDS = [
-    'owner_uid' => 'internal',
+    'owner_uid' => 'personal',
     'revision_created' => 'internal',
   ];
 
@@ -63,7 +68,7 @@ abstract class CommercialRecord extends ContentEntityBase {
         }
       }
     }
-    return $fields;
+    return $fields + NativePipelineFields::additions($entity_type->id());
   }
 
   /**

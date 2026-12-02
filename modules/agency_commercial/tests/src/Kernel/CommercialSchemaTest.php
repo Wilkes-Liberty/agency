@@ -106,7 +106,10 @@ final class CommercialSchemaTest extends CommercialKernelTestBase {
     foreach ($object['properties'] as $property) {
       $name = $property['name'];
       $this->assertArrayHasKey($name, $fields, $name);
-      $this->assertSame($property['marking'], $markings[$name] ?? NULL, $name);
+      // Private pipeline titles retain the source's stricter protection; the
+      // draft ontology's internal marking cannot weaken copied CRM content.
+      $marking = $class === Opportunity::class && $name === 'title' ? 'confidential' : $property['marking'];
+      $this->assertSame($marking, $markings[$name] ?? NULL, $name);
       $this->assertSame(
         $this->expectedStorageType($name, $property['type']),
         $fields[$name]->getType(),
