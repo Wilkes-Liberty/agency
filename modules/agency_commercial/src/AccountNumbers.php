@@ -45,6 +45,7 @@ class AccountNumbers {
     private readonly \Closure $evidence,
     private readonly \Closure $identity,
     private readonly ?SharedCommercialSequence $sequence = NULL,
+    private readonly ?\Closure $operationAuthority = NULL,
   ) {
     foreach ([$type, $bundle, $field, $registry, $requests] as $name) {
       if (!preg_match('/^[a-z][a-z0-9_]{0,62}$/D', $name)) {
@@ -66,6 +67,7 @@ class AccountNumbers {
     $requestKey = hash('sha256', $this->account->id() . ':' . $requestId);
     $transaction = $this->database->startTransaction();
     try {
+      ($this->operationAuthority)?->__invoke();
       $profile = $this->lockProfile($profileId);
       $request = $this->database->select($this->registry, 'r')->fields('r')->condition('idempotency_key', $requestKey)->execute()->fetchAssoc();
       if ($request && $request['profile_uuid'] !== $profile->uuid()) {
@@ -117,6 +119,7 @@ class AccountNumbers {
     if (!$this->database->inTransaction()) {
       throw new \LogicException('Account verification requires a caller transaction.');
     }
+    ($this->operationAuthority)?->__invoke();
     $definition = $this->entityTypeManager->getDefinition($this->type);
     $storage = $this->entityTypeManager->getStorage($this->type);
     if (!$storage instanceof SqlEntityStorageInterface || !$storage->getTableMapping() instanceof DefaultTableMapping
@@ -299,7 +302,16 @@ class AccountNumbers {
    */
   public function retire(ContentEntityInterface $profile): void {
     if ($profile->getEntityTypeId() === $this->type && $profile->bundle() === $this->bundle) {
-      $this->database->update($this->registry)->fields(['retired_at' => $this->time->getCurrentTime()])->condition('profile_uuid', $profile->uuid())->execute();
+      $transaction = $this->database->startTransaction();
+      try {
+        ($this->operationAuthority)?->__invoke();
+        $this->database->update($this->registry)->fields(['retired_at' => $this->time->getCurrentTime()])->condition('profile_uuid', $profile->uuid())->execute();
+        IntakeTransaction::commit($transaction);
+      }
+      catch (\Throwable $error) {
+        IntakeTransaction::rollBack($this->database, $transaction);
+        throw $error;
+      }
     }
   }
 
@@ -315,6 +327,7 @@ class AccountNumbers {
     $ids = $storage->getQuery()->accessCheck(FALSE)->condition($bundleKey, $this->bundle)->execute();
     $transaction = $this->database->startTransaction();
     try {
+      ($this->operationAuthority)?->__invoke();
       foreach ($storage->loadMultiple($ids) as $profile) {
         if (!$profile instanceof ContentEntityInterface) {
           throw new \LogicException('Account storage must load content records.');
@@ -346,7 +359,7 @@ class AccountNumbers {
     }
     catch (\Throwable $error) {
       IntakeTransaction::rollBack($this->database, $transaction);
-      throw new \RuntimeException('Legacy account numbers conflict; reconcile before installation.');
+      throw new \RuntimeException('Legacy account numbers conflict; reconcile before installation.', 0, $error);
     }
   }
 

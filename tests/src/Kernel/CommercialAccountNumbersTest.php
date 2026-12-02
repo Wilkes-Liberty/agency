@@ -31,6 +31,8 @@ use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
  * assignment, owner change, missing evidence, retirement reuse and collisions.
  * Terminal conversion proof must detect removed receipts without repairing them
  * and preserve original issuance across a different authorized verifier.
+ * Revoked storage authority must also refuse existing-account retries,
+ * registration and retirement, which need no new sequence allocation.
  *
  * @group agency
  * @runTestsInSeparateProcesses
@@ -108,7 +110,7 @@ final class CommercialAccountNumbersTest extends KernelTestBase {
   /**
    * Rebuilds the same business adapters with optional shared allocation.
    */
-  private function configureWriter(?SharedCommercialSequence $sequence = NULL): void {
+  private function configureWriter(?SharedCommercialSequence $sequence = NULL, ?\Closure $authority = NULL): void {
     $db = $this->container->get('database');
     $this->writer = new AccountNumbers(
       $db, $this->container->get('entity_type.manager'),
@@ -125,8 +127,44 @@ final class CommercialAccountNumbersTest extends KernelTestBase {
       },
       static fn(ContentEntityInterface $record): string => (string) $record->get('user_id')->target_id,
       $sequence,
+      $authority,
     );
     $this->container->set('agency_account_test.writer', $this->writer);
+  }
+
+  /**
+   * Every account mutation retains operation authority inside its transaction.
+   */
+  public function testAccountAuthorityAfterIssuance(): void {
+    $allowed = TRUE;
+    $db = $this->container->get('database');
+    $this->configureWriter(NULL, static function () use ($db, &$allowed): void {
+      if (!$db->inTransaction()) {
+        throw new \LogicException('Missing authority transaction.');
+      }
+      if (!$allowed) {
+        throw new \LogicException('Storage authority revoked.');
+      }
+    });
+    $record = $this->record();
+    $number = $this->writer->issue((int) $record->id(), 'synthetic-request-0001');
+    $allowed = FALSE;
+    foreach ([
+      fn() => $this->writer->issue((int) $record->id(), 'synthetic-request-0002'),
+      fn() => $this->writer->retire($record),
+      fn() => $this->writer->registerExisting(),
+    ] as $operation) {
+      try {
+        $operation();
+        $this->fail('Revoked custody must refuse without changing receipts.');
+      }
+      catch (\LogicException | \RuntimeException $error) {
+        $this->assertSame('Storage authority revoked.', ($error->getPrevious() ?? $error)->getMessage());
+      }
+    }
+    $this->assertSame(1, $this->rows('account_requests'));
+    $this->assertNull($db->select('account_registry', 'r')->fields('r', ['retired_at'])->execute()->fetchField());
+    $this->assertSame($number, $this->reload($record)->get('account_number')->value);
   }
 
   /**

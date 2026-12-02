@@ -68,3 +68,12 @@ unauthorized conversion, late history and evidence changes, early document
 approval changes, in-memory approval forgery, original issuance verification,
 exact retries and complete outer rollback. These synthetic policies and fixtures
 do not establish an installing host's writer fence or production cutover.
+
+### Account custody authority
+
+An installed account adapter may supply `operationAuthority` to `AccountNumbers`.
+This callback must lock and qualify the current storage owner on the same
+connection. It runs inside issuance, verification, registration and retirement
+transactions, including existing-account retries that need no sequence value.
+A shared allocator alone cannot fence these paths. The callback neither grants
+operator permission nor activates the selected owner; those remain independent.
