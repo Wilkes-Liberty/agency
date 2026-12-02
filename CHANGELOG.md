@@ -6,6 +6,50 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha20] - 2026-12-02
+
+### Added
+- Retain structural contact reconstruction metadata in the existing migration
+  history-manifest format without copying private business field values into the
+  map. Reconstruct from current guarded native storage and refuse manifest drift.
+  Separate private reconstruction authorization from complete-value restoration
+  authorization; both defaults refuse. Host population orchestration remains
+  separate qualification work.
+- Reconstruct restored contact histories from current native rows and private Organization commerce values, using only structural metadata from the reviewed source map. Detect missing history, tenant drift and callback changes; expose actual changed values to exact reconciliation instead of echoing the source fixture. The default migration reader refuses without qualified authority.
+- Restore preflighted native contact roots with exact source identities, typed revision values and current selection under an explicitly qualified restoration guard. Refuse conflicting history, changed retries and callback mutations; preserve required-evidence and caller rollback. The default guard refuses, and complete source, commerce, claim and inverse migration remains separate.
+- Add optional private workforce Organization and commercial contact storage with retained revisions, shared contact identity reservations and refusing default writers; preserve absent names and deny generic access and history deletion.
+
+  Persist private Organization commerce values under the same root UUID and revision identity, with typed lossless fields, independent root/property access, immutable retries, required transactional evidence and retained-history protection.
+
+  Keep a direct shared-identity reservation in the caller's root transaction, and move enrolled PostgreSQL sequences and MySQL counters past that number without rewinding them or committing the caller's write.
+
+- Finish an enrolled entity save when a field asks to be written again, and accept the revision that save just reserved when a hook saves the same record.
+- Scope assigned revisions to the active save of the exact entity object, so a stale clone cannot borrow another save's revision. Read live MySQL counters with unquoted table-name values.
+- Preserve reviewed contact source claims in private migration custody, including
+  pending claims, exact payload text and source keys distinct under database
+  collation. Require current tenant/root bindings and a qualified copy transaction;
+  reject conflicting retries and callback drift, retain evidence atomically, and
+  block routine removal while claims remain. Installed-storage verification now
+  reconstructs the complete contact source envelope from native roots, commerce
+  history and retained claims. Full host copying and authority qualification remain
+  separate ([#3637787](https://www.drupal.org/project/agency/issues/3637787)).
+- Hidden experimental module scaffolds and scope documents for API, MCP, CRM,
+  billing, time, personnel, credentials, availability, roster, portal, proposals/RFPs, JSON:API
+  and GraphQL within the Agency package. No routes, tools, domain schemas or
+  permissions are registered by the scaffolds.
+- A complete capability inventory and integration acceptance for File Gate,
+  Field Guard and Audit Chain, preserving existing module ownership and
+  replaceable payment engines.
+
+### Fixed
+- Refuse contact-history reconstruction when current base fields disagree with
+  the selected revision. Both person contacts and organizations now detect
+  base-only or revision-only drift before verifying retained migration lineage.
+- Refuse migration copier callbacks that lose or replace transaction scopes
+  before writing lineage, progress or evidence. Retained savepoints roll back
+  with their batch, and a lost caller transaction cannot receive new failure
+  receipts. Existing interrupted-run resume behavior remains available.
+
 ## [1.0.0-alpha19] - 2026-12-02
 
 ### Added
