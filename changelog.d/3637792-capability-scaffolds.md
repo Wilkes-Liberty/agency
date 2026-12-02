@@ -1,4 +1,6 @@
-### Added
+---
+section: Added
+---
 
 - Hidden experimental module scaffolds and scope documents for API, MCP, CRM,
   billing, time, personnel, credentials, availability, roster, portal, proposals/RFPs, JSON:API
