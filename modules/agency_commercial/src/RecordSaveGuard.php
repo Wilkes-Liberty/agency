@@ -65,13 +65,7 @@ final class RecordSaveGuard {
     }
     $agent = str_starts_with($operation, 'agent_');
     $draft = $draftActor !== NULL;
-    if (!$record->isNew()) {
-      $this->lock($type, (int) $record->id());
-    }
-    $original = $record->isNew() ? NULL : $this->entities->getStorage($record->getEntityTypeId())->loadUnchanged($record->id());
-    if ($original !== NULL && !$original instanceof ContentEntityInterface) {
-      throw new \LogicException('Commercial storage returned an invalid record.');
-    }
+    $original = $record->isNew() ? NULL : $this->lock($type, (int) $record->id());
     if (($original && !(($this->authorize)($original, $agent, $draft)))
       || !(($this->authorize)($record, $agent, $draft))) {
       throw new AccessDeniedHttpException('Commercial write is not permitted.');
@@ -182,9 +176,8 @@ final class RecordSaveGuard {
         if (!is_string($contactType) || ($this->kinds[$contactType] ?? NULL) !== 'contact') {
           throw new \LogicException('Commercial contact mapping is unavailable.');
         }
-        $this->lock($contactType, $contactId);
-        $contact = $this->entities->getStorage($contactType)->loadUnchanged($contactId);
-        if (!$contact instanceof ContentEntityInterface || !$contact->get('merged_into')->isEmpty()) {
+        $contact = $this->lock($contactType, $contactId);
+        if (!$contact->get('merged_into')->isEmpty()) {
           throw new \LogicException('Choose an active contact, not a merged tombstone.');
         }
       }
@@ -206,20 +199,39 @@ final class RecordSaveGuard {
   /**
    * Holds the current mapped SQL row through the enclosing storage save.
    */
-  private function lock(string $type, int $id): void {
+  private function lock(string $type, int $id): ContentEntityInterface {
     $definition = $this->entities->getDefinition($type);
     $table = $definition->getBaseTable();
     $key = $definition->getKey('id');
-    if (!$table || !$key) {
+    $uuidKey = $definition->getKey('uuid');
+    $revisionKey = $definition->getKey('revision');
+    if (!$table || !$key || !$uuidKey) {
       throw new \LogicException('Commercial saves require mapped SQL storage.');
     }
-    $query = $this->database->select($table, 'r')->fields('r', [$key])->condition($key, $id);
+    $fields = [$key, $uuidKey];
+    if ($revisionKey) {
+      $fields[] = $revisionKey;
+    }
+    $query = $this->database->select($table, 'r')->fields('r', $fields)->condition($key, $id);
     $query->forUpdate();
-    if (!$query->execute()->fetchField()) {
+    $locked = $query->execute()->fetchAssoc();
+    if (!$locked) {
       throw new \LogicException('Commercial record is unavailable.');
     }
     // loadUnchanged() can reuse persistent cache; a locked read must not.
-    $this->entities->getStorage($type)->resetCache([$id]);
+    $storage = $this->entities->getStorage($type);
+    $storage->resetCache([$id]);
+    $record = $storage->loadUnchanged($id);
+    if (!$record instanceof ContentEntityInterface) {
+      throw new \LogicException('Commercial storage returned an invalid record.');
+    }
+    // Cache invalidation cannot advance a repeatable-read transaction snapshot.
+    if ($record->uuid() !== $locked[$uuidKey]
+      || ($revisionKey && (int) $record->getRevisionId() !== (int) $locked[$revisionKey])) {
+      $storage->resetCache([$id]);
+      throw new \LogicException('This record changed. Reload before saving.');
+    }
+    return $record;
   }
 
 }

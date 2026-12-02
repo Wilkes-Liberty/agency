@@ -132,6 +132,41 @@ final class CommercialRecordSaveGuardTest extends KernelTestBase {
   }
 
   /**
+   * A caller snapshot cannot overwrite a revision committed before its lock.
+   */
+  public function testRecordSaveGuardRejectsConcurrentSnapshot(): void {
+    $source = $this->opportunity();
+    $db = $this->container->get('database');
+    if ($db->driver() === 'mysql') {
+      $db->query('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    }
+    Database::addConnectionInfo('record_snapshot_writer', 'default', $db->getConnectionOptions());
+    $other = Database::getConnection('default', 'record_snapshot_writer');
+    $root = $db->startTransaction();
+    try {
+      $db->select('entity_test_rev', 'r')->fields('r')->execute()->fetchAll();
+      $revision = $other->select('entity_test_rev_revision', 'r')->fields('r')
+        ->condition('revision_id', $source->getRevisionId())->execute()->fetchAssoc();
+      $revision['revision_id'] = (int) $source->getRevisionId() + 1;
+      $revision['name'] = 'Concurrent revision';
+      $other->insert('entity_test_rev_revision')->fields($revision)->execute();
+      $other->update('entity_test_rev')->fields([
+        'revision_id' => $revision['revision_id'],
+        'name' => $revision['name'],
+      ])->condition('id', $source->id())->execute();
+      $this->refused($source->set('name', 'Stale overwrite'), 'Reload before saving');
+      $this->assertSame(1, $this->evidenceCount());
+    }
+    finally {
+      $root->rollBack();
+      unset($root);
+      Database::closeConnection('default', 'record_snapshot_writer');
+      Database::removeConnection('record_snapshot_writer');
+    }
+    $this->assertSame('Concurrent revision', $this->container->get('entity_type.manager')->getStorage('entity_test_rev')->loadUnchanged($source->id())->label());
+  }
+
+  /**
    * A changed creation time or UUID cannot be written by a generic save.
    */
   public function testRecordSaveGuardImmutableIdentity(): void {
