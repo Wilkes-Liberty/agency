@@ -1,0 +1,34 @@
+<?php
+
+/**
+ * @file
+ * Shared identity enrollment and private contact queries.
+ */
+
+declare(strict_types=1);
+
+use Drupal\Core\Database\Query\AlterableInterface;
+use Drupal\Core\Database\Query\SelectInterface;
+
+/**
+ * Implements hook_entity_type_build().
+ */
+function agency_commercial_contacts_entity_type_build(array &$entity_types): void {
+  if (isset($entity_types['agency_commercial_contact'])) {
+    $entity_types['agency_commercial_contact']->set('agency_shared_identity', [
+      'domain' => 'crm',
+      'space' => 'crm_contacts',
+      'owner' => 'contact',
+      'states' => ['agency'],
+    ]);
+  }
+}
+
+/**
+ * Implements hook_query_TAG_alter() for agency_commercial_contact_access.
+ */
+function agency_commercial_contacts_query_agency_commercial_contact_access_alter(AlterableInterface $query): void {
+  if ($query instanceof SelectInterface) {
+    $query->where('1 = 0');
+  }
+}

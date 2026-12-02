@@ -202,6 +202,13 @@ contention from an independent connection, reclaim, rollback of terminal slot
 release and protected-column denial. Retained adapters keep their existing
 mapping, mutant, scan and protected-attachment integration coverage.
 
+## Optional organization roots
+
+[Agency Organizations](modules/agency_organization/README.md) adds private
+revisioned organization storage with shared contact identity reservations and
+a refusing default writer. It is separately enabled; it does not transfer CRM
+history or establish business create/archive authority.
+
 ## Capability planning
 
 See the [capability plan](../../docs/CAPABILITY_PLAN.md) for the complete domain

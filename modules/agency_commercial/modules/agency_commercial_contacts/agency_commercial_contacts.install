@@ -1,0 +1,15 @@
+<?php
+
+/**
+ * @file
+ * Installs private commerce components without a second root lineage.
+ */
+
+use Drupal\agency_commercial_contacts\CommerceRevision;
+
+/**
+ * Implements hook_schema().
+ */
+function agency_commercial_contacts_schema(): array {
+  return ['agency_organization_commerce' => CommerceRevision::schema()];
+}

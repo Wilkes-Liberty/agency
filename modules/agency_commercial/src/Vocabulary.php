@@ -60,7 +60,7 @@ final class Vocabulary {
   /**
    * Searchable commercial entity type IDs that exist on this package.
    *
-   * Agency has no contact entity type. Do not list one.
+   * Optional contact roots do not join the generic commercial search surface.
    */
   public const TYPES = [
     'agency_opportunity',

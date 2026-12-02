@@ -13,9 +13,9 @@ this plan or by installing the base module.
 | `agency` | Shared tenant-neutral configuration | Existing foundation |
 | `agency_staff` | Discovery relationships and workspace | Existing implementation; configured host required |
 | `agency_workforce` | Invitation recovery, workforce reads, readiness and assignment coordination | Existing adapters; broader workflows remain planned |
-| `agency_organization` | Shared organization identity | Native storage in active CRM delivery; authority qualification remains separate |
+| `agency_organization` | Shared organization identity | Native storage registered; authority qualification remains separate |
 | `agency_commercial` | Commercial records, commands and payment instruction orchestration | Existing implementations; CRM preservation and authority work continues |
-| `agency_commercial_contacts` | Private person-shaped commercial contact history | Native storage in active CRM delivery; authority qualification remains separate |
+| `agency_commercial_contacts` | Private person-shaped commercial contact history | Native storage registered; authority qualification remains separate |
 | `agency_recruiting` | Career postings, applications and candidate progression | Storage registered; full recruiting workflow remains incomplete |
 | `agency_engagement` | Engagement, client membership, time records and statement snapshots | Existing implementations; migration and authority work continues |
 | `agency_expense` | Expense submission, review and reimbursement obligations | Storage and recordExpense implemented; later transitions remain planned |

@@ -1,0 +1,9 @@
+name: Agency Organizations
+type: module
+description: 'Private revisioned workforce organization roots with qualified shared identity allocation.'
+core_version_requirement: ^10.6 || ^11.3
+package: Agency
+dependencies:
+  - agency:agency_workforce
+  - agency:agency_migrate
+  - drupal:user
