@@ -33,6 +33,14 @@ Observed in the kernel suite against synthetic entity types:
   batch leaves no partial copies or progress; resume starts after the last
   completed batch. Earlier completed batches remain durable. A second complete
   run is a verified no-op when both sides still match the committed manifest.
+- Copier callbacks must keep the caller's transaction and the runner's owned
+  savepoints intact. The runner checks exact scope identities before later
+  writes, unwinds retained descendants on refusal, and writes no failure
+  receipt after losing an enclosing caller transaction. Adapters must never
+  commit or perform external transport; these checks cannot undo data that a
+  violating callback has already committed independently. A completed resume
+  receipt does not rerun reconciliation; whole-population coordination must
+  verify its existing copies separately or start a new run from the beginning.
 - Every source content property must have a marking (`public`, `internal`,
   `confidential`, `personal` or `financial`). An unmapped or invalid marking
   fails the run before any write and records a minimized `unmapped_marking`

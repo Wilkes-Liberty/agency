@@ -16,6 +16,17 @@ trait SyntheticCopierTrait {
   /**
    * {@inheritdoc}
    */
+  public function contentDigest(ContentEntityInterface $entity): string {
+    $digest = parent::contentDigest($entity);
+    if (\Drupal::hasService('agency_migrate_test.after_digest')) {
+      (\Drupal::service('agency_migrate_test.after_digest'))();
+    }
+    return $digest;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
   public function propertyMarkings(): array {
     return [
       'title' => 'public',
@@ -64,6 +75,9 @@ trait SyntheticCopierTrait {
    * {@inheritdoc}
    */
   public function loadSourceBatch(int $after_id, int $limit): array {
+    if (\Drupal::hasService('agency_migrate_test.before_source_batch')) {
+      (\Drupal::service('agency_migrate_test.before_source_batch'))();
+    }
     if ($this->state->get('agency_migrate_test.short_source_inventory')) {
       return $after_id > 0 ? [] : parent::loadSourceBatch(0, 1);
     }
