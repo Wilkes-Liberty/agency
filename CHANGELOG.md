@@ -14,6 +14,40 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   one monotonic stream per responsibility, with current authority and exact enclosing
   transaction checks. Default writers remain unchanged until explicitly composed
   with the complete table mapping and a qualified host fence.
+- Native activity append, authorized replay and operator correction preserve
+  original-input receipts, copied history, protected identity and prior revisions.
+  Explicit command composition retains default write refusal. Competing receipt
+  claims use the same transactional protocol on PostgreSQL and MySQL.
+
+  Explicit native opportunity stage movement preserves progression and holding
+  rules, requires current transition permission and commits required activity
+  with the opportunity revision. Final checks retain stage history, activity and
+  receipt evidence through all composed callbacks. Default writers stay disabled.
+- Add optional native person-contact create and update commands with current
+  actor and owner bindings, ordinary-field limits, revision checks and required
+  transactional evidence. Explicit composition must install the same instance
+  as the contact write guard; direct saves remain denied outside its operation.
+- Reuse commercial validation and save rules with the native split merge edge.
+  Require shared identity storage on the command connection, reject changed
+  transaction scopes and verify approved fields against stored base and revision
+  rows before commit. Keep successful creation observable if later cache cleanup
+  fails. No default writer, authority transfer or production fence is enabled.
+- Add explicitly composed native opportunity create/edit commands with current
+  policy, typed contact references and required transactional evidence.
+
+- Refuse unqualified native pipeline saves; preserve controlled state and verify
+  stored history, ordered fields and independent provider identities after callbacks.
+
+  Person edits now verify the selected preceding revision after callbacks.
+  Opportunity edits also freeze its numeric identity, so a retained callback
+  object cannot redirect history verification to another revision.
+- Add optional organization-contact create and update commands that save one
+  Organization root and matching private commerce revision atomically, with
+  separate access checks and required transactional evidence. Private labels
+  never automatically become shareable names. No default writer is enabled.
+- Preserve selected history and existing client bindings, reject incomplete
+  merge bindings, and verify stored root/component values before commit.
+  Share transaction and storage verification with person-contact commands.
 
 ### Changed
 - Allow explicitly enrolled shared-identity pipeline storage to participate in
