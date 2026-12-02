@@ -15,6 +15,20 @@ use Drupal\Core\KeyValueStore\DatabaseStorage;
  */
 function agency_migrate_schema(): array {
   return [
+    'agency_migrate_identity_reservation' => [
+      'description' => 'Shared source and target identity reservations retained through rollback overlap.',
+      'fields' => [
+        'domain' => ['type' => 'varchar_ascii', 'length' => 63, 'binary' => TRUE, 'not null' => TRUE],
+        'space' => ['type' => 'varchar_ascii', 'length' => 63, 'binary' => TRUE, 'not null' => TRUE],
+        'kind' => ['type' => 'varchar_ascii', 'length' => 8, 'binary' => TRUE, 'not null' => TRUE],
+        'operation' => ['type' => 'varchar_ascii', 'length' => 128, 'binary' => TRUE, 'not null' => TRUE],
+        'number' => ['type' => 'int', 'size' => 'big', 'not null' => TRUE],
+        'definition_digest' => ['type' => 'varchar_ascii', 'length' => 64, 'binary' => TRUE, 'not null' => TRUE],
+        'request_digest' => ['type' => 'varchar_ascii', 'length' => 64, 'binary' => TRUE, 'not null' => TRUE],
+      ],
+      'primary key' => ['domain', 'space', 'kind', 'operation'],
+      'unique keys' => ['number' => ['domain', 'space', 'kind', 'number']],
+    ],
     'agency_migrate_lineage' => [
       'description' => 'Maps each copied source record to its Agency counterpart.',
       'fields' => [
@@ -557,5 +571,16 @@ function agency_migrate_update_10006(): void {
         $schema->addField($table, $name, $definitions[$table]['fields'][$name]);
       }
     }
+  }
+}
+
+/**
+ * Creates empty shared identity reservations without enrolling any population.
+ */
+function agency_migrate_update_10007(): void {
+  $schema = \Drupal::database()->schema();
+  $table = 'agency_migrate_identity_reservation';
+  if (!$schema->tableExists($table)) {
+    $schema->createTable($table, agency_migrate_schema()[$table]);
   }
 }

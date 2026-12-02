@@ -58,6 +58,7 @@ abstract class MigrateKernelTestBase extends KernelTestBase {
     $this->installEntitySchema('agency_migrate_legacy_item');
     $this->installEntitySchema('agency_migrate_agency_item');
     $this->installSchema('agency_migrate', [
+      'agency_migrate_identity_reservation',
       'agency_migrate_lineage',
       'agency_migrate_run',
       'agency_migrate_outbox',
