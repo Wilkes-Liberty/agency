@@ -31,6 +31,61 @@ final readonly class PipelineProjection {
   }
 
   /**
+   * Returns per-root reconstruction metadata without business field values.
+   *
+   * Bindings contain only identities referenced by this root's source history.
+   * They are sorted independently of source encounter order for stable lineage.
+   */
+  public function lineageParts(): array {
+    $source = $this->inverse();
+    $parts = [];
+    foreach ($this->roots as $type => $roots) {
+      $parts[$type] = [];
+      $key = $type === 'agency_opportunity' ? 'opportunities' : 'activities';
+      $snapshots = array_column($source[$key], NULL, 'uuid');
+      foreach ($roots as $uuid => $root) {
+        $bindings = $contacts = [];
+        foreach ($snapshots[$uuid]['revisions'] as $revision) {
+          foreach ($root['source_layout']['fields'] as $name => $definition) {
+            if ($definition['type'] !== 'entity_reference') {
+              continue;
+            }
+            $provider = $definition['settings']['target_type'];
+            foreach ($revision['fields'][$name][$revision['langcode']] as $item) {
+              $id = $item['target_id'];
+              if ($id === NULL || $id === 0) {
+                continue;
+              }
+              $bindings[$provider][$id] = $this->bindings[$provider][$id];
+              if ($name === 'contact') {
+                $contacts[$id] = $this->contacts[$id];
+              }
+            }
+          }
+        }
+        ksort($bindings, SORT_STRING);
+        foreach ($bindings as &$identities) {
+          ksort($identities, SORT_NUMERIC);
+        }
+        unset($identities);
+        ksort($contacts, SORT_NUMERIC);
+        foreach ($root['revisions'] as &$revision) {
+          $revision['fields'] = array_fill_keys(array_keys($revision['fields']), []);
+        }
+        unset($revision);
+        $parts[$type][$uuid] = [
+          'version' => 1,
+          'scope' => $this->scope,
+          'mapping' => $root,
+          'bindings' => $bindings,
+          'contacts' => $contacts,
+        ];
+      }
+    }
+    return $parts;
+  }
+
+  /**
    * Replaces projected values with separately loaded native revision fields.
    *
    * Structural source metadata is retained; missing or additional roots and

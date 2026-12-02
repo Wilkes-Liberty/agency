@@ -11,9 +11,12 @@ use Drupal\agency_commercial\Storage\IdentityPreservingStorage;
 use Drupal\agency_commercial\PipelineMigration\PipelinePreflight;
 use Drupal\agency_commercial\PipelineMigration\PipelineHistory;
 use Drupal\agency_commercial\PipelineMigration\PipelineProjection;
+use Drupal\agency_commercial\PipelineMigration\PipelineLineageManifest;
+use Drupal\agency_migrate\LineageStore;
 use Drupal\agency_migrate\RevisionHistorySnapshot;
 use Drupal\agency_pipeline_source_test\SourceRecord;
 use Drupal\Core\Entity\ContentEntityStorageInterface;
+use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Database\Database;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -219,6 +222,53 @@ final class PipelineProjectionTest extends MigrateKernelTestBase {
       $this->assertSame($source, $copier->restore($projection)->inverse());
       $this->assertSame($source, $copier->restore($projection)->inverse());
       $this->assertSame(1, (int) $database->select('pipeline_copy_evidence')->countQuery()->execute()->fetchField());
+      $manifests = PipelineLineageManifest::create($projection);
+      $encoded = json_encode($manifests, JSON_THROW_ON_ERROR);
+      $this->assertStringNotContainsString('Revised synthetic opportunity', $encoded);
+      $this->assertStringNotContainsString('Retained text.', $encoded);
+      $this->assertArrayNotHasKey('crm_contact', $manifests['agency_activity'][$activity->uuid()]['pipeline_projection']['bindings']);
+      $lineage = $this->container->get('agency_migrate.lineage');
+      $this->assertInstanceOf(LineageStore::class, $lineage);
+      $retained = [];
+      foreach ($manifests as $type => $rows) {
+        $retained[$type] = [];
+        foreach ($rows as $uuid => $manifest) {
+          $sourceType = $manifest['pipeline_projection']['mapping']['source_type'];
+          $sourceRecord = $entities->getStorage($sourceType)->load($manifest['id']);
+          $targetRecord = $entities->getStorage($type)->load($manifest['id']);
+          $this->assertInstanceOf(ContentEntityInterface::class, $sourceRecord);
+          $this->assertInstanceOf(ContentEntityInterface::class, $targetRecord);
+          $lineage->record('synthetic-pipeline-copy', $sourceRecord, $targetRecord, hash('sha256', $encoded), $manifest);
+          $row = $lineage->bySource($sourceType, $manifest['id']);
+          $this->assertIsArray($row);
+          $retained[$type][$uuid] = $lineage->manifest($row);
+        }
+      }
+      $this->assertSame($manifests, $retained);
+      $readChecks = 0;
+      $readGuard = static function () use (&$readChecks): void {
+        $readChecks++;
+      };
+      $read = fn () => PipelineLineageManifest::reconstruct($retained, $scope, $copier, $readGuard);
+      $reconstructed = $read()->inverse();
+      $this->assertSame(2, $readChecks);
+      // Global binding order is metadata; business fields retain exact order.
+      $this->assertSame($source['opportunities'], $reconstructed['opportunities']);
+      $this->assertSame($source['activities'], $reconstructed['activities']);
+      $this->assertSame($manifests, PipelineLineageManifest::create($read()));
+      $denied = static function (): void {
+        throw new CommercialRefusal('synthetic_lineage_guard_denied');
+      };
+      $this->refused(fn () => PipelineLineageManifest::reconstruct($retained, $scope, $copier, $denied), 'synthetic_lineage_guard_denied');
+      $wrongScope = $scope;
+      $wrongScope['tenant'] = 'another-tenant';
+      $this->refused(fn () => PipelineLineageManifest::reconstruct($retained, $wrongScope, $copier, $readGuard), 'pipeline_lineage_mapping_invalid');
+      $altered = $retained;
+      $altered['agency_activity'][$activity->uuid()]['revisions'][(int) $activity->getRevisionId()]['digest'] = str_repeat('0', 64);
+      $this->refused(fn () => PipelineLineageManifest::reconstruct($altered, $scope, $copier, $readGuard), 'pipeline_lineage_drift');
+      $altered = $retained;
+      $altered['agency_activity'] = [];
+      $this->refused(fn () => PipelineLineageManifest::reconstruct($altered, $scope, $copier, $readGuard), 'pipeline_history_changed');
       $copiedRows = [];
       foreach (['agency_opportunity', 'agency_activity'] as $type) {
         $targetStorage = $entities->getStorage($type);
@@ -234,9 +284,14 @@ final class PipelineProjectionTest extends MigrateKernelTestBase {
       $extraRow['delta'] = 99;
       $database->insert('agency_opportunity__contact')->fields($extraRow)->execute();
       $this->refused(fn () => $copier->restore($projection), 'pipeline_history_conflict');
+      $this->refused($read, 'pipeline_history_changed');
       $extra->rollBack();
       $database->update('agency_activity_revision')->fields(['summary' => 'Substituted stored history'])->execute();
       $this->refused(fn () => $copier->restore($projection), 'pipeline_history_conflict');
+      $this->refused($read, 'pipeline_history_changed');
+      // Consistent base/history tampering passes SQL shape but not the digest.
+      $database->update('agency_activity')->fields(['summary' => 'Substituted stored history'])->execute();
+      $this->refused($read, 'pipeline_lineage_drift');
     }
     finally {
       $transaction->rollBack();
@@ -260,6 +315,7 @@ final class PipelineProjectionTest extends MigrateKernelTestBase {
       }
       TransactionScope::commit($publication);
       $this->assertSame($source, $copier->restore($projection)->inverse());
+      $this->assertSame($manifests, PipelineLineageManifest::create($read()));
     }
     finally {
       $retry->rollBack();

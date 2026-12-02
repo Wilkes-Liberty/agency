@@ -38,6 +38,36 @@ final class PipelineHistory {
   ) {}
 
   /**
+   * Reads a complete fenced population using retained structure, not values.
+   *
+   * The separate mandatory guard qualifies the retained lineage, actor, scope
+   * and all-writer exclusion. The caller owns rollback on any callback failure.
+   * Every stored row must round-trip through the registered field mapping.
+   */
+  public function read(PipelineProjection $mapping, \Closure $assertRead): PipelineProjection {
+    $boundary = $this->boundary();
+    $assertRead();
+    $boundary();
+    $tables = $this->plan($mapping, TRUE);
+    $boundary();
+    $stored = $this->stored($tables);
+    $result = $this->readFields($mapping, $stored);
+    $boundary();
+    $result->inverse();
+    $expected = $this->plan($result);
+    $boundary();
+    if (!$this->same($stored, $expected)) {
+      throw new CommercialRefusal('pipeline_history_changed');
+    }
+    $assertRead();
+    $boundary();
+    if (!$this->same($this->stored($tables), $stored)) {
+      throw new CommercialRefusal('pipeline_history_changed');
+    }
+    return $result;
+  }
+
+  /**
    * Returns an inverse-capable projection populated from actual stored fields.
    *
    * The enclosing copier retains source mappings and qualifies serials before
@@ -123,7 +153,7 @@ final class PipelineHistory {
   /**
    * Builds the entire shared and dedicated table plan before any insert.
    */
-  private function plan(PipelineProjection $projection): array {
+  private function plan(PipelineProjection $projection, bool $structureOnly = FALSE): array {
     $tables = [];
     if (array_keys($projection->records()) !== ['agency_opportunity', 'agency_activity']) {
       throw new CommercialRefusal('pipeline_history_layout_unreviewed');
@@ -160,6 +190,9 @@ final class PipelineHistory {
       }
       if (array_diff($mapping->getTableNames(), array_keys($tables)) !== []) {
         throw new CommercialRefusal('pipeline_history_layout_unreviewed');
+      }
+      if ($structureOnly) {
+        continue;
       }
       foreach ($roots as $root) {
         $rows = [];
