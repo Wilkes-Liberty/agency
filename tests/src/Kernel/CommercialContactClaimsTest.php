@@ -1,0 +1,116 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Drupal\Tests\agency\Kernel;
+
+use Drupal\agency_commercial\ContactClaims;
+use Drupal\agency_commercial\IntakeTransaction;
+use Drupal\KernelTests\KernelTestBase;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+
+/**
+ * Installed immutable source claims, current readers and caller rollback.
+ *
+ * @group agency
+ * @runTestsInSeparateProcesses
+ */
+#[Group('agency')]
+#[RunTestsInSeparateProcesses]
+final class CommercialContactClaimsTest extends KernelTestBase {
+
+  /**
+   * {@inheritdoc}
+   */
+  protected static $modules = [
+    'system', 'user', 'field', 'text', 'entity_test', 'agency',
+    'agency_commercial', 'agency_contact_merge_test',
+  ];
+
+  /**
+   * Refused sources write nothing; original claims survive retries unchanged.
+   */
+  public function testImmutableClaimsAndCallerRollback(): void {
+    $this->installEntitySchema('user');
+    $this->installEntitySchema('entity_test_rev');
+    $db = $this->container->get('database');
+    $db->schema()->createTable('synthetic_contact_claims', [
+      'fields' => [
+        'source_uuid' => ['type' => 'varchar', 'length' => 128, 'not null' => TRUE],
+        'contact_id' => ['type' => 'int', 'not null' => TRUE],
+        'claims' => ['type' => 'text', 'not null' => TRUE],
+        'created' => ['type' => 'int', 'not null' => TRUE],
+      ],
+      'primary key' => ['source_uuid'],
+    ]);
+    $manager = $this->container->get('entity_type.manager');
+    $storage = $manager->getStorage('entity_test_rev');
+    $contact = $storage->create([
+      'name' => 'Original',
+      'email_match_key' => 'person@example.test',
+      'mailbox_kind' => 'person',
+    ]);
+    $contact->save();
+    $claims = new ContactClaims($db, $manager, $this->container->get('datetime.time'), 'entity_test_rev', 'synthetic_contact_claims', 'name');
+    $this->assertNull($claims->fromSource(static fn () => NULL));
+    $this->assertNull($claims->fromSource(static fn () => ['token' => 'invalid', 'data' => ['email' => []]]));
+    $this->assertSame(0, (int) $db->select('synthetic_contact_claims', 'c')->countQuery()->execute()->fetchField());
+    $source = [
+      'token' => 'source-event:001',
+      'data' => ['email' => 'PERSON@example.test', 'name' => 'New claim', 'organization' => 'Example'],
+    ];
+    $result = $claims->fromSource(function () use ($db, &$source): array {
+      $this->assertTrue($db->inTransaction(), 'Host source locking shares the transaction.');
+      return $source;
+    });
+    $this->assertSame((int) $contact->id(), $result['contact_id']);
+    $original = $db->select('synthetic_contact_claims', 'c')->fields('c')->execute()->fetchAssoc();
+    $payload = json_decode($original['claims'], TRUE, flags: JSON_THROW_ON_ERROR);
+    $this->assertSame('PERSON@example.test', $payload['email_original']);
+    $this->assertSame('New claim', $payload['name']);
+    $this->assertTrue($payload['conflict']);
+    $source['data']['name'] = 'Different retry';
+    $this->assertSame($result, $claims->fromSource(static fn () => $source));
+    $this->assertSame($original, $db->select('synthetic_contact_claims', 'c')->fields('c')->execute()->fetchAssoc());
+    $transaction = $db->startTransaction();
+    $source['token'] = 'rolled-back';
+    $claims->fromSource(static fn () => $source);
+    $this->assertSame(2, (int) $db->select('synthetic_contact_claims', 'c')->countQuery()->execute()->fetchField());
+    IntakeTransaction::rollBack($db, $transaction);
+    unset($transaction);
+    $this->assertSame(1, (int) $db->select('synthetic_contact_claims', 'c')->countQuery()->execute()->fetchField());
+    $this->assertSame(1, (int) $storage->getQuery()->accessCheck(FALSE)->count()->execute());
+    $this->assertSame('Original', $storage->loadUnchanged($contact->id())->label());
+    $checks = 0;
+    $rows = $claims->read((int) $contact->id(), function () use (&$checks): void {
+      $checks++;
+    });
+    $this->assertSame(2, $checks);
+    $this->assertSame('source-event:001', $rows[0]['source_uuid']);
+    $this->assertSame('New claim', $rows[0]['name']);
+    try {
+      $claims->read((int) $contact->id(), static function (): void {
+        throw new AccessDeniedHttpException();
+      });
+      $this->fail('A denied reader must not receive claims.');
+    }
+    catch (AccessDeniedHttpException) {
+      $this->assertCount(1, $rows);
+    }
+    $checks = 0;
+    try {
+      $claims->read((int) $contact->id(), static function () use (&$checks): void {
+        if (++$checks === 2) {
+          throw new AccessDeniedHttpException();
+        }
+      });
+      $this->fail('Changed authority must not expose a completed read.');
+    }
+    catch (AccessDeniedHttpException) {
+      $this->assertSame(2, $checks);
+    }
+  }
+
+}
