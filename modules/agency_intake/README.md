@@ -40,3 +40,14 @@ state plus attempt when recording an outcome. A late worker cannot overwrite a
 newer claim or terminal result. It performs no transport or authorization.
 The caller retains source eligibility, quarantine, current policy, advisory
 locking and uncertain-delivery reconciliation. See [receipt storage](../../docs/OUTBOX_RECEIPTS.md).
+
+RequestDelivery owns the durable pending/final receipt and advisory-lock
+sequence for a mapped service request. The host supplies its existing
+key-value collection and lock prefix, fresh source/policy preparation, vendor
+creation and evidence callbacks. An uncertain transport outcome or a local
+failure after remote creation retains the receipt for reconciliation; a
+definitive rejection releases it for retry. Existing pending or final receipts
+never call create again, even after the advisory lease expires. Run this worker
+outside an enclosing database transaction so its claim survives remote work.
+It does not replace the outbox's dispatch identity or create a second intent.
+There is no default service, vendor credential or authorization grant.
