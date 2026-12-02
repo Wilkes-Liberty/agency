@@ -6,6 +6,35 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha22] - 2026-12-02
+
+### Added
+- Preserve original activity request fingerprints in native commercial custody.
+  Add guarded complete-population receipt copying with exact retry, callback
+  rollback and current readback, plus update and uninstall retention safeguards.
+- Preserve ordered person and organization contact identities on native
+  opportunities, including duplicate links and revision history. An additive
+  update installs the new field without rewriting existing opportunity values.
+  Identity verification, authorized writers and population copying remain separate.
+- Copy complete qualified pipeline histories into native current and revision
+  tables with exact SQL readback and source reconstruction. Required guards and
+  evidence remain inside an owned rollback boundary; retained child transactions,
+  changed history, extra dedicated rows and unreviewed physical layouts refuse.
+- Retain per-root pipeline reconstruction metadata and revision digests in the
+  common migration lineage format. Reconstruct complete native history from
+  guarded locking reads without retaining business field values, and refuse
+  changed, missing or additional stored rows and mismatched lineage.
+- Preflight complete pipeline histories into native Opportunity and Activity values
+  with explicit identity bindings and exact inverse reconstruction. This helper
+  does not persist records or change writer authority.
+
+### Changed
+- Widen native activity summaries and occurrence seconds to preserve full source
+  text and four-digit UTC years. The installed upgrade keeps existing current and
+  revision values unchanged, including nulls and pre-1970 timestamps. Occurrence
+  values now use signed 64-bit integer storage instead of the core timestamp field.
+- Add optional native CRM values, provider identities and revision author/log metadata with a guarded additive installed-data upgrade. Preserve existing histories and leave newly added values empty until explicitly supplied.
+
 ## [1.0.0-alpha21] - 2026-12-02
 
 ### Added
