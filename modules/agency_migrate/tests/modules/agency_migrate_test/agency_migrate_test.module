@@ -5,6 +5,7 @@
  * Synthetic types used only by agency_migrate kernel tests.
  */
 
+use Drupal\agency_migrate\SharedIdentityStorage;
 use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Entity\EntityTypeInterface;
 use Drupal\Core\Field\BaseFieldDefinition;
@@ -46,5 +47,32 @@ function agency_migrate_test_entity_base_field_info(EntityTypeInterface $entity_
 function agency_migrate_test_agency_migrate_agency_item_presave(ContentEntityInterface $entity): void {
   if (\Drupal::state()->get('agency_migrate_test.rewrite_map')) {
     $entity->set('data', [['tag' => 'rewritten']]);
+  }
+}
+
+/**
+ * Implements hook_ENTITY_TYPE_insert() for the synthetic target.
+ */
+function agency_migrate_test_agency_migrate_agency_item_insert(ContentEntityInterface $entity): void {
+  if (\Drupal::state()->get('agency_migrate_test.fail_shared_postsave')) {
+    throw new \TypeError('synthetic_late_write_failure');
+  }
+}
+
+/**
+ * Implements hook_entity_type_alter().
+ */
+function agency_migrate_test_entity_type_alter(array &$types): void {
+  if (!\Drupal::state()->get('agency_migrate_test.shared_identity_writers')) {
+    return;
+  }
+  foreach (['agency_migrate_legacy_item', 'agency_migrate_agency_item'] as $index => $type) {
+    $types[$type]->setHandlerClass('storage', SharedIdentityStorage::class);
+    $types[$type]->set('agency_shared_identity', [
+      'domain' => 'synthetic',
+      'space' => 'contacts',
+      'owner' => $type,
+      'states' => $index === 0 ? ['legacy', 'shadow'] : ['legacy', 'shadow', 'agency'],
+    ]);
   }
 }
