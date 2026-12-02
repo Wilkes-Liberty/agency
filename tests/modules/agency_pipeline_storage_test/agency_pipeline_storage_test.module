@@ -6,12 +6,23 @@
  */
 
 use Drupal\Core\Entity\EntityTypeInterface;
+use Drupal\Core\Field\BaseFieldDefinition;
 use Drupal\agency_commercial\NativePipelineFields;
 
 /**
  * Implements hook_entity_base_field_info_alter().
  */
 function agency_pipeline_storage_test_entity_base_field_info_alter(array &$fields, EntityTypeInterface $entity_type): void {
+  if ($entity_type->id() === 'agency_activity' && \Drupal::state()->get('agency_pipeline_storage_test.legacy_capacity', FALSE)) {
+    $fields['summary'] = BaseFieldDefinition::create('string')->setSetting('max_length', 255)->setRevisionable(TRUE);
+    $fields['occurred_at'] = BaseFieldDefinition::create('timestamp')->setRevisionable(TRUE);
+    foreach (['summary', 'occurred_at'] as $name) {
+      $fields[$name]->setName($name)->setTargetEntityTypeId('agency_activity')->setProvider('agency_commercial');
+    }
+  }
+  if ($entity_type->id() === 'agency_activity' && \Drupal::state()->get('agency_pipeline_storage_test.capacity_drift', FALSE)) {
+    $fields['occurred_at']->setSetting('unsigned', TRUE);
+  }
   if ($entity_type->id() === 'agency_opportunity' && \Drupal::state()->get('agency_pipeline_storage_test.legacy', FALSE)) {
     unset($fields['contact']);
   }

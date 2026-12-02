@@ -126,6 +126,13 @@ final class CommercialSchemaTest extends CommercialKernelTestBase {
    * Maps an ontology type onto the installed Drupal field type.
    */
   private function expectedStorageType(string $name, string $ontology_type): string {
+    // Native activity storage retains full source text and four-digit UTC years.
+    if ($name === 'summary') {
+      return 'string_long';
+    }
+    if ($name === 'occurred_at') {
+      return 'integer';
+    }
     if ($name === 'created' || $name === 'changed') {
       return $name;
     }

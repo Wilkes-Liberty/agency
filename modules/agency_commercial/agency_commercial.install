@@ -6,6 +6,7 @@
  */
 
 use Drupal\agency_commercial\Entity\Opportunity;
+use Drupal\agency_commercial\ActivityCapacityUpgrade;
 use Drupal\agency_commercial\PipelineStorageUpgrade;
 use Drupal\Core\Utility\UpdateException;
 
@@ -39,5 +40,17 @@ function agency_commercial_update_10002(): void {
     \Drupal::entityDefinitionUpdateManager(),
     \Drupal::entityTypeManager(),
     \Drupal::service('entity_field.manager'),
+  ))->apply();
+}
+
+/**
+ * Widens native activity summaries and epoch seconds without changing values.
+ */
+function agency_commercial_update_10003(): void {
+  (new ActivityCapacityUpgrade(
+    \Drupal::entityDefinitionUpdateManager(),
+    \Drupal::entityTypeManager(),
+    \Drupal::service('entity_field.manager'),
+    \Drupal::database(),
   ))->apply();
 }
