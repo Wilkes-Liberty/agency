@@ -251,8 +251,25 @@ final class NativeOrganizationStorageTest extends MigrateKernelTestBase {
       $this->refused(fn () => ContactLineageManifest::reconstruct($manifest, array_replace($scope, ['tenant' => 'other']), $reader), 'contact_lineage_mapping_invalid');
       $defaultReader = $this->container->get('agency_commercial_contacts.root_projection');
       $this->refused(fn () => ContactLineageManifest::reconstruct($manifest, $scope, $defaultReader), 'contact_projection_unqualified');
+      // Current loads use the base row. Revision-only reconstruction must not
+      // certify a different value from the one ordinary current readers see.
+      $field = $record['kind'] === 'person' ? 'label' : 'display_name';
+      foreach ([$record['type'], $record['type'] . '_revision'] as $table) {
+        $drift = $database->startTransaction();
+        $update = $database->update($table)->fields([$field => 'Changed current value'])->condition('id', $record['id']);
+        if (str_ends_with($table, '_revision')) {
+          $update->condition('revision_id', $record['default_revision_id']);
+        }
+        $update->execute();
+        $this->refused(fn () => $reader->read($record, $tenant), 'contact_projection_current_changed');
+        TransactionScope::rollBack($database, $drift);
+        unset($drift);
+        $this->assertSame($record, $reader->read($record, $tenant));
+      }
       $tamper = $database->startTransaction();
       if ($record['kind'] === 'person') {
+        $database->update('agency_commercial_contact')->fields(['label' => 'Changed native value'])
+          ->condition('id', $record['id'])->execute();
         $database->update('agency_commercial_contact_revision')->fields(['label' => 'Changed native value'])
           ->condition('revision_id', $record['default_revision_id'])->execute();
       }
