@@ -30,8 +30,11 @@ called. The adapter must not commit, replace or escape the owned transaction.
   period. Interval entries must fit by their actual UTC start/end; duration-only
   entries use their display work date. Review requires separate explicit permission and an accepted reviewer
   assignment on that engagement. Self-review, stale pins and terminal changes
-  refuse. Entries and the submission transition together. Bulk review across
-  submissions and statement issuance are not implemented by this service.
+  refuse. Entries and the submission transition together. `reviewSubmissions`
+  accepts up to 25 distinct inspected submissions and preflights every revision,
+  assignment and entry pin before writing. A stale item, overlapping pin or
+  evidence failure rolls back the entire batch. Statement issuance remains
+  outside this service.
 
 Every command owns its root transaction and a durable shared writer lock. Retry
 receipts are scoped to current account, operation and opaque key, with tenant

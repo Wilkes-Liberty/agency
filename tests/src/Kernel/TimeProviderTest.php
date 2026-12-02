@@ -230,6 +230,7 @@ final class TimeProviderTest extends KernelTestBase {
     $environment->pendingEntry = 0;
     self::assertSame(61, $commands->readEntry($pending['id'])['seconds']);
     $submissionStorage = $this->container->get('entity_type.manager')->getStorage('agency_time_submission');
+    self::assertInstanceOf(RevisionableStorageInterface::class, $submissionStorage);
     $submittedRecord = $submissionStorage->load($submission['id']);
     self::assertInstanceOf(TimeRecord::class, $submittedRecord);
     $pinned = $submittedRecord->get('entry_revisions')->value;
@@ -255,6 +256,63 @@ final class TimeProviderTest extends KernelTestBase {
     self::assertInstanceOf(TimeRecord::class, $reviewedRecord);
     self::assertSame($pinned, $reviewedRecord->get('entry_revisions')->value);
     self::assertSame('accepted', $reviewedRecord->get('status')->value);
+    // A late bulk conflict must not partially approve the earlier submission.
+    $environment->uid = (int) $people['contributor']->id();
+    $bulkEntry = $commands->createEntry('bulk-entry-0001', $offer['id'], $input);
+    $bulkSubmission = $commands->submitTime('bulk-submit-001', $offer['id'], $start, $start + 86400, [
+      ['id' => $bulkEntry['id'], 'revision' => $bulkEntry['revision']],
+    ]);
+    $foreignEntry = $commands->createEntry('bulk-entry-0002', $secondOffer['id'], $input);
+    $foreignSubmission = $commands->submitTime('bulk-submit-002', $secondOffer['id'], $start, $start + 86400, [
+      ['id' => $foreignEntry['id'], 'revision' => $foreignEntry['revision']],
+    ]);
+    $environment->uid = (int) $people['reviewer']->id();
+    $bulkPins = [
+      ['id' => $intervalSubmission['id'], 'revision' => $intervalSubmission['revision']],
+      ['id' => $bulkSubmission['id'], 'revision' => $bulkSubmission['revision']],
+    ];
+    $beforeBulk = [];
+    foreach ([
+      'agency_time_submission', 'agency_time_submission_revision',
+      'agency_time_entry', 'agency_time_entry_revision',
+      'agency_time_command', 'time_proof_evidence',
+    ] as $table) {
+      $beforeBulk[$table] = $db->select($table, 'r')->fields('r')->execute()->fetchAll();
+    }
+    $stalePins = $bulkPins;
+    $stalePins[1]['revision']++;
+    $this->refuses(fn() => $commands->reviewSubmissions('bulk-review-001', $stalePins, TRUE), ConflictHttpException::class);
+    $foreignPins = [
+      $bulkPins[0],
+      ['id' => $foreignSubmission['id'], 'revision' => $foreignSubmission['revision']],
+    ];
+    $this->refuses(fn() => $commands->reviewSubmissions('bulk-review-001', $foreignPins, TRUE), AccessDeniedHttpException::class);
+    foreach ([[], [$bulkPins[0], $bulkPins[0]], array_fill(0, 26, $bulkPins[0])] as $invalidPins) {
+      $this->refuses(fn() => $commands->reviewSubmissions('bulk-review-001', $invalidPins, TRUE), \InvalidArgumentException::class);
+    }
+    $environment->failReviewNumber = 2;
+    $this->refuses(fn() => $commands->reviewSubmissions('bulk-review-001', $bulkPins, TRUE), TimeProviderEvidenceFailure::class);
+    $environment->failReviewNumber = 0;
+    foreach ($beforeBulk as $table => $rows) {
+      self::assertEquals($rows, $db->select($table, 'r')->fields('r')->execute()->fetchAll(), $table . ' must remain unchanged after bulk refusal');
+    }
+    $bulkReviewed = $commands->reviewSubmissions('bulk-review-001', $bulkPins, TRUE);
+    self::assertCount(2, $bulkReviewed);
+    self::assertSame($bulkReviewed, $commands->reviewSubmissions('bulk-review-001', $bulkPins, TRUE));
+    $this->refuses(fn() => $commands->reviewSubmissions('bulk-review-001', $bulkPins, FALSE), ConflictHttpException::class);
+    foreach ($bulkPins as $pin) {
+      $submissionStorage->resetCache([$pin['id']]);
+      $currentSubmission = $submissionStorage->load($pin['id']);
+      $priorSubmission = $submissionStorage->loadRevision($pin['revision']);
+      self::assertInstanceOf(TimeRecord::class, $currentSubmission);
+      self::assertInstanceOf(TimeRecord::class, $priorSubmission);
+      self::assertSame('accepted', $currentSubmission->get('status')->value);
+      self::assertSame('submitted', $priorSubmission->get('status')->value);
+    }
+    $reviewerPermissions = $environment->permissions[$environment->uid];
+    $environment->permissions[$environment->uid] = ['participate'];
+    $this->refuses(fn() => $commands->reviewSubmissions('bulk-review-001', $bulkPins, TRUE), AccessDeniedHttpException::class);
+    $environment->permissions[$environment->uid] = $reviewerPermissions;
     foreach (['manager', 'other', 'foreign'] as $name) {
       $environment->uid = (int) $people[$name]->id();
       $this->refuses(fn() => $commands->readEntry($entry['id']), AccessDeniedHttpException::class);
@@ -263,7 +321,7 @@ final class TimeProviderTest extends KernelTestBase {
     $people['contributor']->block()->save();
     $this->refuses(fn() => $commands->createEntry('entry-key-0001', $offer['id'], $input), AccessDeniedHttpException::class);
     $evidence = $db->select('time_proof_evidence', 'e')->fields('e', ['metadata'])->execute()->fetchCol();
-    self::assertCount(24, $evidence);
+    self::assertCount(34, $evidence);
     self::assertStringNotContainsString('Private source prose', implode('', $evidence));
     self::assertStringNotContainsString('seconds', implode('', $evidence));
     self::assertNotEmpty($this->container->get('agency.recovery_uninstall_validator')->validate('agency_engagement'));
@@ -307,6 +365,11 @@ final class TimeProviderEnvironment implements TimeEnvironmentInterface {
    * Injects an evidence failure after its database insert.
    */
   public bool $failEvidence = FALSE;
+
+  /**
+   * Fails on a later reviewed submission to prove whole-batch rollback.
+   */
+  public int $failReviewNumber = 0;
 
   /**
    * Injects an unexpected record rewrite from the evidence callback.
@@ -394,6 +457,12 @@ final class TimeProviderEnvironment implements TimeEnvironmentInterface {
       $submission = $this->entities->getStorage('agency_time_submission')->load($this->pendingSubmission);
       if ($submission instanceof TimeRecord) {
         $submission->set('entry_revisions', '[]');
+      }
+    }
+    if ($operation === 'submission_reviewed' && $this->failReviewNumber > 0) {
+      $this->failReviewNumber--;
+      if ($this->failReviewNumber === 0) {
+        throw new TimeProviderEvidenceFailure('Later review evidence is unavailable.');
       }
     }
     if ($this->failEvidence) {

@@ -3063,6 +3063,24 @@ actions:
     evidence: *native_time_evidence
     idempotency_key: *native_time_idempotency
     reduces_access: false
+  - id: reviewSubmissions
+    target_type: TimeSubmission
+    status: implemented
+    slice: S4
+    owning_service: agency_engagement.time
+    input_schema:
+      type: object
+    validation_rules:
+      - Require independent accepted reviewer assignments and explicit permission for every inspected submission; preflight up to 25 distinct versions and all entry pins before any writes.
+      - Current identity and authority are checked under an owned transaction before retry and after callbacks.
+    permission:
+      id: agency_engagement.environment.review
+      kind: entitled_principal
+      notes: Explicit TimeEnvironmentInterface authority; no Discovery entitlement or implicit Drupal role grants this capability.
+    approval_rule: null
+    evidence: *native_time_evidence
+    idempotency_key: *native_time_idempotency
+    reduces_access: false
   - id: acceptTimeSubmission
     target_type: TimeSubmission
     status: proposed
