@@ -20,7 +20,13 @@ Map `opportunity_type`, `identity_type`, `profile_type`, `profile_bundle`,
 `profile_owner_field`, `account_field`, `registry_table`, `document_type`,
 `document_bundle`, `document_published_field`, `document_kind_field`,
 `document_file_field`, `tax_field` and `po_field` explicitly. The opportunity
-exposes stage, won_client, sow_document and sow_revision. Revisioned profile,
+exposes stage and won_client. Document fields default to sow_document and
+sow_revision; optional opportunity_document_field and
+opportunity_document_revision_field map different installed names. Native
+opportunities map these to document and document_revision. Provider references
+must match the configured document type and current document UUID, in addition
+to the numeric ID. When won_client_uuid is present, it must match the current
+identity UUID; an empty or changed value refuses qualification. Revisioned profile,
 opportunity and document storage is required to preserve the digest contract.
 The registry exposes profile_uuid, canonical_number and nullable retired_at.
 File storage implements Drupal's FileInterface. Map the required billing fields
@@ -56,3 +62,11 @@ ambiguous or incomplete profile, retired/mismatched account, unowned/stale or
 unpublished/wrong-kind agreement, inaccessible/temporary/public/missing file,
 stale entity caches and an independent source writer. Real SQL entities and
 private files are used, with current identity/file adapters supplied explicitly.
+
+### Native-reference qualification cases
+
+Before transferring callers, verify that an explicitly mapped native document
+reference produces the same evidence as the preserved source fields. Refuse a
+wrong provider type, mismatched document UUID, mismatched client UUID or stale
+mapped document revision. A matching numeric ID alone must not qualify a native
+provider reference. Existing source-field callers must retain their digest.

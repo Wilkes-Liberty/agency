@@ -78,6 +78,10 @@ final class CommercialBillingEvidenceTest extends KernelTestBase {
    */
   private bool $owned = TRUE;
   /**
+   * Explicit document-field mapping for native reference qualification.
+   */
+  private bool $nativeReferences = FALSE;
+  /**
    * Current configured review policy.
    */
   private array $policy = ['enabled' => TRUE, 'policy_version' => 'synthetic-v1'];
@@ -116,6 +120,7 @@ final class CommercialBillingEvidenceTest extends KernelTestBase {
     $this->opportunity = EntityTestRev::create([
       'stage' => 'won',
       'won_client' => $this->client->id(),
+      'won_client_uuid' => $this->client->uuid(),
       'sow_document' => $this->document->id(),
       'sow_revision' => $this->document->getRevisionId(),
     ]);
@@ -151,6 +156,34 @@ final class CommercialBillingEvidenceTest extends KernelTestBase {
     $this->assertNotSame($facts['token'], $this->facts()['token']);
     unlink('private://signed.txt');
     $this->refused('bytes');
+  }
+
+  /**
+   * Mapped references preserve evidence and refuse numeric-ID substitutions.
+   */
+  public function testNativeDocumentReferences(): void {
+    $reference = [
+      'target_type' => 'entity_test_rev',
+      'target_id' => $this->document->id(),
+      'target_uuid' => $this->document->uuid(),
+    ];
+    $this->opportunity->set('native_document', $reference)
+      ->set('native_revision', $this->document->getRevisionId())->save();
+    $source = $this->facts();
+    $this->nativeReferences = TRUE;
+    $this->assertSame($source, $this->facts());
+    foreach (['target_type' => 'user', 'target_uuid' => $this->client->uuid()] as $key => $value) {
+      $this->opportunity->set('native_document', array_replace($reference, [$key => $value]))->save();
+      $this->refused('document reference');
+    }
+    $this->opportunity->set('native_document', $reference)
+      ->set('native_revision', 0)->save();
+    $this->refused('client-owned');
+    $this->opportunity->set('native_revision', $this->document->getRevisionId())
+      ->set('won_client_uuid', $this->document->uuid())->save();
+    $this->refused('identity reference');
+    $this->opportunity->set('won_client_uuid', NULL)->save();
+    $this->refused('identity reference');
   }
 
   /**
@@ -338,7 +371,10 @@ final class CommercialBillingEvidenceTest extends KernelTestBase {
       'document_file_field' => 'document_file',
       'tax_field' => 'tax_id',
       'po_field' => 'po_number',
-    ], ['account_number', 'legal_name'], fn(): array => $this->policy,
+    ] + ($this->nativeReferences ? [
+      'opportunity_document_field' => 'native_document',
+      'opportunity_document_revision_field' => 'native_revision',
+    ] : []), ['account_number', 'legal_name'], fn(): array => $this->policy,
       fn(): bool => $this->eligible,
       fn(): array => $this->owned ? [[
         'target_id' => $this->document->id(),
