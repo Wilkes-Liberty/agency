@@ -134,3 +134,13 @@ Persistence cannot replace reviewed field values or identity; ordinary Drupal
 empty-item cleanup and revision metadata changes are accepted. No external effect
 belongs in these callbacks. Historical source copying and native commercial contact
 storage are separate responsibilities.
+
+## Exact contact lookup
+
+`ContactLookup` projects exact email matches from an explicitly supplied contact
+storage type. Duplicate keys and role mailboxes never authorize an opportunity
+or marketing; dotless suggestions remain review hints and select no contact.
+Merged losers are excluded. The reader refreshes entity caches before evaluating
+current restrictions and portal-link metadata. This internal reader grants no
+transport permission, creates no records and binds no principal. The host keeps
+source submission validation, immutable claim capture and authorized review UI.
