@@ -75,6 +75,15 @@ final class ContactRootProjection {
       if ($actual !== $expected || !isset($history[(int) $base['revision_id']])) {
         throw new \LogicException('contact_projection_history_changed');
       }
+      // Core reads current values from the base table. Do not hide drift by
+      // overlaying the selected revision before checking their shared fields.
+      $baseValues = $this->values($tableMap, $tables[0], $base);
+      $currentValues = $this->values($tableMap, $tables[1], $history[(int) $base['revision_id']]);
+      foreach (array_intersect_key($baseValues, $currentValues) as $name => $value) {
+        if ($value !== $currentValues[$name]) {
+          throw new \LogicException('contact_projection_current_changed');
+        }
+      }
       $components = $mapping['kind'] === 'organization' ? $this->componentRows($mapping['uuid']) : [];
       if ($mapping['kind'] === 'organization' && array_diff(array_map('intval', array_keys($components)), $expected) !== []) {
         throw new \LogicException('contact_projection_history_changed');
@@ -85,7 +94,7 @@ final class ContactRootProjection {
       // SQL order establishes the revision set, not the reviewed source order.
       foreach (array_keys($mapping[$key]) as $vid) {
         $row = $history[$vid];
-        $values = array_replace($this->values($tableMap, $tables[0], $base), $this->values($tableMap, $tables[1], $row));
+        $values = array_replace($baseValues, $this->values($tableMap, $tables[1], $row));
         $entity = $storage->create($values);
         if (!$entity instanceof ContentEntityInterface || (int) $entity->id() !== $mapping['id']
           || (int) $entity->getRevisionId() !== (int) $vid || $entity->uuid() !== $mapping['uuid']

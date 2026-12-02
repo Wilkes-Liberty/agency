@@ -75,7 +75,10 @@ and current authority; the separate restoration guard still requires the exact
 complete preflight values before a write. Both root and commerce access apply.
 
 Missing or extra revisions, tenant/identity changes, disclosed private Organization
-names and changes during authorization callbacks refuse. A changed stored business
+names and changes during authorization callbacks refuse. Shared fields in the
+current base row must agree with the selected revision before reconstruction;
+overlaying revision fields cannot conceal a different current value.
+A changed stored business
 value appears in the returned projection so the caller's exact comparison fails.
 Durable source-map custody, lineage and complete inverse orchestration
 remain separate work; this internal reader is not a public contact API.
