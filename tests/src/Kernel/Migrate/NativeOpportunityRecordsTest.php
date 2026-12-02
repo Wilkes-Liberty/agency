@@ -10,6 +10,7 @@ use Drupal\agency_commercial\RecordValidation;
 use Drupal\agency_commercial_contacts\ContactRecords;
 use Drupal\agency_commercial_contacts\OrganizationRecords;
 use Drupal\agency_migrate\SharedIdentityAllocator;
+use Drupal\agency_migrate\SharedIdentityStorage;
 use Drupal\Core\Entity\ContentEntityInterface;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -106,35 +107,37 @@ final class NativeOpportunityRecordsTest extends MigrateKernelTestBase {
       'target_id' => $organization->id(),
       'target_uuid' => $organization->uuid(),
     ];
-    $privateDeniedUuid = NULL;
-    $privateSeen = NULL;
-    $allowed = TRUE;
-    $privateAllowed = TRUE;
-    $rootAllowed = TRUE;
-    $onEvidence = NULL;
-    $onAuthorize = NULL;
+    $policy = (object) [
+      'privateDeniedUuid' => NULL,
+      'privateSeen' => NULL,
+      'allowed' => TRUE,
+      'privateAllowed' => TRUE,
+      'rootAllowed' => TRUE,
+      'onEvidence' => NULL,
+      'onAuthorize' => NULL,
+    ];
     $writer = new OpportunityRecords($database, $manager, $this->container->get('current_user'), $tenant,
-      function (Opportunity $record, $actor, bool $agent) use (&$allowed, &$onAuthorize): bool {
-        if ($onAuthorize !== NULL) {
-          $onAuthorize($record);
+      function (Opportunity $record, $actor, bool $agent) use ($policy): bool {
+        if ($policy->onAuthorize !== NULL) {
+          ($policy->onAuthorize)($record);
         }
-        return $allowed && !$agent && (int) $actor->id() === (int) $this->operator->id();
+        return $policy->allowed && !$agent && (int) $actor->id() === (int) $this->operator->id();
       },
-      static function () use (&$rootAllowed): bool {
-        return $rootAllowed;
+      static function () use ($policy): bool {
+        return $policy->rootAllowed;
       },
-      static function ($root, $commerce) use (&$privateAllowed, &$privateDeniedUuid, &$privateSeen): bool {
+      static function ($root, $commerce) use ($policy): bool {
         if ($commerce !== NULL) {
-          $privateSeen = $commerce;
+          $policy->privateSeen = $commerce;
         }
-        return $privateAllowed && $root->uuid() !== $privateDeniedUuid;
+        return $policy->privateAllowed && $root->uuid() !== $policy->privateDeniedUuid;
       },
       static fn($owner): bool => $owner->isActive(),
       static function (): void {},
-      static function (Opportunity $record) use ($database, &$onEvidence): void {
+      static function (Opportunity $record) use ($database, $policy): void {
         $database->insert('pipeline_command_evidence')->fields(['uuid' => $record->uuid()])->execute();
-        if ($onEvidence !== NULL) {
-          $onEvidence($record);
+        if ($policy->onEvidence !== NULL) {
+          ($policy->onEvidence)($record);
         }
       }, ['agency_migrate_legacy_item']);
     $values = [
@@ -147,23 +150,24 @@ final class NativeOpportunityRecordsTest extends MigrateKernelTestBase {
       'external_keys' => ['EX-02', 'EX-01'],
     ];
     $storage = $manager->getStorage('agency_opportunity');
+    $this->assertInstanceOf(SharedIdentityStorage::class, $storage);
     $this->refused(fn() => $writer->create($values), 'pipeline_writer_unqualified');
     $this->container->set('agency_commercial.pipeline_write_guard', $writer);
     $this->refused(fn() => $storage->create($values)->save(), 'pipeline_writer_unqualified');
     $this->refused(fn() => $writer->create($values + ['stage' => 'won']), 'pipeline_field_not_editable');
-    $allowed = FALSE;
+    $policy->allowed = FALSE;
     $this->refused(fn() => $writer->create($values), 'pipeline_access_denied');
-    $allowed = TRUE;
+    $policy->allowed = TRUE;
     $this->refused(fn() => $writer->create($values, TRUE), 'pipeline_access_denied');
-    $rootAllowed = FALSE;
+    $policy->rootAllowed = FALSE;
     $this->refused(fn() => $writer->create($values), 'pipeline_root_reference_denied');
-    $rootAllowed = TRUE;
-    $privateAllowed = FALSE;
+    $policy->rootAllowed = TRUE;
+    $policy->privateAllowed = FALSE;
     $this->refused(fn() => $writer->create($values), 'pipeline_private_reference_denied');
-    $privateAllowed = TRUE;
-    $privateDeniedUuid = $organization->uuid();
+    $policy->privateAllowed = TRUE;
+    $policy->privateDeniedUuid = $organization->uuid();
     $this->refused(fn() => $writer->create($values), 'pipeline_private_reference_denied');
-    $privateDeniedUuid = NULL;
+    $policy->privateDeniedUuid = NULL;
     $this->container->set('agency_migrate_test.opportunity_create', static function (ContentEntityInterface $record): void {
       $record->set('first_touch', 'Uncontrolled attribution');
     });
@@ -172,16 +176,18 @@ final class NativeOpportunityRecordsTest extends MigrateKernelTestBase {
     $record = $writer->create($values);
     $id = (int) $record->id();
     $revision = (int) $record->getRevisionId();
-    $this->assertIsArray($privateSeen);
-    $this->assertStringContainsString('Private organization label', json_encode($privateSeen, JSON_THROW_ON_ERROR));
+    $this->assertIsArray($policy->privateSeen);
+    $this->assertStringContainsString('Private organization label', json_encode($policy->privateSeen, JSON_THROW_ON_ERROR));
     $this->assertSame('inbound', $record->get('stage')->value);
     $this->assertTrue($record->get('amount')->isEmpty());
     $this->assertSame($this->operator->uuid(), $record->get('owner_uuid')->value);
     $this->assertSame($this->operator->uuid(), $record->get('revision_user_uuid')->value);
     $reloaded = $storage->loadUnchanged($id);
+    $this->assertInstanceOf(Opportunity::class, $reloaded);
     $this->assertSame([$second->uuid(), $organization->uuid(), $first->uuid()], array_column($reloaded->get('contact')->getValue(), 'target_uuid'));
     $this->assertSame(['EX-02', 'EX-01'], array_column($reloaded->get('external_keys')->getValue(), 'value'));
     $provider = $manager->getStorage('agency_migrate_legacy_item')->create(['title' => 'Independent document']);
+    $this->assertInstanceOf(ContentEntityInterface::class, $provider);
     $provider->save();
     $documentColumns = $storage->getTableMapping()->getColumnNames('document');
     $seed = [
@@ -197,9 +203,13 @@ final class NativeOpportunityRecordsTest extends MigrateKernelTestBase {
     }
     $updated = $writer->update($id, $revision, ['title' => 'Corrected title', 'external_keys' => ['EX-03']]);
     $this->assertGreaterThan($revision, (int) $updated->getRevisionId());
-    $this->assertSame('12.30', $storage->loadUnchanged($id)->get('amount')->value);
-    $this->assertSame('Synthetic opportunity', $storage->loadRevision($revision)->get('title')->value);
-    $this->assertSame(['EX-02', 'EX-01'], array_column($storage->loadRevision($revision)->get('external_keys')->getValue(), 'value'));
+    $reloaded = $storage->loadUnchanged($id);
+    $this->assertInstanceOf(Opportunity::class, $reloaded);
+    $this->assertSame('12.30', $reloaded->get('amount')->value);
+    $historical = $storage->loadRevision($revision);
+    $this->assertInstanceOf(Opportunity::class, $historical);
+    $this->assertSame('Synthetic opportunity', $historical->get('title')->value);
+    $this->assertSame(['EX-02', 'EX-01'], array_column($historical->get('external_keys')->getValue(), 'value'));
     $this->refused(fn() => $writer->update($id, $revision, ['title' => 'Stale']), 'This record changed');
     $this->refused(fn() => $updated->save(), 'pipeline_writer_unqualified');
     $this->refused(fn() => $writer->create(['next_action_at' => '2027-02-30T09:00:00'] + $values), 'date');
@@ -209,57 +219,59 @@ final class NativeOpportunityRecordsTest extends MigrateKernelTestBase {
     $linked = $writer->create(['previous_opportunity' => $id] + $values);
     $this->assertSame($record->uuid(), $linked->get('previous_opportunity_uuid')->value);
     $before = $this->counts();
-    $onEvidence = static function (): void {
+    $policy->onEvidence = static function (): void {
       throw new \LogicException('synthetic_evidence_failed');
     };
     $this->refused(fn() => $writer->create($values), 'synthetic_evidence_failed');
-    $onEvidence = NULL;
+    $policy->onEvidence = NULL;
     $this->assertSame($before, $this->counts());
     $outer = $database->startTransaction();
     $writer->update($id, (int) $updated->getRevisionId(), ['title' => 'Caller rolled back']);
     $outer->rollBack();
     unset($outer);
-    $this->assertSame('Corrected title', $storage->loadUnchanged($id)->get('title')->value);
+    $reloaded = $storage->loadUnchanged($id);
+    $this->assertInstanceOf(Opportunity::class, $reloaded);
+    $this->assertSame('Corrected title', $reloaded->get('title')->value);
     $this->assertSame($before, $this->counts());
-    $onAuthorize = static fn(Opportunity $record) => $record->set('stage', 'won');
+    $policy->onAuthorize = static fn(Opportunity $record) => $record->set('stage', 'won');
     $this->refused(fn() => $writer->create($values), 'contact_callback_changed');
-    $onAuthorize = fn() => $writer->create($values);
+    $policy->onAuthorize = fn() => $writer->create($values);
     $this->refused(fn() => $writer->create($values), 'contact_writer_reentrant');
-    $onAuthorize = NULL;
+    $policy->onAuthorize = NULL;
     $this->container->set('agency_migrate_test.opportunity_presave', static function (ContentEntityInterface $record): void {
       $record->set('stage', 'won');
     });
     $this->refused(fn() => $writer->create($values), 'contact_storage_changed');
     $this->container->set('agency_migrate_test.opportunity_presave', static function (): void {});
-    $onEvidence = static function (Opportunity $record) use ($database): void {
+    $policy->onEvidence = static function (Opportunity $record) use ($database): void {
       $database->update('agency_opportunity__external_keys')->fields(['external_keys_value' => 'CHANGED'])
         ->condition('entity_id', $record->id())->condition('delta', 0)->execute();
     };
     $this->refused(fn() => $writer->create($values), 'contact_storage_changed');
-    $onEvidence = static function () use ($database, $updated): void {
+    $policy->onEvidence = static function () use ($database, $updated): void {
       $database->update('agency_opportunity_revision')->fields(['title' => 'Changed old history'])
         ->condition('revision_id', $updated->getRevisionId())->execute();
     };
     // The command preserves the selected predecessor, not all history.
     $this->refused(fn() => $writer->update($id, (int) $updated->getRevisionId(), ['title' => 'History mutation']), 'contact_storage_changed');
-    $onEvidence = static function () use ($database, $provider, $tenant): void {
+    $policy->onEvidence = static function () use ($database, $provider, $tenant): void {
       $database->update('agency_migrate_legacy_item')->fields(['uuid' => $tenant])
         ->condition('id', $provider->id())->execute();
     };
     $this->refused(fn() => $writer->update($id, (int) $updated->getRevisionId(), ['title' => 'Provider mutation']), 'pipeline_provider_identity_changed');
     $this->assertSame($provider->uuid(), $database->select('agency_migrate_legacy_item')->fields('agency_migrate_legacy_item', ['uuid'])
       ->condition('id', $provider->id())->execute()->fetchField());
-    $onEvidence = static function () use ($database, $provider): void {
+    $policy->onEvidence = static function () use ($database, $provider): void {
       $database->update('agency_migrate_legacy_item_revision')->fields(['id' => 99999])
         ->condition('revision_id', $provider->getRevisionId())->execute();
     };
     $this->refused(fn() => $writer->update($id, (int) $updated->getRevisionId(), ['title' => 'Provider revision mutation']), 'pipeline_provider_identity_changed');
-    $onEvidence = static function () use ($database, $organization): void {
+    $policy->onEvidence = static function () use ($database, $organization): void {
       $database->update('agency_organization_commerce')->fields(['label_value' => 'Changed private label'])
         ->condition('organization_uuid', $organization->uuid())->execute();
     };
     $this->refused(fn() => $writer->create($values), 'pipeline_reference_changed');
-    $onEvidence = NULL;
+    $policy->onEvidence = NULL;
     $this->assertSame($before, $this->counts());
   }
 
