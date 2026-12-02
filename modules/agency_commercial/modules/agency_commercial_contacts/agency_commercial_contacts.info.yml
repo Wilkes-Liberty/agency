@@ -1,0 +1,14 @@
+name: Agency Commercial Contacts
+type: module
+description: 'Private revisioned person-shaped commercial contacts with qualified shared identity allocation.'
+core_version_requirement: ^10.6 || ^11.3
+package: Agency
+dependencies:
+  - agency:agency_commercial
+  - agency:agency_organization
+  - agency:agency_migrate
+  - drupal:user
+  - drupal:telephone
+  - drupal:options
+  - address:address
+  - telephone_validation:telephone_validation

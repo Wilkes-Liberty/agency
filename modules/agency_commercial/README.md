@@ -5,7 +5,7 @@ records exist. There are no routes, forms, Views or menu links.
 
 Ratified source, stage, restriction and activity labels live on
 Vocabulary. TYPES lists agency_opportunity and agency_activity only;
-Agency has no contact entity type. ToolOperations adapts named inputs
+Optional commercial contacts register a separate private root; they do not join this generic record/search surface. ToolOperations adapts named inputs
 to a payload that preserves omissions and retry keys. Unknown inputs
 fail closed without dumping caller payload. Search metadata indexes
 opportunity and activity through an explicit projection. It does not
@@ -167,3 +167,10 @@ handler. The factory preserves field storage, validation, vocabulary, widgets
 and read-only attribution; it does not classify contacts, copy history or
 register a native provider. `build()` remains the narrow typed email, phone and
 address contract for existing storage upgrades.
+
+## Optional private contact roots
+
+[Agency Commercial Contacts](modules/agency_commercial_contacts/README.md)
+registers person-shaped commercial storage separately from the workforce
+Organization root. Both require qualified shared identity allocation and deny
+writes by default. Historical copying and native business commands remain open.

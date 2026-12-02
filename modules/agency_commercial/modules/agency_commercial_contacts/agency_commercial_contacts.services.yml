@@ -1,0 +1,3 @@
+services:
+  agency_commercial_contacts.write_guard:
+    class: Drupal\agency_commercial_contacts\UnavailableContactWriter
