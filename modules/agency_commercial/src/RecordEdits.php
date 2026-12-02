@@ -50,12 +50,15 @@ final class RecordEdits {
     $definition = $this->entities->getDefinition($type);
     $table = $definition->getBaseTable();
     $idKey = $definition->getKey('id');
-    if (!$table || !$idKey || !$definition->getKey('revision') || !$definition->getRevisionTable()) {
+    $uuidKey = $definition->getKey('uuid');
+    $revisionKey = $definition->getKey('revision');
+    if (!$table || !$idKey || !$uuidKey || !$revisionKey || !$definition->getRevisionTable()) {
       throw new \LogicException('Record edits require revisioned SQL content storage.');
     }
-    $query = $this->database->select($table, 'r')->fields('r', [$idKey])->condition($idKey, $id);
+    $query = $this->database->select($table, 'r')->fields('r', [$idKey, $uuidKey, $revisionKey])->condition($idKey, $id);
     $query->forUpdate();
-    if (!$query->execute()->fetchField()) {
+    $locked = $query->execute()->fetchAssoc();
+    if (!$locked) {
       throw new \InvalidArgumentException('CRM record is unavailable.');
     }
     // A locked read must not reuse a persistent pre-lock snapshot.
@@ -64,7 +67,11 @@ final class RecordEdits {
     if (!$record instanceof ContentEntityInterface) {
       throw new \LogicException('Record storage must return content entities.');
     }
-    if ((int) $record->getRevisionId() !== $revision) {
+    // A MySQL consistent read can remain older than the locking read.
+    if ((int) $locked[$revisionKey] !== $revision
+      || (int) $record->getRevisionId() !== $revision
+      || $record->uuid() !== $locked[$uuidKey]) {
+      $this->entities->getStorage($type)->resetCache([$id]);
       throw new \LogicException('This record changed. Reload before saving.');
     }
     return $record;

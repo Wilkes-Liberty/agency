@@ -1812,11 +1812,11 @@ objects:
   - id: Statement
     machine_name: agency_statement
     label: Statement
-    status: proposed
+    status: implemented
     slice: S4
     owning_submodule:
       name: agency_engagement
-      status: proposed
+      status: existing
     identifiers:
       integer_id: true
       uuid: true
@@ -1825,12 +1825,6 @@ objects:
     lifecycle:
       states:
         - id: issued
-          terminal: false
-        - id: accepted
-          terminal: false
-        - id: disputed
-          terminal: false
-        - id: settled
           terminal: true
       transitions:
         - from: none
@@ -1852,18 +1846,40 @@ objects:
       - name: revision_id
         type: integer
         marking: internal
+      - name: tenant_uuid
+        type: uuid
+        marking: internal
+      - name: revision_user
+        type: entity_reference
+        marking: internal
+      - name: revision_created
+        type: timestamp
+        marking: internal
+      - name: revision_log_message
+        type: string_long
+        marking: confidential
+      - name: revision_default
+        type: boolean
+        marking: internal
+      - name: organization_uuid
+        type: uuid
+        marking: personal
       - name: status
         type: string
         marking: internal
-      - name: total
-        type: decimal
+      - name: body
+        type: string_long
         marking: financial
-      - name: currency
-        type: string
-        marking: financial
+      - name: entry_revisions
+        type: string_long
+        marking: confidential
+      - name: engagement_uuids
+        type: string_long
+        marking: internal
     tenant_scope: *tenant_scope
-    legacy_sources: []
-    notes: Payment engine ownership stays outside Agency.
+    legacy_sources:
+      - wl_time_document
+    notes: Native issued snapshots pin accepted entry revisions independently of weekly submissions. Exact seconds and public prose are frozen without invented money or settlement. Source statement rows have no UUID or VID; their separate qualified copy must preserve original serial IDs, bytes and client anchors.
   - id: Expense
     machine_name: agency_expense
     label: Expense
@@ -2295,12 +2311,13 @@ links:
     reference_owner: join
     status: proposed
     slice: S4
-  - id: statement_submission
+  - id: statement_time_entry
     from: Statement
-    to: TimeSubmission
+    to: TimeEntry
     cardinality: "N:M"
-    reference_owner: join
-    status: proposed
+    reference_owner: from
+    reference_property: entry_revisions
+    status: implemented
     slice: S4
   - id: expense_assignment
     from: Expense
@@ -3124,18 +3141,21 @@ actions:
     reduces_access: false
   - id: issueStatement
     target_type: Statement
-    status: proposed
+    status: implemented
     slice: S4
+    owning_service: agency_engagement.time
     input_schema:
       type: object
     validation_rules:
-      - Statement snapshots accepted submissions. Payment stays outside Agency.
+      - Pin distinct exact accepted entry revisions with public prose and one verified organization; preserve integer seconds and frozen grouping without money or settlement.
+      - Require current publishing permission and accepted reviewer assignment for every engagement; deny self-publication and recheck authority on retry and after callbacks.
     permission:
-      id: agency_engagement.coordinate
-      kind: drupal_permission
+      id: agency_engagement.environment.publish
+      kind: entitled_principal
+      notes: Explicit environment permission and accepted engagement-scoped reviewer assignments are both required.
     approval_rule: null
-    evidence: *discovery_evidence
-    idempotency_key: *discovery_idempotency
+    evidence: *native_time_evidence
+    idempotency_key: *native_time_idempotency
     reduces_access: false
   - id: recordExpense
     target_type: Expense

@@ -191,7 +191,7 @@ function agency_engagement_update_11002(): void {
   $schema = \Drupal::database()->schema();
   $manager = \Drupal::entityTypeManager();
   $tables = ['agency_time_command', 'agency_time_mutex'];
-  foreach (TimeRecords::TYPES as $type) {
+  foreach (array_diff(TimeRecords::TYPES, ['agency_statement']) as $type) {
     $definition = $manager->getDefinition($type);
     $tables[] = $definition->getBaseTable();
     $tables[] = $definition->getRevisionTable();
@@ -201,7 +201,7 @@ function agency_engagement_update_11002(): void {
       throw new UpdateException('Agency time storage already exists; verify ownership and recover the interrupted update before retrying.');
     }
   }
-  foreach (TimeRecords::TYPES as $type) {
+  foreach (array_diff(TimeRecords::TYPES, ['agency_statement']) as $type) {
     \Drupal::entityDefinitionUpdateManager()->installEntityType($manager->getDefinition($type));
   }
   $definitions = agency_engagement_schema();
@@ -209,4 +209,18 @@ function agency_engagement_update_11002(): void {
     $schema->createTable($name, $definitions[$name]);
   }
   agency_engagement_install();
+}
+
+/**
+ * Installs empty issued statements without adopting existing table names.
+ */
+function agency_engagement_update_11003(): void {
+  $schema = \Drupal::database()->schema();
+  $definition = \Drupal::entityTypeManager()->getDefinition('agency_statement');
+  foreach ([$definition->getBaseTable(), $definition->getRevisionTable()] as $table) {
+    if ($schema->tableExists($table)) {
+      throw new UpdateException('Agency statement storage already exists; verify ownership and recover the interrupted update before retrying.');
+    }
+  }
+  \Drupal::entityDefinitionUpdateManager()->installEntityType($definition);
 }
