@@ -208,3 +208,9 @@ mapping, mutant, scan and protected-attachment integration coverage.
 revisioned organization storage with shared contact identity reservations and
 a refusing default writer. It is separately enabled; it does not transfer CRM
 history or establish business create/archive authority.
+
+## Capability planning
+
+See the [capability plan](../../docs/CAPABILITY_PLAN.md) for the complete domain
+scope and File Gate, Field Guard and Audit Chain integration acceptance.
+Future scaffold modules do not change this module's current storage or service ownership.

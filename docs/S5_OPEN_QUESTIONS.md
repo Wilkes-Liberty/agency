@@ -1,6 +1,12 @@
 # Slice 5 remaining placement (design)
 
-Status: **proposed questions**. This is not an implementation contract, not
+Status: **schema and authority questions remain proposed**.
+The [capability plan](CAPABILITY_PLAN.md) now assigns hidden scaffold boundaries
+to `agency_credential`, `agency_availability` and `agency_roster` under workforce.
+This settles package placement only; the historical options below remain context
+for unresolved data, ontology and workflow decisions.
+
+This is not an implementation contract, not
 a G-gate, and not operator approval. It does not add an entity type,
 service, schema, copier or host adapter.
 
@@ -9,7 +15,7 @@ Campaign storage and `launchCampaign` are registered in `agency_campaign`.
 Expense storage and `recordExpense` are registered in `agency_expense`.
 Agreement storage is registered in `agency_agreement` with empty ontology
 transitions. Credential, Availability and Roster are not registered here
-because their product boundary is unresolved.
+because their record and action contracts remain unresolved.
 
 No tenant name, policy period, operating record or secret belongs in this
 package. Verification, readiness and access stay separate concepts.

@@ -77,3 +77,9 @@ names and changes during authorization callbacks refuse. A changed stored busine
 value appears in the returned projection so the caller's exact comparison fails.
 Claims, durable source-map custody, lineage and complete inverse orchestration
 remain separate work; this internal reader is not a public contact API.
+
+## Capability planning
+
+See the [capability plan](../../../../docs/CAPABILITY_PLAN.md) for the complete
+domain scope and File Gate, Field Guard and Audit Chain integration acceptance.
+Future scaffold modules do not change current storage or service ownership.

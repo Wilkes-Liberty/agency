@@ -32,3 +32,9 @@ separate work. This module does not migrate any source population or enable
 Discovery participation. Historical copying must preserve original root and
 revision identifiers under the migration fence; ordinary creation cannot stand
 in for that path.
+
+## Capability planning
+
+See the [capability plan](../../../../docs/CAPABILITY_PLAN.md) for the complete
+domain scope and File Gate, Field Guard and Audit Chain integration acceptance.
+Future scaffold modules do not change current storage or service ownership.

@@ -34,3 +34,9 @@ No host wiring ships in this package.
 Named actions for draft, sign, activate and terminate are not in the
 ontology. See the operator questions on the pull request that introduces
 this module; do not treat storage registration as those actions.
+
+## Capability planning
+
+See the [capability plan](../../docs/CAPABILITY_PLAN.md) for the complete domain
+scope and File Gate, Field Guard and Audit Chain integration acceptance.
+Future scaffold modules do not change this module's current storage or service ownership.

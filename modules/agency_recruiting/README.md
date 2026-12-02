@@ -35,3 +35,9 @@ owner values, and refuse collisions. Entity access is denied by default.
 
 This registration does not flip ontology status, write a `recruiting`
 authority row or run a copier.
+
+## Capability planning
+
+See the [capability plan](../../docs/CAPABILITY_PLAN.md) for the complete domain
+scope and File Gate, Field Guard and Audit Chain integration acceptance.
+Future scaffold modules do not change this module's current storage or service ownership.
