@@ -18,6 +18,10 @@ called. The adapter must not commit, replace or escape the owned transaction.
   explicitly verified Organization. A contributor or reviewer receives an offer
   and accepts it as the intended current Person. Legacy active flags cannot be
   converted into accepted offers without a qualified source contract.
+- A coordinator may revoke an offered or accepted assignment at its inspected
+  revision. Its open timers become retained void revisions in the same transaction,
+  without creating time. Current contributor/reviewer access stops immediately.
+  Re-offering or reactivating withdrawn assignments is not implicit.
 - Recording, corrections, current/historical reads and bounded listings require
   the current contributor's accepted assignment and active engagement. Generic
   entity create, read, update, deletion and revision deletion grant no access.
