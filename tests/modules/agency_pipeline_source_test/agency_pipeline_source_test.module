@@ -1,0 +1,30 @@
+<?php
+
+/**
+ * @file
+ * Registers synthetic source storage without business hooks or public routes.
+ */
+
+use Drupal\agency_pipeline_source_test\SourceRecord;
+use Drupal\Core\Entity\ContentEntityType;
+
+/**
+ * Implements hook_entity_type_build().
+ */
+function agency_pipeline_source_test_entity_type_build(array &$types): void {
+  foreach (['crm_opportunity', 'crm_activity', 'crm_contact'] as $id) {
+    $types[$id] = new ContentEntityType([
+      'id' => $id,
+      'class' => SourceRecord::class,
+      'provider' => 'agency_pipeline_source_test',
+      'base_table' => $id,
+      'revision_table' => $id . '_revision',
+      'entity_keys' => ['id' => 'id', 'uuid' => 'uuid', 'revision' => 'revision_id'],
+      'revision_metadata_keys' => [
+        'revision_user' => 'revision_user',
+        'revision_created' => 'revision_created',
+        'revision_log_message' => 'revision_log_message',
+      ],
+    ]);
+  }
+}

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\agency_commercial\Storage;
 
 use Drupal\Core\Entity\ContentEntityInterface;
+use Drupal\Core\Database\Connection;
 use Drupal\Core\Entity\EntityInterface;
 use Drupal\Core\Entity\EntityStorageException;
 use Drupal\Core\Entity\Sql\SqlContentEntityStorage;
@@ -13,6 +14,15 @@ use Drupal\Core\Entity\Sql\SqlContentEntityStorage;
  * Refuses occupied integer ids, UUIDs and revision ids on create.
  */
 final class IdentityPreservingStorage extends SqlContentEntityStorage {
+
+  /**
+   * Exposes this final handler's actual connection for guarded reconstruction.
+   *
+   * This does not claim migration operation-journal or writer qualification.
+   */
+  public function storageConnection(): Connection {
+    return $this->database;
+  }
 
   /**
    * {@inheritdoc}
