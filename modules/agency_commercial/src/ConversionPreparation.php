@@ -188,6 +188,11 @@ final class ConversionPreparation {
     if (!$bundleKey) {
       throw new \LogicException('Conversion profile bundle mapping is unavailable.');
     }
+    $bundleColumns = $mapping->getColumnNames($bundleKey);
+    if (count($bundleColumns) !== 1) {
+      throw new \LogicException('Conversion profile bundle mapping is unavailable.');
+    }
+    $bundleProperty = array_key_first($bundleColumns);
     $ownerId = $this->fieldIdColumn($this->map['profile_type'], $ownerTable);
     $stableProofs[] = ConversionSubjectProof::capture($this->database, [
       [$ownerTable, [$ownerColumn => $identityId], [$ownerId, $ownerColumn]],
@@ -210,7 +215,7 @@ final class ConversionPreparation {
           ],
         ]);
       }
-      if (in_array($this->map['profile_bundle'], $this->fieldValues($this->map['profile_type'], $candidateId, $bundleKey, 'value'), TRUE)) {
+      if (in_array($this->map['profile_bundle'], $this->fieldValues($this->map['profile_type'], $candidateId, $bundleKey, $bundleProperty), TRUE)) {
         $ids[] = $candidateId;
       }
     }

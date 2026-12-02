@@ -59,6 +59,11 @@ final class ContactRecords implements ContactWriteGuardInterface {
   private readonly NativeCommandScope $scope;
 
   /**
+   * Login state qualified by the explicit client policy for this linkage.
+   */
+  private ?bool $clientActive = NULL;
+
+  /**
    * Current actor identity bound before storage callbacks.
    *
    * @var array{id: int, uuid: string}|null
@@ -347,7 +352,7 @@ final class ContactRecords implements ContactWriteGuardInterface {
     $query = $this->database->select('users', 'u')->fields('u', ['uuid'])->condition('u.uid', $id);
     if ($this->binding) {
       $query->innerJoin('users_field_data', 'd', 'd.uid = u.uid');
-      $query->condition('d.default_langcode', 1)->condition('d.status', 1);
+      $query->condition('d.default_langcode', 1)->condition('d.status', (int) $this->clientActive);
     }
     $query->forUpdate();
     if ($id < 1 || $query->execute()->fetchField() !== $record->get('client_user_uuid')->value) {
@@ -367,7 +372,11 @@ final class ContactRecords implements ContactWriteGuardInterface {
         throw new \LogicException('Merged contacts are tombstones.');
       }
     }
-    $client = $this->scope->callback($record, fn() => $this->user($clientId));
+    $client = $this->scope->callback($record, fn() => $this->user($clientId, FALSE));
+    $this->clientActive ??= $client->isActive();
+    if ($this->clientActive !== $client->isActive()) {
+      throw new \LogicException('contact_client_identity_changed');
+    }
     $actor = $this->currentActor();
     $allowed = $this->scope->callback($record, fn() => $this->scope->callback($client,
       fn(): bool => $this->bindingAuthorize !== NULL && $this->clientEligible !== NULL
@@ -395,13 +404,13 @@ final class ContactRecords implements ContactWriteGuardInterface {
   }
 
   /**
-   * Resolves a fresh active identity rather than trusting a cached account.
+   * Resolves identity while client policy independently governs login status.
    */
-  private function user(int $id): UserInterface {
+  private function user(int $id, bool $requireActive = TRUE): UserInterface {
     $storage = $this->entities->getStorage('user');
     $storage->resetCache([$id]);
     $user = $id > 0 ? $storage->loadUnchanged($id) : NULL;
-    if (!$user instanceof UserInterface || !$user->isActive() || !Uuid::isValid($user->uuid())) {
+    if (!$user instanceof UserInterface || ($requireActive && !$user->isActive()) || !Uuid::isValid($user->uuid())) {
       throw new \LogicException('contact_identity_unavailable');
     }
     return $user;
@@ -436,6 +445,7 @@ final class ContactRecords implements ContactWriteGuardInterface {
           $this->actor = NULL;
           $this->agent = FALSE;
           $this->binding = FALSE;
+          $this->clientActive = NULL;
         }
       });
     }

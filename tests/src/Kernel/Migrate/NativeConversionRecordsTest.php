@@ -172,7 +172,8 @@ final class NativeConversionRecordsTest extends MigrateKernelTestBase {
       if ($policy->onIdentity !== NULL) {
         ($policy->onIdentity)();
       }
-      return $identity->isActive();
+      // Client login activation is independent of commercial eligibility.
+      return (int) $identity->id() > 0;
     },
       static fn(): array => [['target_id' => $document->id(), 'target_revision_id' => $document->getRevisionId()]],
       static function () use ($policy): bool {
@@ -217,6 +218,9 @@ final class NativeConversionRecordsTest extends MigrateKernelTestBase {
       $opportunity = $writer->move($id, (int) $opportunity->getRevisionId(), $stage, 'Confirmed stage');
     }
     $revision = (int) $opportunity->getRevisionId();
+    // Explicit provider eligibility permits a pending client without login.
+    // Operators and record owners must still be active.
+    $client->block()->save();
     $before = $this->counts();
     $unqualified = new OpportunityRecords($database, $manager, $account, $tenant, $allow, $allow, $allow, $allow, $nothing, $nothing);
     $this->refused(fn() => $unqualified->convert($id, $revision, $clientId, $documentId, 'original-request'), 'pipeline_conversion_unqualified');

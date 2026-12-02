@@ -41,6 +41,11 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
   private readonly NativeCommandScope $scope;
 
   /**
+   * Login state qualified by the explicit client policy for this linkage.
+   */
+  private ?bool $clientActive = NULL;
+
+  /**
    * Shared storage and row verification.
    */
   private readonly NativeRecordStorage $records;
@@ -269,7 +274,11 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
         throw new \LogicException('Merged contacts are tombstones.');
       }
     }
-    $client = $this->user($clientId);
+    $client = $this->user($clientId, FALSE);
+    $this->clientActive ??= $client->isActive();
+    if ($this->clientActive !== $client->isActive()) {
+      throw new \LogicException('contact_client_identity_changed');
+    }
     $actor = $this->currentActor();
     if ($this->callback($client, fn(): bool => $this->bindingAuthorize !== NULL && $this->clientEligible !== NULL
       && ($this->clientEligible)($client) === TRUE
@@ -482,14 +491,14 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
   }
 
   /**
-   * Resolves fresh active users, guarding any live command objects meanwhile.
+   * Resolves identity while client policy independently governs login status.
    */
-  private function user(int $id): UserInterface {
-    $load = function () use ($id): UserInterface {
+  private function user(int $id, bool $requireActive = TRUE): UserInterface {
+    $load = function () use ($id, $requireActive): UserInterface {
       $storage = $this->entities->getStorage('user');
       $storage->resetCache([$id]);
       $user = $id > 0 ? $storage->loadUnchanged($id) : NULL;
-      if (!$user instanceof UserInterface || !$user->isActive() || !Uuid::isValid($user->uuid())) {
+      if (!$user instanceof UserInterface || ($requireActive && !$user->isActive()) || !Uuid::isValid($user->uuid())) {
         throw new \LogicException('contact_identity_unavailable');
       }
       return $user;
@@ -559,7 +568,7 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
     $query = $this->database->select('users', 'u')->fields('u', ['uuid'])->condition('u.uid', $prior['id']);
     if ($this->binding !== NULL) {
       $query->innerJoin('users_field_data', 'd', 'd.uid = u.uid');
-      $query->condition('d.default_langcode', 1)->condition('d.status', 1);
+      $query->condition('d.default_langcode', 1)->condition('d.status', (int) $this->clientActive);
     }
     $query->forUpdate();
     if ((int) $record->get('client_user')->target_id !== $prior['id']
@@ -589,6 +598,7 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
           $this->commerce = $this->priorCommerce = NULL;
           $this->actor = $this->approved = $this->approvedCommerce = $this->priorComponent = $this->priorRootRevision = NULL;
           $this->binding = NULL;
+          $this->clientActive = NULL;
           $this->entered = $this->appending = $this->agent = FALSE;
         }
       });

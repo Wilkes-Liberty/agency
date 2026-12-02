@@ -17,7 +17,7 @@ function agency_conversion_test_entity_base_field_info(EntityTypeInterface $type
   }
   $fields['stage'] = BaseFieldDefinition::create('string')->setRevisionable($type->isRevisionable());
   $fields['sow_revision'] = BaseFieldDefinition::create('integer')->setRevisionable($type->isRevisionable());
-  if ($type->id() === 'entity_test_rev') {
+  if ($type->id() === 'entity_test_rev' && \Drupal::moduleHandler()->moduleExists('file')) {
     $fields['conversion_files'] = BaseFieldDefinition::create('entity_reference')
       ->setSetting('target_type', 'file')->setCardinality(-1)->setRevisionable(TRUE);
   }

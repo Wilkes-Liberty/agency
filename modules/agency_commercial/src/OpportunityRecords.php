@@ -321,7 +321,7 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
         throw new \LogicException('Reload the opportunity and complete the SOW stage before conversion.');
       }
       $this->original = clone $record;
-      $client = $this->user($clientId);
+      $client = $this->user($clientId, FALSE);
       $document = $this->callback($record, fn() => $this->conversion->documentBinding($clientId, $documentId));
       $issued = $this->callback($record, fn() => $this->conversion->prepareVerified($clientId, $documentId, $request));
       $documentRevision = $issued['revision'];
@@ -844,14 +844,14 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
   }
 
   /**
-   * Resolves fresh active users, with live command objects protected meanwhile.
+   * Resolves identity while client policy independently governs login status.
    */
-  private function user(int $id): UserInterface {
-    $load = function () use ($id): UserInterface {
+  private function user(int $id, bool $requireActive = TRUE): UserInterface {
+    $load = function () use ($id, $requireActive): UserInterface {
       $storage = $this->entities->getStorage('user');
       $storage->resetCache([$id]);
       $user = $id > 0 ? $storage->loadUnchanged($id) : NULL;
-      if (!$user instanceof UserInterface || !$user->isActive() || !Uuid::isValid($user->uuid())) {
+      if (!$user instanceof UserInterface || ($requireActive && !$user->isActive()) || !Uuid::isValid($user->uuid())) {
         throw new \LogicException('pipeline_identity_unavailable');
       }
       return $user;
@@ -885,7 +885,7 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
       $bindings[] = [
         (int) $record->get('won_client')->target_id,
         $record->get('won_client_uuid')->value,
-        $this->conversionClient !== NULL,
+        FALSE,
       ];
     }
     foreach ($bindings as [$id, $uuid, $active]) {

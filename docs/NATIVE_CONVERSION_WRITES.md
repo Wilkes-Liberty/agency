@@ -36,7 +36,9 @@ authority. Installing the capability alone does not enable conversion.
 
 Construct `ContactRecords` and `OrganizationRecords` with independent controlled
 client-link policies. Their `bindClient()` commands require current revisions,
-existing eligible users, original history and required evidence. Repeated links
+existing eligible users, original history and required evidence. Client login
+activation is independent: the explicit eligibility provider may permit a
+pending blocked client. Operators and record owners must remain active. Repeated links
 to the same ID/UUID pair do not create revisions; a different client refuses.
 
 `OpportunityRecords::convert()` requires the same database, entity manager,
