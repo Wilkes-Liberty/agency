@@ -7,6 +7,7 @@ namespace Drupal\agency_commercial\Entity;
 use Drupal\agency_commercial\NativePipelineFields;
 use Drupal\Core\Entity\ContentEntityBase;
 use Drupal\Core\Entity\EntityTypeInterface;
+use Drupal\Core\Entity\EntityStorageInterface;
 use Drupal\Core\Entity\RevisionLogEntityTrait;
 use Drupal\Core\Entity\RevisionLogInterface;
 use Drupal\Core\Field\BaseFieldDefinition;
@@ -69,6 +70,14 @@ abstract class CommercialRecord extends ContentEntityBase implements RevisionLog
       }
     }
     return $fields + NativePipelineFields::additions($entity_type->id());
+  }
+
+  /**
+   * Native ordinary saves require the exact command's business permit.
+   */
+  public function preSave(EntityStorageInterface $storage): void {
+    parent::preSave($storage);
+    \Drupal::service('agency_commercial.pipeline_write_guard')->assertWriting($this);
   }
 
   /**

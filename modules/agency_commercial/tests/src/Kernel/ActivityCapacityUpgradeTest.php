@@ -27,6 +27,14 @@ final class ActivityCapacityUpgradeTest extends KernelTestBase {
   protected static $modules = ['system', 'user', 'agency', 'agency_commercial', 'agency_pipeline_storage_test'];
 
   /**
+   * Installs the explicit synthetic storage-fixture permit.
+   */
+  protected function setUp(): void {
+    parent::setUp();
+    $this->container->set('agency_commercial.pipeline_write_guard', new PipelineStorageFixtureGuard());
+  }
+
+  /**
    * Old history survives widening, then full source capacities round-trip.
    */
   public function testHistoryAndCapacity(): void {

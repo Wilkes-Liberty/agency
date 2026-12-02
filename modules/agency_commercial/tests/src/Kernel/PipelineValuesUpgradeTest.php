@@ -32,6 +32,14 @@ final class PipelineValuesUpgradeTest extends KernelTestBase {
   protected static $modules = ['system', 'user', 'agency', 'agency_commercial', 'agency_pipeline_storage_test'];
 
   /**
+   * Installs the explicit synthetic storage-fixture permit.
+   */
+  protected function setUp(): void {
+    parent::setUp();
+    $this->container->set('agency_commercial.pipeline_write_guard', new PipelineStorageFixtureGuard());
+  }
+
+  /**
    * Existing histories survive upgrade, refusal and a completed-addition retry.
    */
   public function testPopulatedPipelineUpgrade(): void {
