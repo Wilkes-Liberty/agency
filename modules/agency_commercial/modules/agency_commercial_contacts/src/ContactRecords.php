@@ -8,11 +8,9 @@ use Drupal\agency_commercial\RecordEdits;
 use Drupal\agency_commercial\RecordSaveGuard;
 use Drupal\agency_commercial\RecordValidation;
 use Drupal\agency_commercial_contacts\Entity\CommercialContact;
-use Drupal\agency_migrate\TransactionBoundary;
 use Drupal\agency_migrate\SharedIdentityStorage;
 use Drupal\Component\Uuid\Uuid;
 use Drupal\Core\Database\Connection;
-use Drupal\Core\Database\Transaction\TransactionManagerBase;
 use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Session\AccountProxyInterface;
@@ -25,6 +23,11 @@ use Drupal\user\UserInterface;
  * guard. It registers no default service and grants no migration authority.
  */
 final class ContactRecords implements ContactWriteGuardInterface {
+
+  /**
+   * Shared native-root storage verification and cache cleanup.
+   */
+  private readonly NativeRecordStorage $records;
 
   private const TYPE = 'agency_commercial_contact';
 
@@ -51,7 +54,7 @@ final class ContactRecords implements ContactWriteGuardInterface {
   /**
    * Guard for the command's unchanged enclosing transaction.
    */
-  private ?\Closure $boundary = NULL;
+  private readonly NativeCommandScope $scope;
 
   /**
    * Current actor identity bound before storage callbacks.
@@ -92,6 +95,8 @@ final class ContactRecords implements ContactWriteGuardInterface {
     private readonly \Closure $authorize,
     private readonly \Closure $evidence,
   ) {
+    $this->records = new NativeRecordStorage($database, $entities);
+    $this->scope = new NativeCommandScope($database);
     if (!Uuid::isValid($tenantUuid)) {
       throw new \InvalidArgumentException('contact_tenant_invalid');
     }
@@ -148,27 +153,27 @@ final class ContactRecords implements ContactWriteGuardInterface {
    * {@inheritdoc}
    */
   public function assertWriting(CommercialContact $record): void {
-    if ($this->active !== $record || $this->entered || $this->boundary === NULL || $this->actor === NULL) {
+    if ($this->active !== $record || $this->entered || $this->actor === NULL) {
       throw new \LogicException('contact_writer_unqualified');
     }
     $this->entered = TRUE;
-    ($this->boundary)(FALSE);
+    $this->scope->check(FALSE);
     $guard = new RecordSaveGuard($this->database, $this->entities, [self::TYPE => 'contact'],
       fn(CommercialContact $target): bool => $this->authorized($target),
       function (CommercialContact $target, bool $agent, array $references): void {
-        $this->callback($target, fn() => $this->validation->validate($target, $agent, $references));
+        $this->scope->callback($target, fn() => $this->validation->validate($target, $agent, $references));
       },
       static fn(): bool => FALSE,
       static fn(CommercialContact $target): string => (string) $target->get('revision_log_message')->value,
       function (CommercialContact $target, string $operation): void {
         $actor = $this->currentActor();
-        $this->callback($target, fn() => ($this->evidence)($target, $actor, $operation));
+        $this->scope->callback($target, fn() => ($this->evidence)($target, $actor, $operation));
       },
       [self::TYPE => ['merged_into_id', 'merged_into_kind', 'merged_into_uuid']]);
     $guard->beforeSave($record, $this->agent ? 'agent_edit' : 'edit', NULL, $this->actor['id']);
-    ($this->boundary)(FALSE);
+    $this->scope->check(FALSE);
     $this->assertBindings($record);
-    $this->approved = $this->businessValues($record);
+    $this->approved = $this->records->businessValues($record);
   }
 
   /**
@@ -190,19 +195,19 @@ final class ContactRecords implements ContactWriteGuardInterface {
     try {
       $storage = $this->storage();
       $record->save();
-      ($this->boundary)(FALSE);
+      $this->scope->check(FALSE);
       if (!$this->guardEntered()) {
         throw new \LogicException('contact_writer_guard_missing');
       }
       $approved = $this->approvedValues();
-      if ($this->businessValues($record) !== $approved) {
+      if ($this->records->businessValues($record) !== $approved) {
         throw new \LogicException('contact_storage_changed');
       }
       $this->assertBindings($record);
-      $this->assertPersisted($record, $approved, $storage);
+      $this->records->assertPersisted($record, $approved, $storage);
       $id = $record->id();
       $this->database->transactionManager()->addPostTransactionCallback(function (bool $success) use ($storage, $id): void {
-        $this->resetCache($storage, [$id]);
+        $this->records->resetCache($storage, [$id]);
       });
     }
     finally {
@@ -230,88 +235,10 @@ final class ContactRecords implements ContactWriteGuardInterface {
   }
 
   /**
-   * Requires the allocator and every business row on this exact connection.
+   * Requires shared allocation on this exact connection.
    */
   private function storage(): SharedIdentityStorage {
-    $storage = $this->entities->getStorage(self::TYPE);
-    if (!$storage instanceof SharedIdentityStorage || $storage->operationConnection() !== $this->database) {
-      throw new \LogicException('contact_storage_unqualified');
-    }
-    return $storage;
-  }
-
-  /**
-   * Field hooks can assign timestamps; allocation alone assigns numeric IDs.
-   */
-  private function businessValues(CommercialContact $record): array {
-    $values = [];
-    foreach ($record->getFields(FALSE) as $name => $items) {
-      if (in_array($name, ['id', 'revision_id', 'changed', 'revision_default'], TRUE)) {
-        continue;
-      }
-      $definition = $items->getFieldDefinition()->getFieldStorageDefinition();
-      if ($definition->getCardinality() !== 1) {
-        throw new \LogicException('contact_field_storage_unqualified');
-      }
-      $item = $items->isEmpty() ? [] : $items->first()->getValue();
-      $values[$name] = [];
-      foreach ($definition->getColumns() as $property => $schema) {
-        $values[$name][$property] = $this->columnValue($item[$property] ?? NULL, $schema);
-      }
-    }
-    return $values;
-  }
-
-  /**
-   * Preserves text bytes while normalizing SQL integer hydration differences.
-   */
-  private function columnValue(mixed $value, array $schema): int|string|null {
-    if (!empty($schema['serialize'])) {
-      throw new \LogicException('contact_field_storage_unqualified');
-    }
-    if ($value === NULL) {
-      return NULL;
-    }
-    return match ($schema['type']) {
-      'int', 'serial' => (int) $value,
-      'varchar', 'varchar_ascii', 'char', 'text' => (string) $value,
-      default => throw new \LogicException('contact_field_storage_unqualified'),
-    };
-  }
-
-  /**
-   * Checks real base and selected revision rows without invoking load hooks.
-   */
-  private function assertPersisted(CommercialContact $record, array $approved, SharedIdentityStorage $storage): void {
-    $definition = $record->getEntityType();
-    $mapping = $storage->getTableMapping();
-    if (!$record->isDefaultRevision() || (int) $record->id() < 1 || (int) $record->getRevisionId() < 1) {
-      throw new \LogicException('contact_storage_changed');
-    }
-    foreach ([$definition->getBaseTable(), $definition->getRevisionTable()] as $table) {
-      if (!$table) {
-        throw new \LogicException('contact_field_storage_unqualified');
-      }
-      $query = $this->database->select($table, 'c')->fields('c')
-        ->condition('id', $record->id())->condition('revision_id', $record->getRevisionId());
-      $query->forUpdate();
-      $row = $query->execute()->fetchAssoc();
-      if (!$row || isset($row['revision_default']) && (int) $row['revision_default'] !== 1) {
-        throw new \LogicException('contact_storage_changed');
-      }
-      foreach ($mapping->getFieldNames($table) as $name) {
-        if (!array_key_exists($name, $approved)) {
-          continue;
-        }
-        $columns = $record->getFieldDefinition($name)->getFieldStorageDefinition()->getColumns();
-        foreach ($mapping->getColumnNames($name) as $property => $column) {
-          if (!array_key_exists($column, $row)
-            || $this->columnValue($row[$column], $columns[$property]) !== $approved[$name][$property]) {
-            throw new \LogicException('contact_storage_changed');
-          }
-        }
-      }
-    }
+    return $this->records->storage(self::TYPE);
   }
 
   /**
@@ -351,7 +278,7 @@ final class ContactRecords implements ContactWriteGuardInterface {
     if ($owner->uuid() !== $record->get('owner_uuid')->value) {
       throw new \LogicException('contact_owner_identity_changed');
     }
-    return $this->callback($record, fn() => ($this->authorize)($record, $actor, $this->agent)) === TRUE;
+    return $this->scope->callback($record, fn() => ($this->authorize)($record, $actor, $this->agent)) === TRUE;
   }
 
   /**
@@ -379,92 +306,28 @@ final class ContactRecords implements ContactWriteGuardInterface {
   }
 
   /**
-   * External policy/evidence callbacks cannot mutate input or replace scopes.
-   */
-  private function callback(CommercialContact $record, \Closure $operation): mixed {
-    $manager = $this->database->transactionManager();
-    if (!$manager instanceof TransactionManagerBase) {
-      throw new \LogicException('contact_transaction_unavailable');
-    }
-    $stack = array_keys(TransactionBoundary::stack($manager));
-    $before = $record->toArray();
-    $result = $operation();
-    ($this->boundary)(FALSE);
-    if (array_keys(TransactionBoundary::stack($manager)) !== $stack || $record->toArray() !== $before) {
-      throw new \LogicException('contact_callback_changed');
-    }
-    return $result;
-  }
-
-  /**
-   * Owns rollback, permits and the unchanged enclosing database transaction.
+   * Owns actor context while the shared scope preserves the caller transaction.
    */
   private function run(\Closure $operation, bool $agent): CommercialContact {
-    if ($this->boundary !== NULL) {
-      throw new \LogicException('contact_writer_reentrant');
-    }
     $storage = $this->storage();
-    $transaction = $this->database->startTransaction('agency_contact_' . bin2hex(random_bytes(12)));
-    $manager = $this->database->transactionManager();
-    $client = $this->database->getClientConnection();
-    if (!$manager instanceof TransactionManagerBase) {
-      $transaction->rollBack();
-      throw new \LogicException('contact_transaction_unavailable');
-    }
-    $stack = array_keys(TransactionBoundary::stack($manager));
-    $this->boundary = function (bool $exact = TRUE) use ($manager, $client, $stack): void {
-      $current = array_keys(TransactionBoundary::stack($manager));
-      if ($this->database->transactionManager() !== $manager || $this->database->getClientConnection() !== $client
-        || !$client instanceof \PDO || !$client->inTransaction()
-        || ($exact ? $current !== $stack : array_slice($current, 0, count($stack)) !== $stack)) {
-        throw new \LogicException('contact_transaction_changed');
-      }
-    };
     try {
-      $actor = $this->user((int) $this->account->id());
-      ($this->boundary)();
-      $this->actor = ['id' => (int) $actor->id(), 'uuid' => $actor->uuid()];
-      $this->agent = $agent;
-      $result = $operation();
-      ($this->boundary)();
-      TransactionBoundary::commit($transaction);
-      return $result;
+      return $this->scope->run(function () use ($operation, $agent): CommercialContact {
+        try {
+          $actor = $this->user((int) $this->account->id());
+          $this->scope->check();
+          $this->actor = ['id' => (int) $actor->id(), 'uuid' => $actor->uuid()];
+          $this->agent = $agent;
+          return $operation();
+        }
+        finally {
+          $this->actor = NULL;
+          $this->agent = FALSE;
+        }
+      });
     }
     catch (\Throwable $error) {
-      $unchanged = $this->database->transactionManager() === $manager
-        && $this->database->getClientConnection() === $client
-        && TransactionBoundary::containsScope($stack, array_keys(TransactionBoundary::stack($manager)));
-      if ($transaction !== NULL && $unchanged) {
-        TransactionBoundary::rollbackScope($manager, $stack, $transaction);
-      }
-      $this->resetCache($storage);
-      if (!$unchanged) {
-        throw new \LogicException('contact_transaction_changed', 0, $error);
-      }
+      $this->records->resetCache($storage);
       throw $error;
-    }
-    finally {
-      $this->boundary = NULL;
-      $this->actor = NULL;
-      $this->agent = FALSE;
-    }
-  }
-
-  /**
-   * Cleanup cannot turn a committed command into an apparent failed creation.
-   */
-  private function resetCache(SharedIdentityStorage $storage, ?array $ids = NULL): void {
-    try {
-      $storage->resetCache($ids);
-    }
-    catch (\Throwable) {
-      // Do not print the record or exception, which can contain private data.
-      try {
-        error_log('Agency contact cache invalidation failed during transaction cleanup.');
-      }
-      catch (\Throwable) {
-        // Reporting failure must not replace the original transaction result.
-      }
     }
   }
 

@@ -1,0 +1,509 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Drupal\agency_commercial_contacts;
+
+use Drupal\agency_commercial\RecordEdits;
+use Drupal\agency_commercial\RecordSaveGuard;
+use Drupal\agency_commercial\RecordValidation;
+use Drupal\agency_commercial_contacts\Entity\CommercialContact;
+use Drupal\agency_organization\Entity\Organization;
+use Drupal\agency_organization\OrganizationWriteGuardInterface;
+use Drupal\Component\Uuid\Uuid;
+use Drupal\Core\Database\Connection;
+use Drupal\Core\Entity\ContentEntityInterface;
+use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\Core\Session\AccountProxyInterface;
+use Drupal\user\UserInterface;
+
+/**
+ * Saves one Organization root and private commerce revision atomically.
+ *
+ * Explicit composition installs this same instance as the Organization guard.
+ * The commercial field projection is never saved as another contact entity.
+ */
+final class OrganizationRecords implements OrganizationWriteGuardInterface, CommerceHistoryGuardInterface {
+
+  private const TYPE = 'agency_organization';
+  private const CONTACT = 'agency_commercial_contact';
+  private const ROOT_FIELDS = ['display_name', 'legal_name', 'kind', 'status', 'visibility'];
+  private const COMMERCE_FIELDS = [
+    'label', 'organization_name', 'email', 'phone', 'address',
+    'owner', 'source', 'contact_restriction',
+  ];
+
+  /**
+   * Original command transaction boundary.
+   */
+  private readonly NativeCommandScope $scope;
+
+  /**
+   * Shared storage and row verification.
+   */
+  private readonly NativeRecordStorage $records;
+
+  /**
+   * Exact root permitted to save during this command.
+   */
+  private ?Organization $active = NULL;
+
+  /**
+   * Private field projection, never saved as a contact root.
+   */
+  private ?CommercialContact $commerce = NULL;
+
+  /**
+   * Locked root before this edit.
+   */
+  private ?Organization $original = NULL;
+
+  /**
+   * Locked private values before this edit.
+   */
+  private ?CommercialContact $priorCommerce = NULL;
+
+  /**
+   * Verified current actor binding.
+   */
+  private ?array $actor = NULL;
+
+  /**
+   * Root values approved by the guard before later storage hooks.
+   */
+  private ?array $approved = NULL;
+
+  /**
+   * Private values approved before later storage hooks.
+   */
+  private ?array $approvedCommerce = NULL;
+
+  /**
+   * Original private history for final immutability verification.
+   */
+  private ?array $priorComponent = NULL;
+
+  /**
+   * Original immutable root revision before callbacks.
+   */
+  private ?array $priorRootRevision = NULL;
+
+  /**
+   * Whether the one-use root guard was entered.
+   */
+  private bool $entered = FALSE;
+
+  /**
+   * Whether the private component append is in progress.
+   */
+  private bool $appending = FALSE;
+
+  /**
+   * Whether an external callback is running without write permits.
+   */
+  private bool $inCallback = FALSE;
+
+  /**
+   * Trusted command mode supplied to current policy.
+   */
+  private bool $agent = FALSE;
+
+  /**
+   * Constructs optional commands with separate root and commerce policies.
+   *
+   * Adapters share the connection, never commit or perform transport.
+   * Evidence receives the root, private projection, active actor and operation.
+   * Policies receive their respective record, active actor and agent mode.
+   */
+  public function __construct(
+    private readonly Connection $database,
+    private readonly EntityTypeManagerInterface $entities,
+    private readonly AccountProxyInterface $account,
+    private readonly string $tenantUuid,
+    private readonly RecordValidation $validation,
+    private readonly \Closure $rootAccess,
+    private readonly \Closure $commerceAccess,
+    private readonly \Closure $evidence,
+  ) {
+    if (!Uuid::isValid($tenantUuid)) {
+      throw new \InvalidArgumentException('contact_tenant_invalid');
+    }
+    $this->scope = new NativeCommandScope($database);
+    $this->records = new NativeRecordStorage($database, $entities);
+  }
+
+  /**
+   * Creates a root and component; private labels never become public names.
+   */
+  public function create(array $rootValues, array $commerceValues, bool $agent = FALSE): Organization {
+    $this->fields($rootValues, $commerceValues);
+    return $this->run(function () use ($rootValues, $commerceValues): Organization {
+      $root = $this->records->storage(self::TYPE)->create($rootValues + ['tenant_uuid' => $this->tenantUuid]);
+      if (!$root instanceof Organization) {
+        throw new \LogicException('organization_storage_invalid');
+      }
+      $commerce = CommerceContactProjection::record($root);
+      foreach ($commerceValues as $field => $value) {
+        $commerce->set($field, $value);
+      }
+      $this->persist($root, $commerce, '');
+      return $root;
+    }, $agent);
+  }
+
+  /**
+   * Updates the selected revision while preserving the prior private history.
+   */
+  public function update(int $id, int $revision, array $rootValues, array $commerceValues, bool $agent = FALSE, string $reason = ''): Organization {
+    $this->fields($rootValues, $commerceValues);
+    return $this->run(function () use ($id, $revision, $rootValues, $commerceValues, $reason): Organization {
+      $edits = new RecordEdits($this->database, $this->entities, [self::TYPE => self::ROOT_FIELDS],
+        static fn(): bool => FALSE, static function (): void {});
+      $root = $edits->lock(self::TYPE, $id, $revision);
+      if (!$root instanceof Organization || $root->get('tenant_uuid')->value !== $this->tenantUuid) {
+        throw new \LogicException('organization_unavailable');
+      }
+      // Qualify loaded values against locked rows before policy callbacks.
+      $this->records->assertPersisted($root, $this->records->businessValues($root), $this->records->storage(self::TYPE));
+      $stored = $this->component($root);
+      $this->priorComponent = $stored;
+      $commerce = CommerceContactProjection::record($root, $stored);
+      $this->original = clone $root;
+      $this->priorRootRevision = $this->rootRevision($root);
+      $this->priorCommerce = clone $commerce;
+      foreach ($rootValues as $field => $value) {
+        $root->set($field, $value);
+      }
+      foreach ($commerceValues as $field => $value) {
+        $commerce->set($field, $value);
+      }
+      $root->setNewRevision(TRUE);
+      $this->persist($root, $commerce, $reason);
+      return $root;
+    }, $agent);
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function assertWriting(Organization $record): void {
+    if ($this->active !== $record || $this->entered || $this->inCallback || $this->commerce === NULL) {
+      throw new \LogicException('organization_writer_unqualified');
+    }
+    $this->entered = TRUE;
+    $this->scope->check(FALSE);
+    $rootValues = $this->records->businessValues($record);
+    if ($this->original !== NULL) {
+      $this->authorizeRoot($this->original);
+      if ($record->uuid() !== $this->original->uuid()
+        || $record->get('created')->value != $this->original->get('created')->value) {
+        throw new \LogicException('organization_identity_changed');
+      }
+    }
+    $this->authorizeRoot($record);
+    $this->callback($record, function () use ($record): void {
+      if (count($record->validate()) > 0) {
+        throw new \LogicException('organization_values_invalid');
+      }
+    });
+    $guard = new RecordSaveGuard($this->database, $this->entities, [self::CONTACT => 'contact'],
+      fn(CommercialContact $target): bool => $this->authorizeCommerce($target),
+      function (CommercialContact $target, bool $agent, array $references): void {
+        // The projection has no contact storage row. Validate a fresh field
+        // view so core reference validation cannot load an imaginary root.
+        // The locked originals still govern edit invariants and both policies.
+        $references = array_merge($references, $this->verifiedClient($target));
+        $shape = clone $target;
+        $shape->enforceIsNew(TRUE);
+        $this->callback($shape, fn() => $this->validation->validate($shape, $agent, $references));
+      }, static fn(): bool => FALSE, static fn(): string => '',
+      // Required evidence follows the actual root and component writes below.
+      static function (): void {},
+      [self::CONTACT => ['merged_into_id', 'merged_into_kind', 'merged_into_uuid']]);
+    $guard->prepare($this->commerce, $this->priorCommerce, $this->agent ? 'agent_edit' : 'edit', NULL, $this->actor['id']);
+    if ($this->records->businessValues($record) !== $rootValues) {
+      throw new \LogicException('contact_callback_changed');
+    }
+    $this->approved = $rootValues;
+    $this->approvedCommerce = $this->commerce->toArray();
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function assertRoot(string $uuid, int $revisionId, string $operation): void {
+    $this->componentPermit($uuid, $revisionId, $operation);
+    $this->authorizeRoot($this->active);
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function assertCommerce(string $uuid, int $revisionId, string $operation): void {
+    $this->componentPermit($uuid, $revisionId, $operation);
+    if (!$this->authorizeCommerce($this->commerce)) {
+      throw new \LogicException('organization_commerce_denied');
+    }
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function recordEvidence(string $uuid, int $revisionId): void {
+    $this->componentPermit($uuid, $revisionId, 'append');
+    $actor = $this->currentActor();
+    $this->callback($this->active, fn() => ($this->evidence)($this->active, $this->commerce, $actor, $this->agent ? 'agent_edit' : 'edit'));
+  }
+
+  /**
+   * Saves with a one-object permit and verifies both actual stored records.
+   */
+  private function persist(Organization $root, CommercialContact $commerce, string $reason): void {
+    $this->active = $root;
+    $this->commerce = $commerce;
+    $owner = $this->user((int) $commerce->get('owner')->target_id);
+    $commerce->set('owner_uuid', $owner->uuid());
+    $commerce->set('revision_user', $this->actor['id']);
+    $commerce->set('revision_user_uuid', $this->actor['uuid']);
+    $commerce->set('revision_created', time());
+    $commerce->set('changed', time());
+    $commerce->set('revision_default', TRUE);
+    $commerce->set('revision_log_message', $reason);
+    $root->setRevisionUserId($this->actor['id']);
+    $root->setRevisionCreationTime((int) $commerce->get('revision_created')->value);
+    $root->setRevisionLogMessage($reason);
+    $storage = $this->records->storage(self::TYPE);
+    $root->save();
+    $this->scope->check();
+    if (!$this->entered || $this->approved === NULL) {
+      throw new \LogicException('organization_writer_guard_missing');
+    }
+    if ($commerce->toArray() !== $this->approvedCommerce) {
+      throw new \LogicException('contact_storage_changed');
+    }
+    $revision = CommerceContactProjection::revision($root, $commerce, $this->priorComponent['langcode'] ?? NULL);
+    $this->appending = TRUE;
+    try {
+      (new OrganizationCommerceHistory($this->database, $this))->append($root->uuid(), $revision);
+    }
+    finally {
+      $this->appending = FALSE;
+    }
+    $this->scope->check();
+    if ($this->records->businessValues($root) !== $this->approved
+      || CommerceContactProjection::revision($root, $commerce, $this->priorComponent['langcode'] ?? NULL) !== $revision) {
+      throw new \LogicException('contact_storage_changed');
+    }
+    $this->assertBindings();
+    $this->records->assertPersisted($root, $this->approved, $storage);
+    if ($this->component($root) !== $revision
+      || ($this->original !== NULL && ($this->component($this->original) !== $this->priorComponent
+        || $this->rootRevision($this->original) !== $this->priorRootRevision))) {
+      throw new \LogicException('commerce_history_changed');
+    }
+    $id = $root->id();
+    $this->database->transactionManager()->addPostTransactionCallback(function (bool $success) use ($storage, $id): void {
+      $this->records->resetCache($storage, [$id]);
+    });
+  }
+
+  /**
+   * Captures the actual prior root revision without invoking load hooks.
+   */
+  private function rootRevision(Organization $root): array {
+    $query = $this->database->select('agency_organization_revision', 'r')->fields('r')
+      ->condition('id', $root->id())->condition('revision_id', $root->getRevisionId());
+    $query->forUpdate();
+    $row = $query->execute()->fetchAssoc();
+    if (!$row) {
+      throw new \LogicException('organization_history_missing');
+    }
+    return $row;
+  }
+
+  /**
+   * Locks the selected private component without invoking user callbacks.
+   */
+  private function component(Organization $root): array {
+    $query = $this->database->select('agency_organization_commerce', 'c')->fields('c')
+      ->condition('organization_uuid', $root->uuid())->condition('revision_id', $root->getRevisionId());
+    $query->forUpdate();
+    $row = $query->execute()->fetchAssoc();
+    if (!$row || $row['organization_uuid'] !== $root->uuid()) {
+      throw new \LogicException('organization_commerce_missing');
+    }
+    return CommerceRevision::decode($row, TRUE);
+  }
+
+  /**
+   * No caller, storage hook or policy callback can borrow the append permit.
+   */
+  private function componentPermit(string $uuid, int $revisionId, string $operation): void {
+    if (!$this->appending || $this->inCallback || $this->active === NULL || $this->commerce === NULL
+      || $operation !== 'append' || $uuid !== $this->active->uuid() || $revisionId !== (int) $this->active->getRevisionId()) {
+      throw new \LogicException('organization_component_unqualified');
+    }
+    $this->scope->check(FALSE);
+  }
+
+  /**
+   * Requires current root policy independently of the private component.
+   */
+  private function authorizeRoot(Organization $record): void {
+    $actor = $this->currentActor();
+    if ($record->get('tenant_uuid')->value !== $this->tenantUuid
+      || $this->callback($record, fn() => ($this->rootAccess)($record, $actor, $this->agent)) !== TRUE) {
+      throw new \LogicException('organization_access_denied');
+    }
+  }
+
+  /**
+   * Requires current private policy and the verified active owner identity.
+   */
+  private function authorizeCommerce(CommercialContact $record): bool {
+    $actor = $this->currentActor();
+    $owner = $this->user((int) $record->get('owner')->target_id);
+    if ($record->get('tenant_uuid')->value !== $this->tenantUuid || $owner->uuid() !== $record->get('owner_uuid')->value) {
+      throw new \LogicException('contact_owner_identity_changed');
+    }
+    return $this->callback($record, fn() => ($this->commerceAccess)($record, $actor, $this->agent)) === TRUE;
+  }
+
+  /**
+   * Guards both current objects as well as any original passed to a callback.
+   */
+  private function callback(ContentEntityInterface $record, \Closure $operation): mixed {
+    $before = $this->inCallback;
+    $this->inCallback = TRUE;
+    try {
+      return $this->scope->callback($record, fn() => $this->scope->callback($this->active,
+        fn() => $this->scope->callback($this->commerce, $operation)));
+    }
+    finally {
+      $this->inCallback = $before;
+    }
+  }
+
+  /**
+   * Resolves fresh active users, guarding any live command objects meanwhile.
+   */
+  private function user(int $id): UserInterface {
+    $load = function () use ($id): UserInterface {
+      $storage = $this->entities->getStorage('user');
+      $storage->resetCache([$id]);
+      $user = $id > 0 ? $storage->loadUnchanged($id) : NULL;
+      if (!$user instanceof UserInterface || !$user->isActive() || !Uuid::isValid($user->uuid())) {
+        throw new \LogicException('contact_identity_unavailable');
+      }
+      return $user;
+    };
+    return $this->active === NULL ? $load() : $this->callback($this->active, $load);
+  }
+
+  /**
+   * Rejects actor replacement during the command.
+   */
+  private function currentActor(): UserInterface {
+    $actor = $this->user((int) $this->account->id());
+    if ($this->actor !== ['id' => (int) $actor->id(), 'uuid' => $actor->uuid()]) {
+      throw new \LogicException('contact_actor_changed');
+    }
+    return $actor;
+  }
+
+  /**
+   * Performs final identity checks with callback-free locking SQL reads.
+   */
+  private function assertBindings(): void {
+    $this->verifiedClient($this->commerce);
+    if ((int) $this->account->id() !== $this->actor['id']) {
+      throw new \LogicException('contact_actor_changed');
+    }
+    $bindings = [
+      $this->actor,
+      [
+        'id' => (int) $this->commerce->get('owner')->target_id,
+        'uuid' => $this->commerce->get('owner_uuid')->value,
+      ],
+    ];
+    foreach ($bindings as $binding) {
+      $query = $this->database->select('users', 'u')->fields('u', ['uuid'])->condition('u.uid', $binding['id']);
+      $query->innerJoin('users_field_data', 'd', 'd.uid = u.uid');
+      $query->condition('d.default_langcode', 1)->condition('d.status', 1);
+      $query->forUpdate();
+      if ($binding['id'] < 1 || $query->execute()->fetchField() !== $binding['uuid']) {
+        throw new \LogicException('contact_identity_changed');
+      }
+    }
+    if ((int) $this->commerce->get('revision_user')->target_id !== $this->actor['id']
+      || $this->commerce->get('revision_user_uuid')->value !== $this->actor['uuid']) {
+      throw new \LogicException('contact_actor_changed');
+    }
+  }
+
+  /**
+   * Preserves an existing client binding without widening access to that user.
+   *
+   * Core exempts unchanged inaccessible references for stored entities. This
+   * non-persisted projection proves the prior ID/UUID directly instead. Client
+   * account activity is independent of current actor and owner eligibility.
+   *
+   * @return list<string>
+   *   The single verified reference, or none when no client is bound.
+   */
+  private function verifiedClient(CommercialContact $record): array {
+    $prior = $this->priorComponent['client_user'] ?? NULL;
+    if ($prior === NULL) {
+      if (!$record->get('client_user')->isEmpty() || !$record->get('client_user_uuid')->isEmpty()) {
+        throw new \LogicException('contact_client_identity_changed');
+      }
+      return [];
+    }
+    $query = $this->database->select('users', 'u')->fields('u', ['uuid'])->condition('uid', $prior['id']);
+    $query->forUpdate();
+    if ((int) $record->get('client_user')->target_id !== $prior['id']
+      || $record->get('client_user_uuid')->value !== $prior['uuid']
+      || $query->execute()->fetchField() !== $prior['uuid']) {
+      throw new \LogicException('contact_client_identity_changed');
+    }
+    return ['client_user'];
+  }
+
+  /**
+   * Owns command context and clears it before transaction completion callbacks.
+   */
+  private function run(\Closure $operation, bool $agent): Organization {
+    $storage = $this->records->storage(self::TYPE);
+    try {
+      return $this->scope->run(function () use ($operation, $agent): Organization {
+        try {
+          $actor = $this->user((int) $this->account->id());
+          $this->scope->check();
+          $this->actor = ['id' => (int) $actor->id(), 'uuid' => $actor->uuid()];
+          $this->agent = $agent;
+          return $operation();
+        }
+        finally {
+          $this->active = $this->original = NULL;
+          $this->commerce = $this->priorCommerce = NULL;
+          $this->actor = $this->approved = $this->approvedCommerce = $this->priorComponent = $this->priorRootRevision = NULL;
+          $this->entered = $this->appending = $this->agent = FALSE;
+        }
+      });
+    }
+    catch (\Throwable $error) {
+      $this->records->resetCache($storage);
+      throw $error;
+    }
+  }
+
+  /**
+   * Rejects controlled-action fields and root identity supplied as values.
+   */
+  private function fields(array $root, array $commerce): void {
+    if (array_diff(array_keys($root), self::ROOT_FIELDS) || array_diff(array_keys($commerce), self::COMMERCE_FIELDS)) {
+      throw new \InvalidArgumentException('organization_field_not_editable');
+    }
+  }
+
+}

@@ -29,6 +29,24 @@ function agency_migrate_test_agency_commercial_contact_insert(ContentEntityInter
 }
 
 /**
+ * Implements hook_ENTITY_TYPE_presave() for organization mutation failures.
+ */
+function agency_migrate_test_agency_organization_presave(ContentEntityInterface $entity): void {
+  if (\Drupal::hasService('agency_migrate_test.organization_presave')) {
+    (\Drupal::service('agency_migrate_test.organization_presave'))($entity);
+  }
+}
+
+/**
+ * Implements hook_ENTITY_TYPE_insert() for organization SQL mutation failures.
+ */
+function agency_migrate_test_agency_organization_insert(ContentEntityInterface $entity): void {
+  if (\Drupal::hasService('agency_migrate_test.organization_insert')) {
+    (\Drupal::service('agency_migrate_test.organization_insert'))($entity);
+  }
+}
+
+/**
  * Implements hook_agency_migrate_copier_info_alter().
  */
 function agency_migrate_test_agency_migrate_copier_info_alter(array &$definitions): void {
