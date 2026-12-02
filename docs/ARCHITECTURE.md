@@ -28,7 +28,8 @@ its [service contract](DISCOVERY_CONTRACT.md) through explicit adapters.
 The four product loops are journeys across domains. Final package boundaries should
 follow cohesive responsibilities and dependency direction, not the four loop names.
 
-Slice 5 credential, availability and roster placement is still proposed;
+Slice 5 credential, availability and roster module placement is scaffolded;
+record and action contracts remain proposed;
 see [Slice 5 remaining placement](S5_OPEN_QUESTIONS.md). Transfer tables
 and the unchanged alpha7 pin are in
 [Slice 5 transfer inventory](S5_TRANSFER.md).
@@ -134,8 +135,11 @@ Extract responsibilities in bounded slices. Preserve identifiers, revisions, ref
 permissions and historical evidence. Use compatibility adapters while consumers migrate.
 Removal follows verified cutover, not an assumed rename.
 
-Do not add empty future modules, speculative public APIs or tenant-specific defaults
-to reserve a name. The contribution should demonstrate one useful outcome and its failure paths.
+The [capability plan](CAPABILITY_PLAN.md) assigns optional module boundaries.
+Development scaffolds are hidden, experimental metadata and scope documents only.
+They must not introduce speculative public APIs, tenant-specific defaults or
+claims of working capabilities. Each implementation must demonstrate a useful
+outcome and its failure paths before the scaffold becomes available.
 
 Staff onboarding extraction follows the [compatibility contract](WORKFORCE_INVITATION_CONTRACT.md):
 existing anonymous invitations remain distinct from Discovery authentication, and

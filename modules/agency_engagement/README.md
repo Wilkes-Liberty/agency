@@ -398,3 +398,9 @@ Zero-second work and negative remaining balances stay exact. Hosts verify one
 current client identity and approved revisions, then preserve the snapshot and
 its sources atomically. Statements do not create invoice or settlement facts;
 localized presentation and PDF rendering remain host adapters.
+
+## Capability planning
+
+See the [capability plan](../../docs/CAPABILITY_PLAN.md) for the complete domain
+scope and File Gate, Field Guard and Audit Chain integration acceptance.
+Future scaffold modules do not change this module's current storage or service ownership.

@@ -201,3 +201,9 @@ Real-storage qualification covers stale/illegal transitions, expiry, lease
 contention from an independent connection, reclaim, rollback of terminal slot
 release and protected-column denial. Retained adapters keep their existing
 mapping, mutant, scan and protected-attachment integration coverage.
+
+## Capability planning
+
+See the [capability plan](../../docs/CAPABILITY_PLAN.md) for the complete domain
+scope and File Gate, Field Guard and Audit Chain integration acceptance.
+Future scaffold modules do not change this module's current storage or service ownership.

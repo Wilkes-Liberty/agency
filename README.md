@@ -13,6 +13,15 @@ own their business records and workflows. General CMS concerns remain with the
 host site, while identity, protected-file delivery, evidence, and payment
 engines remain independent dependencies.
 
+## Capability plan
+
+The [capability inventory](docs/CAPABILITY_PLAN.md) distinguishes existing behavior
+from hidden experimental scaffolds for proposals/RFPs, API, MCP, CRM, billing,
+time, personnel, credentials, availability, roster, portal, JSON:API and GraphQL.
+All remain in
+one project. Scaffolds do not register endpoints or business records. Existing
+module identifiers and storage owners are preserved.
+
 ## Initial modules
 
 - `agency` provides the shared package foundation and tenant configuration.
@@ -72,7 +81,8 @@ coordinator grant. Amounts stay off the evidence metadata. See the
 `agency_agreement` stores `agency_agreement` records. Entity access is
 denied by default. There is no named write action yet. See the
 [agreement module note](modules/agency_agreement/README.md).
-Credential, availability and roster placement is still proposed; see
+Credential, availability and roster now have hidden development scaffolds;
+their record and action contracts remain proposed. See
 [Slice 5 remaining placement](docs/S5_OPEN_QUESTIONS.md).
 
 The alpha7 migration scope adds a value-based post-cutover writer with a durable

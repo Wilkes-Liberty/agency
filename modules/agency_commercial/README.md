@@ -170,3 +170,9 @@ handler. The factory preserves field storage, validation, vocabulary, widgets
 and read-only attribution; it does not classify contacts, copy history or
 register a native provider. `build()` remains the narrow typed email, phone and
 address contract for existing storage upgrades.
+
+## Capability planning
+
+See the [capability plan](../../docs/CAPABILITY_PLAN.md) for the complete domain
+scope and File Gate, Field Guard and Audit Chain integration acceptance.
+Future scaffold modules do not change this module's current storage or service ownership.

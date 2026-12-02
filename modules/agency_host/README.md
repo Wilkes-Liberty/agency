@@ -93,3 +93,9 @@ The required CI documentation job runs
 `node scripts/test-agency-console-copy.mjs` on every change. It checks the
 English catalog and six refusal controls. These checks supplement rendered,
 keyboard, narrow-screen and security qualification; they do not replace them.
+
+## Capability planning
+
+See the [capability plan](../../docs/CAPABILITY_PLAN.md) for the complete domain
+scope and File Gate, Field Guard and Audit Chain integration acceptance.
+Future scaffold modules do not change this module's current storage or service ownership.
