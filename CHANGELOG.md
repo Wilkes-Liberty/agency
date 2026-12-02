@@ -6,6 +6,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha23] - 2026-12-02
+
+### Added
+- Add retained native stores for account reservations, intake receipts, operating
+  work and billing instruction custody. Provide guarded complete-population copy
+  and exact reconciliation without executing work or enabling ordinary writers.
+
 ## [1.0.0-alpha22] - 2026-12-02
 
 ### Added
