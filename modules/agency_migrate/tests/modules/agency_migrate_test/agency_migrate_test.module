@@ -127,6 +127,17 @@ function agency_migrate_test_nested_save(ContentEntityInterface $entity, string 
  * Implements hook_entity_type_alter().
  */
 function agency_migrate_test_entity_type_alter(array &$types): void {
+  if (\Drupal::state()->get('agency_migrate_test.native_pipeline')) {
+    foreach (['agency_opportunity' => 'crm_opportunities', 'agency_activity' => 'crm_activities'] as $type => $space) {
+      $types[$type]->setHandlerClass('storage', SharedIdentityStorage::class);
+      $types[$type]->set('agency_shared_identity', [
+        'domain' => 'crm',
+        'space' => $space,
+        'owner' => $type,
+        'states' => ['agency'],
+      ]);
+    }
+  }
   if (!\Drupal::state()->get('agency_migrate_test.shared_identity_writers')) {
     return;
   }
@@ -138,5 +149,23 @@ function agency_migrate_test_entity_type_alter(array &$types): void {
       'owner' => $type,
       'states' => $index === 0 ? ['legacy', 'shadow'] : ['legacy', 'shadow', 'agency'],
     ]);
+  }
+}
+
+/**
+ * Implements hook_ENTITY_TYPE_presave() for native pipeline mutation failures.
+ */
+function agency_migrate_test_agency_opportunity_presave(ContentEntityInterface $entity): void {
+  if (\Drupal::hasService('agency_migrate_test.opportunity_presave')) {
+    (\Drupal::service('agency_migrate_test.opportunity_presave'))($entity);
+  }
+}
+
+/**
+ * Implements hook_ENTITY_TYPE_create() for protected create-hook injection.
+ */
+function agency_migrate_test_agency_opportunity_create(ContentEntityInterface $entity): void {
+  if (\Drupal::hasService('agency_migrate_test.opportunity_create')) {
+    (\Drupal::service('agency_migrate_test.opportunity_create'))($entity);
   }
 }

@@ -35,6 +35,7 @@ abstract class CommercialKernelTestBase extends KernelTestBase {
    */
   protected function setUp(): void {
     parent::setUp();
+    $this->container->set('agency_commercial.pipeline_write_guard', new PipelineStorageFixtureGuard());
     $this->installEntitySchema('user');
     $this->installSchema('user', ['users_data']);
     $this->container->get('module_handler')->loadInclude('agency_commercial', 'install');

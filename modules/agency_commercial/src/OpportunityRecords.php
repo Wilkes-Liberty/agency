@@ -1,0 +1,643 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Drupal\agency_commercial;
+
+use Drupal\agency_commercial\Entity\CommercialRecord;
+use Drupal\agency_commercial\Entity\Opportunity;
+use Drupal\agency_commercial\PipelineMigration\PipelineValues;
+use Drupal\agency_commercial_contacts\CommerceRevision;
+use Drupal\Component\Uuid\Uuid;
+use Drupal\Core\Database\Connection;
+use Drupal\Core\Entity\ContentEntityInterface;
+use Drupal\Core\Entity\ContentEntityTypeInterface;
+use Drupal\Core\Entity\Plugin\Validation\Constraint\ValidReferenceConstraint;
+use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\Core\Session\AccountProxyInterface;
+use Drupal\user\UserInterface;
+
+/**
+ * Ordinary native opportunity commands with controlled fields and references.
+ *
+ * Explicit composition installs this same instance as the pipeline guard.
+ * Stage movement, conversion and attribution are separate controlled commands.
+ */
+final class OpportunityRecords implements PipelineWriteGuardInterface {
+
+  private const TYPE = 'agency_opportunity';
+  private const EDITABLE = [
+    'title', 'contact', 'organization_name', 'owner_uid', 'source',
+    'next_action', 'next_action_at', 'expected_close_date', 'external_keys',
+    'reference_path', 'outcome_reason', 'previous_opportunity',
+  ];
+
+  /**
+   * Exact transaction and callback boundary.
+   */
+  private readonly NativeCommandScope $scope;
+
+  /**
+   * Shared scalar and multivalue SQL verification.
+   */
+  private readonly NativeRecordStorage $records;
+
+  /**
+   * Exact object allowed through the current save guard.
+   */
+  private ?Opportunity $active = NULL;
+
+  /**
+   * Locked prior values for current policy and history verification.
+   */
+  private ?Opportunity $original = NULL;
+
+  /**
+   * Approved fields before later storage hooks.
+   */
+  private ?array $approved = NULL;
+
+  /**
+   * Exact prepared fields before storage invokes any callbacks.
+   */
+  private ?array $prepared = NULL;
+
+  /**
+   * Current actor binding established before callbacks.
+   */
+  private ?array $actor = NULL;
+
+  /**
+   * Referenced roots and private components held unchanged through the command.
+   */
+  private array $references = [];
+
+  /**
+   * Selected provider identity columns, resolved before later callbacks.
+   */
+  private array $providerBindings = [];
+
+  /**
+   * Trusted command mode, not a field accepted from record input.
+   */
+  private bool $agent = FALSE;
+
+  /**
+   * The one-use storage permit was entered.
+   */
+  private bool $entered = FALSE;
+
+  /**
+   * External callbacks cannot borrow any write permit.
+   */
+  private bool $inCallback = FALSE;
+
+  /**
+   * Constructs commands with explicit current record and reference policy.
+   *
+   * Record/root policy receives record, actor and agent flag. Private policy
+   * also receives the Organization's commerce revision (NULL for other roots).
+   * Owner policy receives the active owner. Metadata and required evidence
+   * receive the opportunity and current actor. All callbacks share the supplied
+   * connection, must not commit and must not perform external effects.
+   * Provider types are an explicit allowlist of same-database content entities;
+   * only identity and selected document revision ownership are read or locked.
+   * Hosts still supply current provider access policy through metadata checks.
+   */
+  public function __construct(
+    private readonly Connection $database,
+    private readonly EntityTypeManagerInterface $entities,
+    private readonly AccountProxyInterface $account,
+    private readonly string $tenantUuid,
+    private readonly \Closure $authorize,
+    private readonly \Closure $rootAccess,
+    private readonly \Closure $privateAccess,
+    private readonly \Closure $ownerEligible,
+    private readonly \Closure $metadata,
+    private readonly \Closure $evidence,
+    private readonly array $providerTypes = [],
+  ) {
+    if (!Uuid::isValid($tenantUuid)) {
+      throw new \InvalidArgumentException('pipeline_tenant_invalid');
+    }
+    $this->scope = new NativeCommandScope($database);
+    $this->records = new NativeRecordStorage($database, $entities);
+  }
+
+  /**
+   * Creates an inbound opportunity without conversion or attribution bindings.
+   */
+  public function create(array $values, bool $agent = FALSE): Opportunity {
+    $this->fields($values);
+    return $this->run(function () use ($values): Opportunity {
+      $record = $this->records->storage(self::TYPE)->create($values + [
+        'tenant_uuid' => $this->tenantUuid,
+        'stage' => 'inbound',
+      ]);
+      if (!$record instanceof Opportunity) {
+        throw new \LogicException('pipeline_storage_invalid');
+      }
+      $this->persist($record, '');
+      return $record;
+    }, $agent);
+  }
+
+  /**
+   * Edits ordinary values against the caller's selected revision token.
+   */
+  public function update(int $id, int $revision, array $values, bool $agent = FALSE, string $reason = ''): Opportunity {
+    $this->fields($values);
+    return $this->run(function () use ($id, $revision, $values, $reason): Opportunity {
+      $edits = new RecordEdits($this->database, $this->entities, [self::TYPE => self::EDITABLE],
+        static fn(): bool => FALSE, static function (): void {});
+      $record = $edits->lock(self::TYPE, $id, $revision);
+      if (!$record instanceof Opportunity || $record->get('tenant_uuid')->value !== $this->tenantUuid) {
+        throw new \LogicException('pipeline_record_unavailable');
+      }
+      $this->records->assertPersisted($record, $this->records->businessValues($record), $this->records->storage(self::TYPE));
+      $this->original = clone $record;
+      foreach ($values as $field => $value) {
+        $record->set($field, $value);
+      }
+      $record->setNewRevision(TRUE);
+      $this->persist($record, $reason);
+      return $record;
+    }, $agent);
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function assertWriting(CommercialRecord $record): void {
+    if (!$record instanceof Opportunity || $this->active !== $record || $this->entered || $this->inCallback || $this->actor === NULL) {
+      throw new \LogicException('pipeline_writer_unqualified');
+    }
+    $this->entered = TRUE;
+    $this->scope->check(FALSE);
+    if ($this->records->businessValues($record) !== $this->prepared) {
+      throw new \LogicException('pipeline_prepared_values_changed');
+    }
+    if ($this->original !== NULL) {
+      $this->authorized($this->original);
+    }
+    $this->authorized($record);
+    $before = $record->toArray();
+    $this->assertBindings($record);
+    $this->callback($record, fn() => $this->validate($record));
+    $this->resolveReferences($record);
+    $actor = $this->currentActor();
+    $this->callback($record, fn() => ($this->metadata)($record, $actor));
+    if ($record->toArray() !== $before) {
+      throw new \LogicException('contact_callback_changed');
+    }
+    $this->approved = $this->records->businessValues($record);
+  }
+
+  /**
+   * Persists one permitted object and verifies evidence and actual SQL values.
+   */
+  private function persist(Opportunity $record, string $reason): void {
+    $this->assertControlled($record);
+    $this->active = $record;
+    $owner = $this->user((int) $record->get('owner_uid')->value);
+    $record->set('owner_uuid', $owner->uuid());
+    $record->isDefaultRevision(TRUE);
+    $record->setRevisionUserId($this->actor['id']);
+    $record->set('revision_user_uuid', $this->actor['uuid']);
+    $record->setRevisionCreationTime(time());
+    $record->setRevisionLogMessage($reason);
+    if ($record->isNew()) {
+      $record->set('created', time());
+    }
+    // The previous-opportunity UUID is resolved under lock, not request input.
+    $this->resolvePrevious($record);
+    $this->prepareProviderBindings($record);
+    $prior = $this->original === NULL ? NULL : $this->records->businessValues($this->original);
+    $this->prepared = $this->records->businessValues($record);
+    $record->save();
+    $this->scope->check();
+    if (!$this->entered || $this->approved === NULL) {
+      throw new \LogicException('pipeline_writer_guard_missing');
+    }
+    $actor = $this->currentActor();
+    $this->callback($record, fn() => ($this->evidence)($record, $actor, $this->agent ? 'agent_edit' : 'edit'));
+    $this->authorized($record);
+    if ($this->records->businessValues($record) !== $this->approved) {
+      throw new \LogicException('contact_storage_changed');
+    }
+    $this->assertReferencePolicies();
+    $actor = $this->currentActor();
+    $this->callback($record, fn() => ($this->metadata)($record, $actor));
+    $this->assertProviderBindings();
+    $this->assertBindings($record);
+    foreach ($this->references as [$root, $approved, $commerce]) {
+      $this->records->assertPersisted($root, $approved, $this->records->storage($root->getEntityTypeId()));
+      if ($commerce !== NULL && $this->commerce($root) !== $commerce) {
+        throw new \LogicException('pipeline_reference_changed');
+      }
+    }
+    $storage = $this->records->storage(self::TYPE);
+    $this->records->assertPersisted($record, $this->approved, $storage);
+    if ($this->original !== NULL) {
+      $this->records->assertPersisted($this->original, $prior, $storage, FALSE);
+    }
+    $id = $record->id();
+    $this->database->transactionManager()->addPostTransactionCallback(function (bool $success) use ($storage, $id): void {
+      $this->records->resetCache($storage, [$id]);
+    });
+  }
+
+  /**
+   * Preserves all controlled values, including values injected by create hooks.
+   */
+  private function assertControlled(Opportunity $record): void {
+    $assigned = [
+      'id', 'revision_id', 'revision_default', 'changed', 'owner_uuid',
+      'revision_user', 'revision_user_uuid', 'revision_created',
+      'revision_log_message', 'previous_opportunity_uuid',
+    ];
+    $current = $this->records->businessValues($record);
+    $prior = $this->original === NULL ? NULL : $this->records->businessValues($this->original);
+    if ($prior === NULL && (!$record->isNew() || $record->id() !== NULL)) {
+      throw new \LogicException('pipeline_controlled_field_changed');
+    }
+    foreach ($current as $name => $value) {
+      if (in_array($name, self::EDITABLE, TRUE) || in_array($name, $assigned, TRUE)) {
+        continue;
+      }
+      if ($prior !== NULL) {
+        if ($value !== $prior[$name]) {
+          throw new \LogicException('pipeline_controlled_field_changed');
+        }
+      }
+      elseif ($name === 'tenant_uuid') {
+        if ($record->get($name)->value !== $this->tenantUuid) {
+          throw new \LogicException('pipeline_controlled_field_changed');
+        }
+      }
+      elseif ($name === 'stage') {
+        if ($record->get($name)->value !== 'inbound') {
+          throw new \LogicException('pipeline_controlled_field_changed');
+        }
+      }
+      elseif (!in_array($name, ['uuid', 'created'], TRUE) && !$record->get($name)->isEmpty()) {
+        throw new \LogicException('pipeline_controlled_field_changed');
+      }
+    }
+  }
+
+  /**
+   * Rechecks independent reference policy after required evidence callbacks.
+   */
+  private function assertReferencePolicies(): void {
+    foreach ($this->references as [$root, , $commerce]) {
+      $actor = $this->currentActor();
+      if ($this->callback($root, fn() => ($this->rootAccess)($root, $actor, $this->agent)) !== TRUE) {
+        throw new \LogicException('pipeline_root_reference_denied');
+      }
+      if ($root->getEntityTypeId() !== self::TYPE
+        && $this->callback($root, fn() => ($this->privateAccess)($root, $commerce, $actor, $this->agent)) !== TRUE) {
+        throw new \LogicException('pipeline_private_reference_denied');
+      }
+    }
+  }
+
+  /**
+   * Validates native fields without inventing amounts, dates or conversion.
+   */
+  private function validate(Opportunity $record): void {
+    // These specific locators were independently verified by this command.
+    // Native roots deliberately deny generic entity-reference selection.
+    foreach ($record->validate() as $violation) {
+      $field = explode('.', $violation->getPropertyPath())[0];
+      if (!$violation->getConstraint() instanceof ValidReferenceConstraint
+        || !in_array($field, ['previous_opportunity', 'won_client', 'revision_user'], TRUE)) {
+        throw new \InvalidArgumentException('pipeline_values_invalid');
+      }
+    }
+    if (trim((string) $record->get('title')->value) === ''
+      || !isset(Vocabulary::STAGES[$record->get('stage')->value])
+      || !isset(Vocabulary::SOURCES[$record->get('source')->value])) {
+      throw new \InvalidArgumentException('pipeline_values_invalid');
+    }
+    $stage = (string) $record->get('stage')->value;
+    if ($record->get('contact')->isEmpty() && trim((string) $record->get('organization_name')->value) === '') {
+      throw new \InvalidArgumentException('Provide a contact or organization.');
+    }
+    if (!in_array($stage, ['won', 'lost', 'parked'], TRUE)
+      && ($record->get('next_action')->isEmpty() || $record->get('next_action_at')->isEmpty())) {
+      throw new \InvalidArgumentException('Active opportunities need a next action and date.');
+    }
+    if ($stage === 'parked' && $record->get('next_action_at')->isEmpty()) {
+      throw new \InvalidArgumentException('Set a review date for parked opportunities.');
+    }
+    if (in_array($stage, ['lost', 'parked'], TRUE) && $record->get('outcome_reason')->isEmpty()) {
+      throw new \InvalidArgumentException('Lost and parked opportunities require a reason.');
+    }
+    if (mb_strlen((string) $record->get('outcome_reason')->value) > 2000) {
+      throw new \InvalidArgumentException('pipeline_values_invalid');
+    }
+    PipelineValues::assertDate($record->get('next_action_at')->isEmpty() ? NULL : $record->get('next_action_at')->value, FALSE);
+    PipelineValues::assertDate($record->get('expected_close_date')->isEmpty() ? NULL : $record->get('expected_close_date')->value, TRUE);
+    if ($stage === 'won' && ($record->get('won_client')->isEmpty() || $record->get('document')->isEmpty() || (int) $record->get('document_revision')->value < 1)) {
+      throw new \InvalidArgumentException('Won requires a client and verified signed document.');
+    }
+  }
+
+  /**
+   * Locks every typed contact root and checks independent private access.
+   */
+  private function resolveReferences(Opportunity $record): void {
+    $bindings = [];
+    foreach ($record->get('contact') as $item) {
+      if (!$item->isEmpty()) {
+        $bindings[] = $item->getValue();
+      }
+    }
+    usort($bindings, static function (array $a, array $b): int {
+      return [$a['kind'], (int) $a['target_id']] <=> [$b['kind'], (int) $b['target_id']];
+    });
+    foreach ($bindings as $binding) {
+      $type = match ($binding['kind']) {
+        'person' => 'agency_commercial_contact',
+        'organization' => 'agency_organization',
+        default => throw new \LogicException('pipeline_reference_invalid'),
+      };
+      $root = $this->reference($type, (int) $binding['target_id'], $binding['target_uuid']);
+      $commerce = $type === 'agency_organization' ? $this->commerce($root) : NULL;
+      if ($commerce !== NULL ? $commerce['merged_into'] !== NULL : (!$root->get('merged_into_id')->isEmpty()
+        || !$root->get('merged_into_kind')->isEmpty() || !$root->get('merged_into_uuid')->isEmpty())) {
+        throw new \LogicException('pipeline_reference_tombstone');
+      }
+      $actor = $this->currentActor();
+      if ($this->callback($root, fn() => ($this->privateAccess)($root, $commerce, $actor, $this->agent)) !== TRUE) {
+        throw new \LogicException('pipeline_private_reference_denied');
+      }
+      $this->references[] = [$root, $this->records->businessValues($root), $commerce];
+    }
+  }
+
+  /**
+   * Resolves an optional prior opportunity and binds its actual UUID.
+   */
+  private function resolvePrevious(Opportunity $record): void {
+    if ($record->get('previous_opportunity')->isEmpty()) {
+      $record->set('previous_opportunity_uuid', NULL);
+      return;
+    }
+    $id = (int) $record->get('previous_opportunity')->target_id;
+    if ($id === (int) $record->id()) {
+      throw new \LogicException('pipeline_reference_invalid');
+    }
+    $expected = NULL;
+    if ($this->original !== NULL && (int) $this->original->get('previous_opportunity')->target_id === $id) {
+      $expected = $this->original->get('previous_opportunity_uuid')->value;
+      if (!is_string($expected) || !Uuid::isValid($expected)) {
+        throw new \LogicException('pipeline_reference_invalid');
+      }
+    }
+    $root = $this->reference(self::TYPE, $id, $expected);
+    $record->set('previous_opportunity_uuid', $root->uuid());
+    $this->references[] = [$root, $this->records->businessValues($root), NULL];
+  }
+
+  /**
+   * Qualifies a referenced root against current locking rows and root policy.
+   */
+  private function reference(string $type, int $id, ?string $uuid): ContentEntityInterface {
+    $definition = $this->entities->getDefinition($type, FALSE);
+    if ($definition === NULL || $id < 1) {
+      throw new \LogicException('pipeline_reference_invalid');
+    }
+    $storage = $this->records->storage($type);
+    $query = $this->database->select($definition->getBaseTable(), 'r')->fields('r')->condition('id', $id);
+    $query->forUpdate();
+    $row = $query->execute()->fetchAssoc();
+    if (!$row || $row['tenant_uuid'] !== $this->tenantUuid || ($uuid !== NULL && $row['uuid'] !== $uuid)) {
+      throw new \LogicException('pipeline_reference_invalid');
+    }
+    $root = $this->callback($this->active, function () use ($storage, $id) {
+      $storage->resetCache([$id]);
+      return $storage->loadUnchanged($id);
+    });
+    if (!$root instanceof ContentEntityInterface || $root->uuid() !== $row['uuid'] || (int) $root->getRevisionId() !== (int) $row['revision_id']) {
+      throw new \LogicException('pipeline_reference_changed');
+    }
+    $approved = $this->records->businessValues($root);
+    $this->records->assertPersisted($root, $approved, $storage);
+    $actor = $this->currentActor();
+    if ($this->callback($root, fn() => ($this->rootAccess)($root, $actor, $this->agent)) !== TRUE) {
+      throw new \LogicException('pipeline_root_reference_denied');
+    }
+    $this->records->assertPersisted($root, $approved, $storage);
+    return $root;
+  }
+
+  /**
+   * Reads Organization private values without an entity-load callback.
+   */
+  private function commerce(ContentEntityInterface $root): array {
+    if (!$this->entities->hasDefinition('agency_commercial_contact')) {
+      throw new \LogicException('pipeline_private_reference_unavailable');
+    }
+    $query = $this->database->select('agency_organization_commerce', 'c')->fields('c')
+      ->condition('organization_uuid', $root->uuid())->condition('revision_id', $root->getRevisionId());
+    $query->forUpdate();
+    $row = $query->execute()->fetchAssoc();
+    if (!$row || $row['organization_uuid'] !== $root->uuid()) {
+      throw new \LogicException('pipeline_private_reference_unavailable');
+    }
+    return CommerceRevision::decode($row, TRUE);
+  }
+
+  /**
+   * Resolves only explicitly allowed provider identity columns, never payloads.
+   */
+  private function prepareProviderBindings(Opportunity $record): void {
+    foreach (['document', 'originating_content'] as $field) {
+      if ($record->get($field)->isEmpty()) {
+        if ($field === 'document' && !$record->get('document_revision')->isEmpty()) {
+          throw new \LogicException('pipeline_provider_reference_invalid');
+        }
+        continue;
+      }
+      $binding = $record->get($field)->first()->getValue();
+      $type = $binding['target_type'] ?? NULL;
+      if (!is_string($type) || !in_array($type, $this->providerTypes, TRUE)
+        || (int) ($binding['target_id'] ?? 0) < 1 || !Uuid::isValid($binding['target_uuid'] ?? '')) {
+        throw new \LogicException('pipeline_provider_reference_invalid');
+      }
+      $definition = $this->callback($record, fn() => $this->entities->getDefinition($type, FALSE));
+      if (!$definition instanceof ContentEntityTypeInterface || !$definition->getBaseTable()
+        || !$definition->getKey('id') || !$definition->getKey('uuid')) {
+        throw new \LogicException('pipeline_provider_reference_unqualified');
+      }
+      $selected = [
+        'table' => $definition->getBaseTable(),
+        'id_column' => $definition->getKey('id'),
+        'uuid_column' => $definition->getKey('uuid'),
+        'id' => (int) $binding['target_id'],
+        'uuid' => $binding['target_uuid'],
+      ];
+      if ($field === 'document') {
+        $revision = (int) $record->get('document_revision')->value;
+        if ($revision < 1 || !$definition->isRevisionable() || !$definition->getRevisionTable()
+          || !$definition->getKey('revision')) {
+          throw new \LogicException('pipeline_provider_revision_unqualified');
+        }
+        $selected += [
+          'revision_table' => $definition->getRevisionTable(),
+          'revision_column' => $definition->getKey('revision'),
+          'revision' => $revision,
+        ];
+      }
+      $this->providerBindings[] = $selected;
+    }
+    $this->assertProviderBindings();
+  }
+
+  /**
+   * Locks and verifies independent identity without invoking provider code.
+   */
+  private function assertProviderBindings(): void {
+    foreach ($this->providerBindings as $binding) {
+      $query = $this->database->select($binding['table'], 'p')->fields('p', [$binding['uuid_column']])
+        ->condition($binding['id_column'], $binding['id']);
+      $query->forUpdate();
+      if ($query->execute()->fetchField() !== $binding['uuid']) {
+        throw new \LogicException('pipeline_provider_identity_changed');
+      }
+      if (isset($binding['revision'])) {
+        $query = $this->database->select($binding['revision_table'], 'r')->fields('r', [$binding['id_column']])
+          ->condition($binding['revision_column'], $binding['revision']);
+        $query->forUpdate();
+        $id = $query->execute()->fetchField();
+        if ($id === FALSE || (int) $id !== $binding['id']) {
+          throw new \LogicException('pipeline_provider_identity_changed');
+        }
+      }
+    }
+  }
+
+  /**
+   * Checks current record policy and active owner eligibility independently.
+   */
+  private function authorized(Opportunity $record): void {
+    $actor = $this->currentActor();
+    $owner = $this->user((int) $record->get('owner_uid')->value);
+    if ($record->get('tenant_uuid')->value !== $this->tenantUuid || $owner->uuid() !== $record->get('owner_uuid')->value
+      || $this->callback($record, fn() => ($this->ownerEligible)($owner)) !== TRUE
+      || $this->callback($record, fn() => ($this->authorize)($record, $actor, $this->agent)) !== TRUE) {
+      throw new \LogicException('pipeline_access_denied');
+    }
+  }
+
+  /**
+   * Callbacks cannot change passed records or borrow the active write permit.
+   */
+  private function callback(ContentEntityInterface $record, \Closure $operation): mixed {
+    $before = $this->inCallback;
+    $this->inCallback = TRUE;
+    try {
+      return $this->scope->callback($record, fn() => $this->scope->callback($this->active, $operation));
+    }
+    finally {
+      $this->inCallback = $before;
+    }
+  }
+
+  /**
+   * Resolves fresh active users, with live command objects protected meanwhile.
+   */
+  private function user(int $id): UserInterface {
+    $load = function () use ($id): UserInterface {
+      $storage = $this->entities->getStorage('user');
+      $storage->resetCache([$id]);
+      $user = $id > 0 ? $storage->loadUnchanged($id) : NULL;
+      if (!$user instanceof UserInterface || !$user->isActive() || !Uuid::isValid($user->uuid())) {
+        throw new \LogicException('pipeline_identity_unavailable');
+      }
+      return $user;
+    };
+    return $this->active === NULL ? $load() : $this->callback($this->active, $load);
+  }
+
+  /**
+   * Refuses a changed current actor during any callback.
+   */
+  private function currentActor(): UserInterface {
+    $actor = $this->user((int) $this->account->id());
+    if ($this->actor !== ['id' => (int) $actor->id(), 'uuid' => $actor->uuid()]) {
+      throw new \LogicException('pipeline_actor_changed');
+    }
+    return $actor;
+  }
+
+  /**
+   * Terminal callback-free SQL checks protect current user identity bindings.
+   */
+  private function assertBindings(Opportunity $record): void {
+    if ((int) $this->account->id() !== $this->actor['id']) {
+      throw new \LogicException('pipeline_actor_changed');
+    }
+    $bindings = [
+      [$this->actor['id'], $this->actor['uuid'], TRUE],
+      [(int) $record->get('owner_uid')->value, $record->get('owner_uuid')->value, TRUE],
+    ];
+    if (!$record->get('won_client')->isEmpty()) {
+      $bindings[] = [(int) $record->get('won_client')->target_id, $record->get('won_client_uuid')->value, FALSE];
+    }
+    foreach ($bindings as [$id, $uuid, $active]) {
+      $query = $this->database->select('users', 'u')->fields('u', ['uuid'])->condition('u.uid', $id);
+      if ($active) {
+        $query->innerJoin('users_field_data', 'd', 'd.uid = u.uid');
+        $query->condition('d.default_langcode', 1)->condition('d.status', 1);
+      }
+      $query->forUpdate();
+      if ($id < 1 || $query->execute()->fetchField() !== $uuid) {
+        throw new \LogicException('pipeline_identity_changed');
+      }
+    }
+    if ((int) $record->getRevisionUserId() !== $this->actor['id'] || $record->get('revision_user_uuid')->value !== $this->actor['uuid']) {
+      throw new \LogicException('pipeline_actor_changed');
+    }
+  }
+
+  /**
+   * Owns one command context and preserves caller rollback.
+   */
+  private function run(\Closure $operation, bool $agent): Opportunity {
+    $storage = $this->records->storage(self::TYPE);
+    try {
+      return $this->scope->run(function () use ($operation, $agent): Opportunity {
+        try {
+          $actor = $this->user((int) $this->account->id());
+          $this->scope->check();
+          $this->actor = ['id' => (int) $actor->id(), 'uuid' => $actor->uuid()];
+          $this->agent = $agent;
+          return $operation();
+        }
+        finally {
+          $this->active = $this->original = NULL;
+          $this->actor = $this->approved = $this->prepared = NULL;
+          $this->references = $this->providerBindings = [];
+          $this->entered = $this->agent = FALSE;
+        }
+      });
+    }
+    catch (\Throwable $error) {
+      $this->records->resetCache($storage);
+      throw $error;
+    }
+  }
+
+  /**
+   * Rejects controlled state, identity, conversion and attribution input.
+   */
+  private function fields(array $values): void {
+    if (array_diff(array_keys($values), self::EDITABLE)) {
+      throw new \InvalidArgumentException('pipeline_field_not_editable');
+    }
+  }
+
+}

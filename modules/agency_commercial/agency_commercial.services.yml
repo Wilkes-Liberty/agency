@@ -13,3 +13,5 @@ services:
     class: Drupal\agency_commercial\UnavailableSeatProvisioner
   agency_commercial.account_issuance:
     class: Drupal\agency_commercial\UnavailableAccountIssuance
+  agency_commercial.pipeline_write_guard:
+    class: Drupal\agency_commercial\UnavailablePipelineWriter
