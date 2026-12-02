@@ -11,3 +11,6 @@ services:
   agency_commercial_contacts.root_restorer:
     class: Drupal\agency_commercial_contacts\ContactRootRestorer
     arguments: ['@database', '@entity_type.manager', '@agency_commercial_contacts.restoration_guard']
+  agency_commercial_contacts.root_projection:
+    class: Drupal\agency_commercial_contacts\ContactRootProjection
+    arguments: ['@database', '@entity_type.manager', '@agency_commercial_contacts.restoration_guard', '@agency_commercial_contacts.commerce_history']

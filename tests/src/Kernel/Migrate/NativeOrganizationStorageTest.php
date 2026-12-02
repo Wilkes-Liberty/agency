@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Drupal\Tests\agency\Kernel\Migrate;
 
 use Drupal\agency_commercial\ContactMigration\ContactPreflight;
+use Drupal\agency_commercial\ContactMigration\ContactProjection;
 use Drupal\agency_commercial_contacts\ContactRestorationGuardInterface;
 use Drupal\agency_commercial_contacts\ContactRootRestorer;
+use Drupal\agency_commercial_contacts\ContactRootProjection;
 use Drupal\agency_commercial_contacts\UnavailableContactRestorationGuard;
 use Drupal\agency_migrate\SharedIdentityAllocator;
 use Drupal\agency_commercial_contacts\OrganizationCommerceHistory;
@@ -50,6 +52,7 @@ final class NativeOrganizationStorageTest extends MigrateKernelTestBase {
   public function testRestoreReviewedSourceRootHistory(): void {
     $this->installEntitySchema('agency_organization');
     $this->installEntitySchema('agency_commercial_contact');
+    $this->installSchema('agency_commercial_contacts', ['agency_organization_commerce']);
     $fixture = json_decode(file_get_contents(__DIR__ . '/../../../fixtures/contact-source-history.json'), TRUE, 512, JSON_THROW_ON_ERROR);
     $projection = ContactPreflight::preflight($fixture['source'], $fixture['crosswalk'], [
       'person' => ['ids' => [], 'uuids' => [], 'revision_ids' => []],
@@ -71,14 +74,28 @@ final class NativeOrganizationStorageTest extends MigrateKernelTestBase {
       public int $events = 0;
 
       /**
+       * Returns callbacks observed through the restoration service.
+       */
+      public function eventCount(): int {
+        return $this->events;
+      }
+
+      /**
        * Synthetic evidence callback mutation.
        */
       public ?\Closure $mutate = NULL;
 
       /**
+       * Synthetic authorization callback mutation.
+       */
+      public ?\Closure $onAssert = NULL;
+
+      /**
        * {@inheritdoc}
        */
-      public function assertRestoring(array $root, string $tenantUuid): void {}
+      public function assertRestoring(array $root, string $tenantUuid): void {
+        ($this->onAssert ?? static fn () => NULL)();
+      }
 
       /**
        * {@inheritdoc}
@@ -154,7 +171,72 @@ final class NativeOrganizationStorageTest extends MigrateKernelTestBase {
         }
       }
     }
-    $this->assertSame(count($projection->records()), $guard->events);
+    $this->assertSame(count($projection->records()), $guard->eventCount());
+    // Reconstruct from current SQL, not from the already-loaded source fixture.
+    $commerceGuard = new class() implements CommerceHistoryGuardInterface {
+
+      /**
+       * {@inheritdoc}
+       */
+      public function assertRoot(string $uuid, int $revisionId, string $operation): void {}
+
+      /**
+       * {@inheritdoc}
+       */
+      public function assertCommerce(string $uuid, int $revisionId, string $operation): void {}
+
+      /**
+       * {@inheritdoc}
+       */
+      public function recordEvidence(string $uuid, int $revisionId): void {}
+
+    };
+    $commerce = new OrganizationCommerceHistory($database, $commerceGuard);
+    $reader = new ContactRootProjection($database, $manager, $guard, $commerce);
+    $actualRoots = [];
+    foreach ($projection->records() as $record) {
+      if ($record['kind'] === 'organization') {
+        $this->refused(fn () => $reader->read($record, $tenant), 'contact_projection_commerce_missing');
+        foreach ($record['commercial_extension'] as $revision) {
+          $commerce->append($record['uuid'], $revision);
+        }
+      }
+      $actualRoots[$record['uuid']] = $reader->read($record, $tenant);
+      $this->assertSame($record, $actualRoots[$record['uuid']], 'Stored roots and components reconstruct the independent source projection.');
+      $tamper = $database->startTransaction();
+      if ($record['kind'] === 'person') {
+        $database->update('agency_commercial_contact_revision')->fields(['label' => 'Changed native value'])
+          ->condition('revision_id', $record['default_revision_id'])->execute();
+      }
+      else {
+        $database->update('agency_organization_commerce')->fields(['label_value' => 'Changed native value'])
+          ->condition('revision_id', $record['default_revision_id'])->execute();
+      }
+      $read = $reader->read($record, $tenant);
+      $historyKey = $record['kind'] === 'person' ? 'revisions' : 'commercial_extension';
+      $this->assertSame('Changed native value', $read[$historyKey][$record['default_revision_id']]['fields']['label'][0]['value']);
+      $this->assertNotSame($record, $read, 'Reconciliation cannot mask stored drift with cached source values.');
+      TransactionScope::rollBack($database, $tamper);
+      unset($tamper);
+      $this->assertSame($record, $reader->read($record, $tenant));
+      $this->refused(fn () => $reader->read($record, '90000000-0000-4000-8000-000000000099'), 'contact_projection_identity_changed');
+      if ($record['kind'] === 'organization') {
+        $calls = 0;
+        $guard->onAssert = function () use (&$calls, $database, $record): void {
+          if (++$calls === 2) {
+            $database->update('agency_organization_commerce')->fields(['label_value' => 'Changed during read authorization'])
+              ->condition('revision_id', $record['default_revision_id'])->execute();
+          }
+        };
+        $this->refused(fn () => $reader->read($record, $tenant), 'contact_projection_changed');
+        $guard->onAssert = NULL;
+        $this->assertSame($record, $reader->read($record, $tenant), 'A refused read rolls back the callback mutation.');
+      }
+
+    }
+
+    $actualProjection = new ContactProjection($fixture['source']['host'], $fixture['source']['tenant'], $actualRoots, $fixture['source']['users'], []);
+    $this->assertSame($fixture['source']['contacts'], $actualProjection->inverse()['contacts'], 'Native histories reconstruct exact source contact values; claim copying is separate.');
     $changed = $root;
     $vid = $changed['default_revision_id'];
     $changed['revisions'][$vid]['fields']['label'][0]['value'] = 'Changed source';

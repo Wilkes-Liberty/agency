@@ -61,3 +61,19 @@ The enclosing copier must also retain Organization commerce rows, source claims,
 lineage and whole-population inverse reconciliation. This root helper does not
 establish those capabilities or change business authority. Ordinary restore and
 generic entity access remain denied; all later writers need shared allocation.
+
+## Native history reconstruction
+
+`ContactRootProjection` reconstructs each restored root from current locked SQL
+rows and the private Organization commerce component. Only structural source
+layout, language and reviewed identity bindings come from the trusted migration
+map; business field values come from the target. This lets the copier detect
+stored drift instead of echoing cached source values as apparent reconciliation.
+It requires the same qualified restoration boundary and enclosing transaction;
+the default service refuses. Both root and commerce access are required.
+
+Missing or extra revisions, tenant/identity changes, disclosed private Organization
+names and changes during authorization callbacks refuse. A changed stored business
+value appears in the returned projection so the caller's exact comparison fails.
+Claims, durable source-map custody, lineage and complete inverse orchestration
+remain separate work; this internal reader is not a public contact API.
