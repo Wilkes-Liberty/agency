@@ -76,12 +76,61 @@ final class MigrateSharedIdentityWritersTest extends MigrateKernelTestBase {
     $this->assertSame(0, $this->reservations());
     $b = $target->create(['title' => 'Current target']);
     $b->save();
-    $this->assertSame(1, (int) $b->id());
-    $this->assertSame(1, (int) $b->getRevisionId());
+    // Enrolled serial counters stay ahead of a rolled-back reservation.
+    $this->assertSame(3, (int) $b->id());
+    $this->assertSame(3, (int) $b->getRevisionId());
     $this->container->get('state')->set('agency_migrate_test.fail_shared_postsave', TRUE);
     $this->refuses(fn () => $target->save($target->create(['title' => 'Late failure'])), 'synthetic_late_write_failure');
     $this->assertSame(2, $this->reservations());
     $this->assertSame(1, (int) $database->select('agency_migrate_agency_item', 'i')->countQuery()->execute()->fetchField());
+  }
+
+  /**
+   * A field that asks to be stored again keeps the reserved identity.
+   */
+  public function testFieldResaveKeepsTheReservedIdentity(): void {
+    $this->container->get('state')->set('agency_migrate_test.field_resave', TRUE);
+    [, $target] = $this->stores();
+    $this->container->get('plugin.manager.field.field_type')->clearCachedDefinitions();
+    $manager = $this->container->get('entity_field.manager');
+    $manager->clearCachedFieldDefinitions();
+    $definition = $manager->getFieldStorageDefinitions('agency_migrate_agency_item')['resave_probe'];
+    $this->container->get('entity.definition_update_manager')->installFieldStorageDefinition(
+      'resave_probe',
+      'agency_migrate_agency_item',
+      'agency_migrate_test',
+      $definition,
+    );
+    $entity = $target->create(['title' => 'Probe', 'resave_probe' => 'kept']);
+    $entity->save();
+    $loaded = $target->loadUnchanged($entity->id());
+    $this->assertSame(1, (int) $loaded->id());
+    $this->assertSame('kept', $loaded->get('resave_probe')->value);
+    $this->assertSame(2, $this->reservations());
+  }
+
+  /**
+   * Insert and update hooks may save the revision this request just reserved.
+   */
+  public function testHookSaveAcceptsTheReservedRevision(): void {
+    [, $target] = $this->stores();
+    $state = $this->container->get('state');
+    $state->set('agency_migrate_test.nested_save', 'insert');
+    $created = $target->create(['title' => 'Nest insert']);
+    $created->save();
+    $created = $target->loadUnchanged($created->id());
+    $this->assertSame('Nested title', $created->label());
+    $this->assertSame(2, (int) $created->getRevisionId());
+
+    $state->set('agency_migrate_test.nested_save', 'update');
+    $created->set('title', 'Outer update');
+    $created->save();
+    $updated = $target->loadUnchanged($created->id());
+    $this->assertSame('Nested title', $updated->label());
+    $this->assertGreaterThan(2, (int) $updated->getRevisionId());
+    $tampered = $target->loadUnchanged($created->id());
+    $tampered->set('revision_id', 80);
+    $this->refuses(fn () => $target->save($tampered), 'allocation_explicit_identity');
   }
 
   /**

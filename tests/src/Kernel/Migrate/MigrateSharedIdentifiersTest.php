@@ -106,6 +106,43 @@ final class MigrateSharedIdentifiersTest extends MigrateKernelTestBase {
   }
 
   /**
+   * A savepoint must not own a reservation, and serial counters move forward.
+   */
+  public function testRootScopeAndEnrolledSerialConsumption(): void {
+    $database = $this->container->get('database');
+    $database->schema()->createTable('synthetic_serial', [
+      'fields' => [
+        'id' => [
+          'type' => 'serial',
+          'unsigned' => TRUE,
+          'not null' => TRUE,
+        ],
+        'vid' => [
+          'type' => 'int',
+          'not null' => TRUE,
+          'default' => 0,
+        ],
+      ],
+      'primary key' => ['id'],
+    ]);
+    $allocator = $this->allocator(FALSE, FALSE, ['synthetic_serial' => 'id']);
+    $root = $database->startTransaction();
+    $savepoint = $database->startTransaction();
+    $this->assertRefused(
+      fn () => $allocator->reserve('synthetic', 1, 'legacy', 'contacts', 'id', 'person', self::OWNER, 'savepoint-check'),
+      'writer_transaction_required',
+    );
+    $savepoint->rollBack();
+    unset($savepoint);
+    $this->assertSame(0, $this->rows('agency_migrate_identity_reservation'));
+    $number = $allocator->reserve('synthetic', 1, 'legacy', 'contacts', 'id', 'person', self::OWNER, 'serial-check');
+    TransactionBoundary::commit($root);
+    unset($root);
+    $this->assertSame(0, $this->rows('synthetic_serial'));
+    $this->assertGreaterThan($number, $this->followingSerial('synthetic_serial'));
+  }
+
+  /**
    * Counts committed or pending rows on this test connection.
    */
   private function rows(string $table): int {
@@ -113,10 +150,38 @@ final class MigrateSharedIdentifiersTest extends MigrateKernelTestBase {
   }
 
   /**
-   * Trusted synthetic enrollment is not a production writer-fence claim.
+   * Reads the next native serial value without consuming it.
    */
-  private function allocator(bool $unavailable = FALSE, bool $changed = FALSE): SharedIdentityAllocator {
-    $columns = ['synthetic_source' => 'id', 'synthetic_person' => 'id', 'synthetic_organization' => 'id'];
+  private function followingSerial(string $table): int {
+    $database = $this->container->get('database');
+    $qualified = $database->prefixTables('{' . $table . '}');
+    if ($database->driver() === 'pgsql') {
+      $sequence = $database->query('SELECT pg_get_serial_sequence(:qualified, :column)', [
+        ':qualified' => $qualified,
+        ':column' => 'id',
+      ])->fetchField();
+      $last = $database->query(
+        "SELECT last_value FROM pg_sequences WHERE schemaname = split_part(:sequence, '.', 1)"
+        . " AND sequencename = split_part(:sequence, '.', 2)",
+        [':sequence' => $sequence],
+      )->fetchField();
+      return (int) $last + 1;
+    }
+    $next = $database->query(
+      'SELECT AUTO_INCREMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :qualified',
+      [':qualified' => $qualified],
+    )->fetchField();
+    return (int) $next;
+  }
+
+  /**
+   * Trusted synthetic enrollment is not a production writer-fence claim.
+   *
+   * @param array<string, string> $extraIds
+   *   Additional id table => column entries.
+   */
+  private function allocator(bool $unavailable = FALSE, bool $changed = FALSE, array $extraIds = []): SharedIdentityAllocator {
+    $columns = ['synthetic_source' => 'id', 'synthetic_person' => 'id', 'synthetic_organization' => 'id'] + $extraIds;
     if ($changed) {
       unset($columns['synthetic_organization']);
     }
