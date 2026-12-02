@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_migrate;
 
+use Drupal\agency\Storage\TransactionScope;
 use Drupal\agency_migrate\Exception\MigrateRefusal;
 use Drupal\agency_migrate\Plugin\CopierInterface;
 use Drupal\agency_migrate\Plugin\CopierManager;
@@ -11,6 +12,8 @@ use Drupal\agency_migrate\Plugin\HistoryCopierInterface;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Component\Uuid\UuidInterface;
 use Drupal\Core\Database\Connection;
+use Drupal\Core\Database\Transaction;
+use Drupal\Core\Database\Transaction\TransactionManagerBase;
 use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Session\AccountProxyInterface;
 
@@ -40,18 +43,21 @@ final class MigrationRunner {
    *   Run receipt with counts and status.
    */
   public function run(string $plugin_id, int $batch_size = 50, bool $execute = FALSE): array {
+    $check = $this->checkpoint();
     $this->assertRunAccess();
     $batch_size = $this->boundedBatch($batch_size);
-    $copier = $this->copier($plugin_id);
+    $copier = $this->guarded(fn () => $this->copier($plugin_id));
+    $check();
     $this->assertMarkings($copier, $plugin_id);
-    $plan = [
+    $plan = $this->guarded(fn () => [
       'plugin_id' => $plugin_id,
       'source_type' => $copier->sourceEntityType(),
       'target_type' => $copier->targetEntityType(),
       'source_count' => $copier->countSource(),
       'batch_size' => $batch_size,
       'execute' => $execute,
-    ];
+    ]);
+    $check();
     if (!$execute) {
       return $plan + ['status' => 'dry_run'];
     }
@@ -67,13 +73,16 @@ final class MigrationRunner {
    *   Run receipt with counts and status.
    */
   public function resume(string $run_id, bool $execute = FALSE): array {
+    $check = $this->checkpoint();
     $this->assertRunAccess();
     $run = $this->loadRun($run_id);
     if ($run === NULL) {
       throw new MigrateRefusal('plugin_missing');
     }
-    $copier = $this->copier($run['plugin_id']);
+    $copier = $this->guarded(fn () => $this->copier($run['plugin_id']));
+    $check();
     $this->assertMarkings($copier, $run['plugin_id']);
+    $check();
     if (!$execute) {
       return [
         'run_id' => $run_id,
@@ -101,9 +110,11 @@ final class MigrationRunner {
    *   Run receipt.
    */
   private function process(string $run_id, CopierInterface $copier, int $batch_size, int $cursor): array {
+    $checkCaller = $this->checkpoint();
     try {
       while (TRUE) {
-        $batch = $copier->loadSourceBatch($cursor, $batch_size);
+        $batch = $this->guarded(fn () => $copier->loadSourceBatch($cursor, $batch_size));
+        $checkCaller();
         if ($batch === []) {
           $this->finish($run_id, 'completed', NULL);
           break;
@@ -112,9 +123,12 @@ final class MigrationRunner {
         $id_to = (int) $batch[0]->id();
         $batch_copied = 0;
         $transaction = $this->database->startTransaction();
+        $batchScope = $this->scope();
+        $checkBatch = $this->checkpoint();
         try {
           foreach ($batch as $source) {
             $result = $this->copyOne($run_id, $copier, $source);
+            $checkBatch();
             $cursor = (int) $source->id();
             $id_to = $cursor;
             if ($result === 'copied') {
@@ -123,25 +137,24 @@ final class MigrationRunner {
             $this->touchRun($run_id, $cursor, $result === 'copied' ? 1 : 0, $result === 'skipped' ? 1 : 0);
           }
           $this->emitBatch($run_id, $copier, $id_from, $id_to, $batch_copied);
+          $checkBatch();
           TransactionBoundary::commit($transaction);
         }
         catch (\Throwable $exception) {
-          try {
-            $transaction?->rollBack();
-          }
-          finally {
-            unset($transaction);
-          }
+          $this->rollbackOwned($transaction, $batchScope);
+          unset($transaction);
           throw $exception;
         }
         unset($transaction);
       }
     }
     catch (MigrateRefusal $exception) {
+      $checkCaller();
       $this->finish($run_id, 'failed', $exception->reason);
       throw $exception;
     }
     catch (\Throwable) {
+      $checkCaller();
       $this->finish($run_id, 'failed', 'interrupted');
       throw new MigrateRefusal('interrupted');
     }
@@ -153,33 +166,43 @@ final class MigrationRunner {
    * Copies one source inside a transaction, or skips an existing faithful copy.
    */
   private function copyOne(string $run_id, CopierInterface $copier, ContentEntityInterface $source): string {
+    $checkCaller = $this->checkpoint();
     $existing = $this->lineage->bySource($source->getEntityTypeId(), (int) $source->id());
     if ($existing !== NULL) {
       $this->assertFaithfulCopy($copier, $source, $existing);
+      $checkCaller();
       return 'skipped';
     }
     if ($source->getEntityType()->isRevisionable() && !$copier instanceof HistoryCopierInterface) {
       throw new MigrateRefusal('history_unverified');
     }
-    if ($copier->targetOccupiedByDifferentUuid((int) $source->id(), $source->uuid())) {
+    $occupied = $copier->targetOccupiedByDifferentUuid((int) $source->id(), $source->uuid());
+    $checkCaller();
+    if ($occupied) {
       throw new MigrateRefusal('identity_conflict');
     }
     $transaction = $this->database->startTransaction();
+    $copyScope = $this->scope();
+    $checkCopy = $this->checkpoint();
     try {
       $manifest = $copier instanceof HistoryCopierInterface ? $copier->historyManifest($source) : NULL;
+      $checkCopy();
       $target = $copier->copyToTarget($source);
+      $checkCopy();
       if ($manifest !== NULL) {
         if ($manifest !== $copier->historyManifest($target)
           || $manifest !== $copier->historyManifest($source)) {
           throw new MigrateRefusal('history_drift');
         }
       }
-      $this->lineage->record($run_id, $source, $target, $copier->contentDigest($source), $manifest);
+      $digest = $copier->contentDigest($source);
+      $checkCopy();
+      $this->lineage->record($run_id, $source, $target, $digest, $manifest);
       TransactionBoundary::commit($transaction);
       return 'copied';
     }
     catch (\Throwable $exception) {
-      $transaction?->rollBack();
+      $this->rollbackOwned($transaction, $copyScope);
       throw $exception;
     }
   }
@@ -224,17 +247,21 @@ final class MigrationRunner {
    * Records the batch intent inside the same transaction as its progress.
    */
   private function emitBatch(string $run_id, CopierInterface $copier, int $id_from, int $id_to, int $count): void {
+    $check = $this->checkpoint();
+    $sourceType = $copier->sourceEntityType();
+    $targetType = $copier->targetEntityType();
+    $check();
     $fingerprint = hash('sha256', implode(':', [
       'lineage',
       $run_id,
-      $copier->sourceEntityType(),
+      $sourceType,
       (string) $id_from,
       (string) $id_to,
     ]));
     $this->outbox->record('lineage_batch', [
       'run_id' => $run_id,
-      'source_type' => $copier->sourceEntityType(),
-      'target_type' => $copier->targetEntityType(),
+      'source_type' => $sourceType,
+      'target_type' => $targetType,
       'id_from' => $id_from,
       'id_to' => $id_to,
       'count' => $count,
@@ -248,7 +275,11 @@ final class MigrationRunner {
    * leaves an Audit Chain trace. Property names are omitted from metadata.
    */
   private function assertMarkings(CopierInterface $copier, string $plugin_id): void {
-    $unmapped = $copier->unmappedProperties();
+    $check = $this->checkpoint();
+    [$unmapped, $sourceType, $targetType] = $this->guarded(fn () => [
+      $copier->unmappedProperties(), $copier->sourceEntityType(), $copier->targetEntityType(),
+    ]);
+    $check();
     if ($unmapped === []) {
       return;
     }
@@ -259,13 +290,95 @@ final class MigrationRunner {
     ]));
     $this->outbox->record('unmapped_marking', [
       'plugin_id' => $plugin_id,
-      'source_type' => $copier->sourceEntityType(),
-      'target_type' => $copier->targetEntityType(),
+      'source_type' => $sourceType,
+      'target_type' => $targetType,
       'reason' => 'unmapped_marking',
       'unmapped_count' => count($unmapped),
       'actor_hash' => hash('sha256', 'uid:' . $this->currentUser->id()),
     ], $fingerprint);
     throw new MigrateRefusal('unmapped_marking');
+  }
+
+  /**
+   * Captures transaction identities before invoking a host copier callback.
+   *
+   * Names can be reused after rollback. Check the exact managed scope IDs,
+   * manager and native connection before writing receipts or further records.
+   * Adapters must never commit or perform external transport: detection cannot
+   * recover data that a violating callback already committed independently.
+   */
+  private function checkpoint(): \Closure {
+    $manager = $this->database->transactionManager();
+    $client = $this->database->getClientConnection();
+    if (!$manager instanceof TransactionManagerBase || !$client instanceof \PDO) {
+      throw new MigrateRefusal('copy_transaction_lost');
+    }
+    $stack = array_keys(TransactionBoundary::stack($manager));
+    $check = function () use ($manager, $client, $stack): void {
+      if ($this->database->transactionManager() !== $manager
+        || $this->database->getClientConnection() !== $client
+        || array_keys(TransactionBoundary::stack($manager)) !== $stack
+        || $client->inTransaction() !== ($stack !== [])) {
+        throw new MigrateRefusal('copy_transaction_lost');
+      }
+    };
+    $check();
+    return $check;
+  }
+
+  /**
+   * Owns discovery and inventory callback scopes outside the copy batches.
+   */
+  private function guarded(\Closure $callback): mixed {
+    $transaction = $this->database->startTransaction();
+    $scope = $this->scope();
+    $check = $this->checkpoint();
+    try {
+      $result = $callback();
+      $check();
+      TransactionBoundary::commit($transaction);
+      return $result;
+    }
+    catch (\Throwable $error) {
+      $this->rollbackOwned($transaction, $scope);
+      throw $error;
+    }
+  }
+
+  /**
+   * Returns current managed scope IDs on supported database drivers.
+   *
+   * @return list<string>
+   *   Active transaction identities, root first.
+   */
+  private function scope(): array {
+    $manager = $this->database->transactionManager();
+    if (!$manager instanceof TransactionManagerBase) {
+      throw new MigrateRefusal('copy_transaction_lost');
+    }
+    return array_keys(TransactionBoundary::stack($manager));
+  }
+
+  /**
+   * Unwinds retained descendants without touching a replacement transaction.
+   *
+   * @param \Drupal\Core\Database\Transaction|null $transaction
+   *   The runner's owned transaction or savepoint.
+   * @param list<string> $scope
+   *   Original scope IDs through the owned boundary.
+   */
+  private function rollbackOwned(?Transaction $transaction, array $scope): void {
+    $manager = $this->database->transactionManager();
+    if ($transaction === NULL || !$manager instanceof TransactionManagerBase
+      || !TransactionBoundary::containsScope($scope, array_keys(TransactionBoundary::stack($manager)))) {
+      return;
+    }
+    try {
+      TransactionBoundary::rollbackScope($manager, $scope, $transaction);
+    }
+    catch (\Throwable) {
+      TransactionScope::rollBack($this->database, $transaction);
+    }
   }
 
   /**
