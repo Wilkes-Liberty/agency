@@ -492,3 +492,28 @@ The enclosing copier still owns retained reconstruction metadata, contact-root
 and claims reconciliation, serial qualification, lineage, current authorization
 and source exclusion through commit. This helper registers no provider and does
 not enable ordinary native writers or change domain authority.
+
+### Retained pipeline lineage
+
+`PipelineLineageManifest` builds one common history manifest per native root.
+It retains source/native layout, revision order, empty-item shapes and only the
+identity bindings referenced by that root. Business field values are replaced
+with empty slots; source revision digests and selected-default metadata use the
+existing `LineageStore` format. The enclosing coordinator must persist these
+manifests with the copy and qualify their immutable custody before reading them.
+
+Reconstruction hydrates every native field from current locking SQL reads. It
+then rebuilds the complete physical row plan and compares base, revision and
+dedicated tables, refusing missing, extra, orphaned or inconsistent rows. The
+result must reproduce each retained manifest exactly, including revision
+digests. A consistent change to both current and historical values still fails
+the digest comparison. Neither retained hashes nor identity bindings establish
+present authorization.
+
+The separate mandatory read guard requalifies actor, scope, complete lineage and
+writer exclusion around queries and detached entity callbacks. The caller owns
+the transaction and must roll it back on failure. Source business-field and
+revision ordering is preserved; aggregate reference-binding maps are sorted by
+provider and numeric ID, so whole-envelope comparisons must normalize that
+metadata ordering. These helpers do not register pipeline copiers, persist
+lineage themselves, qualify normal writers or complete the CRM transfer.
