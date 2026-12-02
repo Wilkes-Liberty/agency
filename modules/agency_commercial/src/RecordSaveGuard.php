@@ -39,6 +39,9 @@ final class RecordSaveGuard {
    *   The caller's revision reason for an activity correction.
    * @param \Closure $evidence
    *   Required transactional evidence: record and trusted operation.
+   * @param array<string, list<string>> $contactMergeFields
+   *   Trusted contact type to merge-edge fields. Unmapped types retain the
+   *   original merged_into field; native split roots supply all edge bindings.
    */
   public function __construct(
     private readonly Connection $database,
@@ -49,6 +52,7 @@ final class RecordSaveGuard {
     private readonly \Closure $parentAccess,
     private readonly \Closure $revisionReason,
     private readonly \Closure $evidence,
+    private readonly array $contactMergeFields = [],
   ) {}
 
   /**
@@ -83,7 +87,7 @@ final class RecordSaveGuard {
       $record->set('created', time());
     }
     if ($kind === 'contact') {
-      if ($original && !$original->get('merged_into')->isEmpty()) {
+      if ($original && $this->isMerged($original)) {
         throw new \LogicException('Merged contacts are tombstones.');
       }
       $email = (string) $record->get('email')->value;
@@ -110,7 +114,7 @@ final class RecordSaveGuard {
         'sow_document',
         'sow_revision',
       ],
-            'contact' => ['client_user', 'merged_into', 'merge_token'],
+            'contact' => array_merge(['client_user', 'merge_token'], $this->mergeFields($record)),
             'activity' => [
               'opportunity',
               'client_user',
@@ -149,7 +153,7 @@ final class RecordSaveGuard {
       ], TRUE)) || ($kind === 'contact' && $field === 'client_user'))) {
         continue;
       }
-      if ($operation === 'merge' && $kind === 'contact' && in_array($field, ['merged_into', 'merge_token'], TRUE)) {
+      if ($operation === 'merge' && $kind === 'contact' && in_array($field, array_merge(['merge_token'], $this->mergeFields($record)), TRUE)) {
         continue;
       }
       if ($before != $after) {
@@ -177,7 +181,7 @@ final class RecordSaveGuard {
           throw new \LogicException('Commercial contact mapping is unavailable.');
         }
         $contact = $this->lock($contactType, $contactId);
-        if (!$contact->get('merged_into')->isEmpty()) {
+        if ($this->isMerged($contact)) {
           throw new \LogicException('Choose an active contact, not a merged tombstone.');
         }
       }
@@ -194,6 +198,34 @@ final class RecordSaveGuard {
       throw new AccessDeniedHttpException('Activity parent is not accessible.');
     }
     ($this->evidence)($record, $operation);
+  }
+
+  /**
+   * Resolves the complete trusted merge edge for one installed contact type.
+   */
+  private function mergeFields(ContentEntityInterface $record): array {
+    $fields = $this->contactMergeFields[$record->getEntityTypeId()] ?? ['merged_into'];
+    if ($fields === [] || count(array_unique($fields)) !== count($fields)) {
+      throw new \LogicException('Commercial merge mapping is unavailable.');
+    }
+    foreach ($fields as $field) {
+      if (!is_string($field) || !$record->hasField($field)) {
+        throw new \LogicException('Commercial merge mapping is unavailable.');
+      }
+    }
+    return $fields;
+  }
+
+  /**
+   * Any populated edge binding makes an ordinary contact edit unavailable.
+   */
+  private function isMerged(ContentEntityInterface $record): bool {
+    foreach ($this->mergeFields($record) as $field) {
+      if (!$record->get($field)->isEmpty()) {
+        return TRUE;
+      }
+    }
+    return FALSE;
   }
 
   /**
