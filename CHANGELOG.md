@@ -6,6 +6,37 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha19] - 2026-12-02
+
+### Added
+- Extract immutable source-event contact claims and bounded private reads, preserving first claims across retries and caller rollback while refusing changed contact selection and revoked readers.
+- Refuse claim creation when a locking read observes a newer contact revision than the transaction snapshot, including concurrent restriction changes on MySQL.
+- Add current-coordinator assignment revocation with retained revisions and atomic open-timer cleanup. Revoked assignments refuse contributor and reviewer operations, including retries.
+- Add atomic native bulk time review for up to 25 inspected submissions, with complete current-access and revision preflight, exact retry binding and rollback of every record and evidence row on a later failure.
+- Private revisioned engagement, assignment, time entry, timer and submission stores now support explicit native commands, current assignment access, retained history and atomic retry/evidence receipts. Default authority refuses; registration does not transfer existing host records. Client-journal updates remain scoped to their own tables, and populated native time history blocks routine uninstall.
+- Build ordered public statement snapshots from exact approved entry projections, retaining zero seconds, explicit budget provenance and negative balances while refusing private fields, duplicate entries and inconsistent work titles. Authorization, immutable persistence and document rendering remain explicit host boundaries.
+
+### Changed
+- Extract exact contact lookup with unchanged ambiguity and review-hint semantics, refreshing stored restrictions before projecting contact eligibility.
+- Move reviewed contact merging into an explicit mapped commercial writer, preserving identity, revision history, ordered opportunity references and claims with required evidence rollback and current authorization on retries.
+- Own the complete source-compatible commercial contact field definitions, preserving revision settings, original email and merge values, restrictions, attribution fields and form widgets. Hosts retain their entity registration and client-selection adapter.
+
+- Compare the locked identity and revision before commercial edits and direct saves, refusing stale transaction snapshots without leaving a cached older record.
+
+  Add fenced shared ID and revision reservations for source and target populations, with exact retries, transactional rollback and retained allocation history. Namespace enrollment remains unavailable until the host supplies complete qualified writer coverage.
+
+  Provide explicitly enrolled source and target SQL storage that reserves every new ID and revision in a shared namespace, preserves prior revisions, refuses stale or caller-selected identities, and rolls back reservations with failed saves.
+
+- Persist immutable native time statements from exact accepted entry revisions, with frozen public prose, integer seconds, current publisher/reviewer authority and transactional evidence. Keep client transport, source copying and payment settlement separate.
+
+  Extract mapped service-request delivery into Agency Intake, preserving durable duplicate protection, pending reconciliation, definitive-failure retry and existing host receipt identities. Vendor transport, source eligibility and tenant mappings remain explicit adapters.
+
+### Fixed
+- Refuse a source claim when the locked current exact email match is not the snapshot contact, or when that row's restriction, mailbox, client link, label, or organization differs from the snapshot.
+
+### Tests
+- Keep bounded evidence-recovery qualification on its synthetic clock across signing-key configuration changes, with deterministic filler order and unchanged health assertions.
+
 ## [1.0.0-alpha18] - 2026-12-01
 
 ### Added
