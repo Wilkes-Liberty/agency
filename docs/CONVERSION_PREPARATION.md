@@ -34,8 +34,11 @@ buys predicate stability even for ordinary inserts/reassignments that do not use
 a cooperative identity mutex. A future finer-grained protocol must prove the
 same protection before replacing it.
 
-Within the fence, preparation refreshes identity, unique profile, document and
-file in that order. It returns the exact signed revision after issuance.
+Within the fence, preparation captures the selected raw identity, profile-owner
+population, document and file rows before any entity hydration or policy callback.
+Hydrated mapped predicates must match current and selected history. Signed-file
+bytes and the captured rows are verified after callbacks. It returns the exact
+signed revision after issuance.
 Missing/ambiguous profiles are refused without issuance. Account issuance must
 participate in the caller transaction and must not commit it. Exact conversion
 replay uses `eligible()` to lock and refresh the current identity; it preserves
@@ -50,3 +53,7 @@ private-file access, shared rollback and independent source writers.
 No payment, settlement, invoice issuance or remote identity provisioning is
 performed by this class. The package owner handles shared qualification; each
 installation retains its explicit identity and file-policy adapters.
+
+Native `OpportunityRecords` composition additionally requires an issuance callback
+that returns a terminal verification closure and an existing-issuance proof
+adapter for retries. See [native conversion](NATIVE_CONVERSION_WRITES.md).

@@ -29,6 +29,8 @@ use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
  *
  * Failure modes: denied issuer, request reuse across identities, direct/stale
  * assignment, owner change, missing evidence, retirement reuse and collisions.
+ * Terminal conversion proof must detect removed receipts without repairing them
+ * and preserve original issuance across a different authorized verifier.
  *
  * @group agency
  * @runTestsInSeparateProcesses
@@ -138,6 +140,39 @@ final class CommercialAccountNumbersTest extends KernelTestBase {
     $this->assertSame(1, $this->rows('account_registry'));
     $this->assertSame(1, $this->rows('account_evidence'));
     $this->assertSame($number, $this->reload($record)->get('account_number')->value);
+    $db = $this->container->get('database');
+    $current = $this->container->get('current_user');
+    $originalActor = $current->getAccount();
+    $other = $this->createUser([], 'account-verifier', TRUE);
+    $current->setAccount($other);
+    $proofTransaction = $db->startTransaction();
+    try {
+      $proof = $this->writer->verification((int) $record->id(), $number);
+      $proof();
+      $this->assertSame(1, $this->rows('account_requests'));
+      $db->delete('account_requests')->execute();
+      try {
+        $proof();
+        $this->fail('A deleted issuance receipt must invalidate conversion.');
+      }
+      catch (\LogicException $error) {
+        $this->assertSame('conversion_provider_predicates_changed', $error->getMessage());
+      }
+      try {
+        $this->writer->verification((int) $record->id());
+        $this->fail('Obtaining a proof must not repair a deleted receipt.');
+      }
+      catch (\LogicException $error) {
+        $this->assertSame('Account issuance proof is unavailable.', $error->getMessage());
+      }
+      $this->assertSame(0, $this->rows('account_requests'));
+    }
+    finally {
+      $proofTransaction->rollBack();
+      unset($proofTransaction);
+      $current->setAccount($originalActor);
+    }
+    $this->assertSame(1, $this->rows('account_requests'));
     $this->enableModules(['key', 'encrypt', 'audit_chain', 'agency_migrate']);
     $this->container->get('module_handler')->loadInclude('agency_commercial', 'install');
     $this->installSchema('agency_commercial', array_keys(agency_commercial_schema()));

@@ -111,6 +111,11 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
   private bool $agent = FALSE;
 
   /**
+   * Explicit client identity allowed only by the controlled linkage command.
+   */
+  private ?array $binding = NULL;
+
+  /**
    * Constructs optional commands with separate root and commerce policies.
    *
    * Adapters share the connection, never commit or perform transport.
@@ -126,12 +131,24 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
     private readonly \Closure $rootAccess,
     private readonly \Closure $commerceAccess,
     private readonly \Closure $evidence,
+    private readonly ?\Closure $bindingAuthorize = NULL,
+    private readonly ?\Closure $clientEligible = NULL,
   ) {
     if (!Uuid::isValid($tenantUuid)) {
       throw new \InvalidArgumentException('contact_tenant_invalid');
     }
     $this->scope = new NativeCommandScope($database);
     $this->records = new NativeRecordStorage($database, $entities);
+  }
+
+  /**
+   * Refuses a conversion coordinator with a different transactional context.
+   */
+  public function assertComposition(Connection $database, EntityTypeManagerInterface $entities, AccountProxyInterface $account, string $tenantUuid): void {
+    if ($database !== $this->database || $entities !== $this->entities
+      || $account !== $this->account || $tenantUuid !== $this->tenantUuid) {
+      throw new \LogicException('contact_composition_mismatch');
+    }
   }
 
   /**
@@ -186,6 +203,83 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
   }
 
   /**
+   * Links an eligible client in private commerce, without granting access.
+   */
+  public function bindClient(int $id, int $revision, int $clientId, string $reason): Organization {
+    if ($this->bindingAuthorize === NULL || $this->clientEligible === NULL) {
+      throw new \LogicException('contact_binding_unqualified');
+    }
+    if (trim($reason) === '' || mb_strlen($reason) > 2000) {
+      throw new \InvalidArgumentException('contact_binding_reason_required');
+    }
+    return $this->run(function () use ($id, $revision, $clientId, $reason): Organization {
+      $edits = new RecordEdits($this->database, $this->entities, [self::TYPE => self::ROOT_FIELDS],
+        static fn(): bool => FALSE, static function (): void {});
+      $root = $edits->lock(self::TYPE, $id, $revision);
+      if (!$root instanceof Organization || $root->get('tenant_uuid')->value !== $this->tenantUuid) {
+        throw new \LogicException('organization_unavailable');
+      }
+      $values = $this->records->businessValues($root);
+      $this->records->assertPersisted($root, $values, $this->records->storage(self::TYPE));
+      $this->priorComponent = $this->component($root);
+      $commerce = CommerceContactProjection::record($root, $this->priorComponent);
+      $this->original = clone $root;
+      $this->priorRootRevision = $this->rootRevision($root);
+      $this->priorCommerce = clone $commerce;
+      $this->active = $root;
+      $this->commerce = $commerce;
+      $client = $this->bindingClient($root, $commerce, $clientId);
+      $this->binding = ['id' => $clientId, 'uuid' => $client->uuid()];
+      if ($this->priorComponent['client_user'] !== NULL) {
+        if ($this->priorComponent['client_user'] !== $this->binding) {
+          throw new \LogicException('contact_client_conflict');
+        }
+        $this->assertBindings(FALSE);
+        $this->records->assertPersisted($root, $values, $this->records->storage(self::TYPE));
+        if ($this->component($root) !== $this->priorComponent || $this->rootRevision($root) !== $this->priorRootRevision) {
+          throw new \LogicException('commerce_history_changed');
+        }
+        return $root;
+      }
+      $commerce->set('client_user', $clientId)->set('client_user_uuid', $client->uuid());
+      $root->setNewRevision(TRUE);
+      $this->persist($root, $commerce, $reason);
+      $this->bindingClient($root, $commerce, $clientId);
+      $this->assertBindings();
+      $this->records->assertPersisted($root, $this->approved, $this->records->storage(self::TYPE));
+      if ($this->component($root) !== CommerceContactProjection::revision($root, $commerce, $this->priorComponent['langcode'])
+        || $this->component($this->original) !== $this->priorComponent
+        || $this->rootRevision($this->original) !== $this->priorRootRevision) {
+        throw new \LogicException('commerce_history_changed');
+      }
+      return $root;
+    }, FALSE);
+  }
+
+  /**
+   * Requires independent current root, commerce, linkage and client policies.
+   */
+  private function bindingClient(Organization $root, CommercialContact $commerce, int $clientId): UserInterface {
+    $this->authorizeRoot($root);
+    if (!$this->authorizeCommerce($commerce)) {
+      throw new \LogicException('organization_commerce_denied');
+    }
+    foreach (['merged_into_id', 'merged_into_kind', 'merged_into_uuid'] as $field) {
+      if (!$commerce->get($field)->isEmpty()) {
+        throw new \LogicException('Merged contacts are tombstones.');
+      }
+    }
+    $client = $this->user($clientId);
+    $actor = $this->currentActor();
+    if ($this->callback($client, fn(): bool => $this->bindingAuthorize !== NULL && $this->clientEligible !== NULL
+      && ($this->clientEligible)($client) === TRUE
+      && ($this->bindingAuthorize)($root, $commerce, $client, $actor) === TRUE) !== TRUE) {
+      throw new \LogicException('contact_binding_denied');
+    }
+    return $client;
+  }
+
+  /**
    * {@inheritdoc}
    */
   public function assertWriting(Organization $record): void {
@@ -222,7 +316,7 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
       // Required evidence follows the actual root and component writes below.
       static function (): void {},
       [self::CONTACT => ['merged_into_id', 'merged_into_kind', 'merged_into_uuid']]);
-    $guard->prepare($this->commerce, $this->priorCommerce, $this->agent ? 'agent_edit' : 'edit', NULL, $this->actor['id']);
+    $guard->prepare($this->commerce, $this->priorCommerce, $this->binding !== NULL ? 'convert' : ($this->agent ? 'agent_edit' : 'edit'), NULL, $this->actor['id']);
     if ($this->records->businessValues($record) !== $rootValues) {
       throw new \LogicException('contact_callback_changed');
     }
@@ -254,7 +348,8 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
   public function recordEvidence(string $uuid, int $revisionId): void {
     $this->componentPermit($uuid, $revisionId, 'append');
     $actor = $this->currentActor();
-    $this->callback($this->active, fn() => ($this->evidence)($this->active, $this->commerce, $actor, $this->agent ? 'agent_edit' : 'edit'));
+    $this->callback($this->active, fn() => ($this->evidence)($this->active, $this->commerce, $actor,
+      $this->binding !== NULL ? 'convert' : ($this->agent ? 'agent_edit' : 'edit')));
   }
 
   /**
@@ -416,7 +511,7 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
   /**
    * Performs final identity checks with callback-free locking SQL reads.
    */
-  private function assertBindings(): void {
+  private function assertBindings(bool $revisionActor = TRUE): void {
     $this->verifiedClient($this->commerce);
     if ((int) $this->account->id() !== $this->actor['id']) {
       throw new \LogicException('contact_actor_changed');
@@ -437,8 +532,8 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
         throw new \LogicException('contact_identity_changed');
       }
     }
-    if ((int) $this->commerce->get('revision_user')->target_id !== $this->actor['id']
-      || $this->commerce->get('revision_user_uuid')->value !== $this->actor['uuid']) {
+    if ($revisionActor && ((int) $this->commerce->get('revision_user')->target_id !== $this->actor['id']
+      || $this->commerce->get('revision_user_uuid')->value !== $this->actor['uuid'])) {
       throw new \LogicException('contact_actor_changed');
     }
   }
@@ -454,14 +549,18 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
    *   The single verified reference, or none when no client is bound.
    */
   private function verifiedClient(CommercialContact $record): array {
-    $prior = $this->priorComponent['client_user'] ?? NULL;
+    $prior = $this->binding ?? $this->priorComponent['client_user'] ?? NULL;
     if ($prior === NULL) {
       if (!$record->get('client_user')->isEmpty() || !$record->get('client_user_uuid')->isEmpty()) {
         throw new \LogicException('contact_client_identity_changed');
       }
       return [];
     }
-    $query = $this->database->select('users', 'u')->fields('u', ['uuid'])->condition('uid', $prior['id']);
+    $query = $this->database->select('users', 'u')->fields('u', ['uuid'])->condition('u.uid', $prior['id']);
+    if ($this->binding !== NULL) {
+      $query->innerJoin('users_field_data', 'd', 'd.uid = u.uid');
+      $query->condition('d.default_langcode', 1)->condition('d.status', 1);
+    }
     $query->forUpdate();
     if ((int) $record->get('client_user')->target_id !== $prior['id']
       || $record->get('client_user_uuid')->value !== $prior['uuid']
@@ -489,6 +588,7 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
           $this->active = $this->original = NULL;
           $this->commerce = $this->priorCommerce = NULL;
           $this->actor = $this->approved = $this->approvedCommerce = $this->priorComponent = $this->priorRootRevision = NULL;
+          $this->binding = NULL;
           $this->entered = $this->appending = $this->agent = FALSE;
         }
       });
