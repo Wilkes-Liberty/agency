@@ -44,6 +44,24 @@ separate work.
 Do not populate these roots by ordinary creation to simulate identity-preserving
 copy: caller-selected IDs, ordinary restoration and history deletion refuse.
 
+## Reviewed history restoration
+
+`agency_commercial_contacts.root_restorer` restores a preflighted root's exact
+ID, UUID, revision IDs, typed values and selected default through the installed
+Drupal table mapping. It does not use ordinary entity saves, allocate replacement
+identities or change historical timestamps. Conflicting occupied identities,
+target-only revisions and changed retries refuse. Required evidence and root
+writes share the caller's transaction; callback changes are checked before
+returning and cached roots are invalidated.
+
+The restoration guard defaults to refusal. A qualified copier must supply current
+source authorization, a complete reviewed projection, tenant binding and a writer
+fence covering both target populations and every source writer through commit.
+The enclosing copier must also retain Organization commerce rows, source claims,
+lineage and whole-population inverse reconciliation. This root helper does not
+establish those capabilities or change business authority. Ordinary restore and
+generic entity access remain denied; all later writers need shared allocation.
+
 ## Capability planning
 
 See the [capability plan](../../../../docs/CAPABILITY_PLAN.md) for the complete

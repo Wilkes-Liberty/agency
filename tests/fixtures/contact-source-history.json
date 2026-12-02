@@ -1,0 +1,1528 @@
+{
+    "source": {
+        "host": "test-host",
+        "tenant": "test-tenant",
+        "contacts": [
+            {
+                "version": 1,
+                "source_type": "crm_contact",
+                "id": 21,
+                "uuid": "10000000-0000-4000-8000-000000000001",
+                "default_revision_id": 101,
+                "layout": {
+                    "keys": {
+                        "id": "id",
+                        "uuid": "uuid",
+                        "revision": "revision_id",
+                        "langcode": "",
+                        "bundle": ""
+                    },
+                    "revision_metadata_keys": {
+                        "revision_created": "revision_created",
+                        "revision_default": "revision_default",
+                        "revision_log_message": "revision_log_message",
+                        "revision_user": "revision_user"
+                    },
+                    "revisionable": true,
+                    "translatable": false,
+                    "fields": {
+                        "address": {
+                            "type": "address",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "available_countries": [],
+                                "field_overrides": [],
+                                "fields": [],
+                                "langcode_override": null
+                            },
+                            "properties": {
+                                "additional_name": "string",
+                                "address_line1": "string",
+                                "address_line2": "string",
+                                "address_line3": "string",
+                                "administrative_area": "string",
+                                "country_code": "string",
+                                "dependent_locality": "string",
+                                "family_name": "string",
+                                "given_name": "string",
+                                "langcode": "string",
+                                "locality": "string",
+                                "organization": "string",
+                                "postal_code": "string",
+                                "sorting_code": "string"
+                            }
+                        },
+                        "changed": {
+                            "type": "changed",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": [],
+                            "properties": {
+                                "value": "timestamp"
+                            }
+                        },
+                        "client_user": {
+                            "type": "entity_reference",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "handler": "crm_client",
+                                "handler_settings": [],
+                                "target_type": "user"
+                            },
+                            "properties": {
+                                "target_id": "integer"
+                            }
+                        },
+                        "contact_restriction": {
+                            "type": "list_string",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "allowed_values": {
+                                    "contact_allowed": "Contact allowed",
+                                    "do_not_contact": "Do not contact",
+                                    "unspecified": "Unspecified"
+                                },
+                                "allowed_values_function": ""
+                            },
+                            "properties": {
+                                "value": "string"
+                            }
+                        },
+                        "created": {
+                            "type": "created",
+                            "translatable": false,
+                            "revisionable": false,
+                            "cardinality": 1,
+                            "settings": [],
+                            "properties": {
+                                "value": "timestamp"
+                            }
+                        },
+                        "email": {
+                            "type": "email",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": [],
+                            "properties": {
+                                "value": "email"
+                            }
+                        },
+                        "email_match_key": {
+                            "type": "string",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "case_sensitive": false,
+                                "is_ascii": false,
+                                "max_length": 255
+                            },
+                            "properties": {
+                                "value": "string"
+                            }
+                        },
+                        "email_merge_hint": {
+                            "type": "string",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "case_sensitive": true,
+                                "is_ascii": false,
+                                "max_length": 255
+                            },
+                            "properties": {
+                                "value": "string"
+                            }
+                        },
+                        "email_original": {
+                            "type": "string",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "case_sensitive": false,
+                                "is_ascii": false,
+                                "max_length": 1024
+                            },
+                            "properties": {
+                                "value": "string"
+                            }
+                        },
+                        "first_touch": {
+                            "type": "string_long",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "case_sensitive": false
+                            },
+                            "properties": {
+                                "value": "string"
+                            }
+                        },
+                        "id": {
+                            "type": "integer",
+                            "translatable": false,
+                            "revisionable": false,
+                            "cardinality": 1,
+                            "settings": {
+                                "max": "",
+                                "min": "",
+                                "prefix": "",
+                                "size": "normal",
+                                "suffix": "",
+                                "unsigned": true
+                            },
+                            "properties": {
+                                "value": "integer"
+                            }
+                        },
+                        "label": {
+                            "type": "string",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "case_sensitive": false,
+                                "is_ascii": false,
+                                "max_length": 255
+                            },
+                            "properties": {
+                                "value": "string"
+                            }
+                        },
+                        "last_touch": {
+                            "type": "string_long",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "case_sensitive": false
+                            },
+                            "properties": {
+                                "value": "string"
+                            }
+                        },
+                        "mailbox_kind": {
+                            "type": "list_string",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "allowed_values": {
+                                    "person": "Person",
+                                    "role": "Role mailbox"
+                                },
+                                "allowed_values_function": ""
+                            },
+                            "properties": {
+                                "value": "string"
+                            }
+                        },
+                        "merge_token": {
+                            "type": "string",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "case_sensitive": false,
+                                "is_ascii": false,
+                                "max_length": 64
+                            },
+                            "properties": {
+                                "value": "string"
+                            }
+                        },
+                        "merged_into": {
+                            "type": "entity_reference",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "handler": "default",
+                                "handler_settings": [],
+                                "target_type": "crm_contact"
+                            },
+                            "properties": {
+                                "target_id": "integer"
+                            }
+                        },
+                        "organization_name": {
+                            "type": "string",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "case_sensitive": false,
+                                "is_ascii": false,
+                                "max_length": 255
+                            },
+                            "properties": {
+                                "value": "string"
+                            }
+                        },
+                        "owner": {
+                            "type": "entity_reference",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "handler": "default",
+                                "handler_settings": [],
+                                "target_type": "user"
+                            },
+                            "properties": {
+                                "target_id": "integer"
+                            }
+                        },
+                        "phone": {
+                            "type": "telephone",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": [],
+                            "properties": {
+                                "value": "string"
+                            }
+                        },
+                        "revision_created": {
+                            "type": "created",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": [],
+                            "properties": {
+                                "value": "timestamp"
+                            }
+                        },
+                        "revision_default": {
+                            "type": "boolean",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "off_label": "Off",
+                                "on_label": "On"
+                            },
+                            "properties": {
+                                "value": "boolean"
+                            }
+                        },
+                        "revision_id": {
+                            "type": "integer",
+                            "translatable": false,
+                            "revisionable": false,
+                            "cardinality": 1,
+                            "settings": {
+                                "max": "",
+                                "min": "",
+                                "prefix": "",
+                                "size": "normal",
+                                "suffix": "",
+                                "unsigned": true
+                            },
+                            "properties": {
+                                "value": "integer"
+                            }
+                        },
+                        "revision_log_message": {
+                            "type": "string_long",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "case_sensitive": false
+                            },
+                            "properties": {
+                                "value": "string"
+                            }
+                        },
+                        "revision_user": {
+                            "type": "entity_reference",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "handler": "default",
+                                "handler_settings": [],
+                                "target_type": "user"
+                            },
+                            "properties": {
+                                "target_id": "integer"
+                            }
+                        },
+                        "source": {
+                            "type": "list_string",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "allowed_values": {
+                                    "federal_portal": "Federal portal",
+                                    "inbound": "Inbound",
+                                    "other": "Other",
+                                    "outbound": "Outbound",
+                                    "partner": "Partner",
+                                    "referral": "Referral"
+                                },
+                                "allowed_values_function": ""
+                            },
+                            "properties": {
+                                "value": "string"
+                            }
+                        },
+                        "uuid": {
+                            "type": "uuid",
+                            "translatable": false,
+                            "revisionable": false,
+                            "cardinality": 1,
+                            "settings": {
+                                "case_sensitive": false,
+                                "is_ascii": true,
+                                "max_length": 128
+                            },
+                            "properties": {
+                                "value": "string"
+                            }
+                        }
+                    }
+                },
+                "revision_count": 2,
+                "revisions": [
+                    {
+                        "revision_id": 101,
+                        "default": true,
+                        "langcode": "und",
+                        "languages": [
+                            "und"
+                        ],
+                        "fields": {
+                            "address": {
+                                "und": [
+                                    {
+                                        "additional_name": null,
+                                        "address_line1": "Sample Address 101",
+                                        "address_line2": "",
+                                        "address_line3": null,
+                                        "administrative_area": null,
+                                        "country_code": "US",
+                                        "dependent_locality": null,
+                                        "family_name": null,
+                                        "given_name": null,
+                                        "langcode": null,
+                                        "locality": null,
+                                        "organization": null,
+                                        "postal_code": null,
+                                        "sorting_code": null
+                                    }
+                                ]
+                            },
+                            "changed": {
+                                "und": [
+                                    {
+                                        "value": 2101
+                                    }
+                                ]
+                            },
+                            "client_user": {
+                                "und": []
+                            },
+                            "contact_restriction": {
+                                "und": [
+                                    {
+                                        "value": "unspecified"
+                                    }
+                                ]
+                            },
+                            "created": {
+                                "und": [
+                                    {
+                                        "value": 1000
+                                    }
+                                ]
+                            },
+                            "email": {
+                                "und": [
+                                    {
+                                        "value": "same@example.test"
+                                    }
+                                ]
+                            },
+                            "email_match_key": {
+                                "und": []
+                            },
+                            "email_merge_hint": {
+                                "und": []
+                            },
+                            "email_original": {
+                                "und": [
+                                    {
+                                        "value": "Original@Example.test"
+                                    }
+                                ]
+                            },
+                            "first_touch": {
+                                "und": []
+                            },
+                            "id": {
+                                "und": [
+                                    {
+                                        "value": 21
+                                    }
+                                ]
+                            },
+                            "label": {
+                                "und": [
+                                    {
+                                        "value": "Internal sample 21 \/ 101"
+                                    }
+                                ]
+                            },
+                            "last_touch": {
+                                "und": []
+                            },
+                            "mailbox_kind": {
+                                "und": []
+                            },
+                            "merge_token": {
+                                "und": []
+                            },
+                            "merged_into": {
+                                "und": [
+                                    {
+                                        "target_id": 22
+                                    }
+                                ]
+                            },
+                            "organization_name": {
+                                "und": []
+                            },
+                            "owner": {
+                                "und": [
+                                    {
+                                        "target_id": 5
+                                    }
+                                ]
+                            },
+                            "phone": {
+                                "und": []
+                            },
+                            "revision_created": {
+                                "und": [
+                                    {
+                                        "value": 3101
+                                    }
+                                ]
+                            },
+                            "revision_default": {
+                                "und": [
+                                    {
+                                        "value": true
+                                    }
+                                ]
+                            },
+                            "revision_id": {
+                                "und": [
+                                    {
+                                        "value": 101
+                                    }
+                                ]
+                            },
+                            "revision_log_message": {
+                                "und": [
+                                    {
+                                        "value": "Version 101"
+                                    }
+                                ]
+                            },
+                            "revision_user": {
+                                "und": [
+                                    {
+                                        "target_id": 5
+                                    }
+                                ]
+                            },
+                            "source": {
+                                "und": [
+                                    {
+                                        "value": "manual"
+                                    }
+                                ]
+                            },
+                            "uuid": {
+                                "und": [
+                                    {
+                                        "value": "10000000-0000-4000-8000-000000000001"
+                                    }
+                                ]
+                            }
+                        }
+                    },
+                    {
+                        "revision_id": 104,
+                        "default": false,
+                        "langcode": "und",
+                        "languages": [
+                            "und"
+                        ],
+                        "fields": {
+                            "address": {
+                                "und": [
+                                    {
+                                        "additional_name": null,
+                                        "address_line1": "Sample Address 104",
+                                        "address_line2": "",
+                                        "address_line3": null,
+                                        "administrative_area": null,
+                                        "country_code": "US",
+                                        "dependent_locality": null,
+                                        "family_name": null,
+                                        "given_name": null,
+                                        "langcode": null,
+                                        "locality": null,
+                                        "organization": null,
+                                        "postal_code": null,
+                                        "sorting_code": null
+                                    }
+                                ]
+                            },
+                            "changed": {
+                                "und": [
+                                    {
+                                        "value": 2104
+                                    }
+                                ]
+                            },
+                            "client_user": {
+                                "und": []
+                            },
+                            "contact_restriction": {
+                                "und": [
+                                    {
+                                        "value": "unspecified"
+                                    }
+                                ]
+                            },
+                            "created": {
+                                "und": [
+                                    {
+                                        "value": 1000
+                                    }
+                                ]
+                            },
+                            "email": {
+                                "und": [
+                                    {
+                                        "value": "same@example.test"
+                                    }
+                                ]
+                            },
+                            "email_match_key": {
+                                "und": []
+                            },
+                            "email_merge_hint": {
+                                "und": []
+                            },
+                            "email_original": {
+                                "und": [
+                                    {
+                                        "value": "Original@Example.test"
+                                    }
+                                ]
+                            },
+                            "first_touch": {
+                                "und": [
+                                    {
+                                        "value": ""
+                                    }
+                                ]
+                            },
+                            "id": {
+                                "und": [
+                                    {
+                                        "value": 21
+                                    }
+                                ]
+                            },
+                            "label": {
+                                "und": [
+                                    {
+                                        "value": "Internal sample 21 \/ 104"
+                                    }
+                                ]
+                            },
+                            "last_touch": {
+                                "und": []
+                            },
+                            "mailbox_kind": {
+                                "und": []
+                            },
+                            "merge_token": {
+                                "und": [
+                                    {
+                                        "value": "  Legacy Merge Value  "
+                                    }
+                                ]
+                            },
+                            "merged_into": {
+                                "und": [
+                                    {
+                                        "target_id": 22
+                                    }
+                                ]
+                            },
+                            "organization_name": {
+                                "und": []
+                            },
+                            "owner": {
+                                "und": [
+                                    {
+                                        "target_id": 5
+                                    }
+                                ]
+                            },
+                            "phone": {
+                                "und": []
+                            },
+                            "revision_created": {
+                                "und": [
+                                    {
+                                        "value": 3104
+                                    }
+                                ]
+                            },
+                            "revision_default": {
+                                "und": [
+                                    {
+                                        "value": false
+                                    }
+                                ]
+                            },
+                            "revision_id": {
+                                "und": [
+                                    {
+                                        "value": 104
+                                    }
+                                ]
+                            },
+                            "revision_log_message": {
+                                "und": [
+                                    {
+                                        "value": "Version 104"
+                                    }
+                                ]
+                            },
+                            "revision_user": {
+                                "und": [
+                                    {
+                                        "target_id": 5
+                                    }
+                                ]
+                            },
+                            "source": {
+                                "und": [
+                                    {
+                                        "value": "manual"
+                                    }
+                                ]
+                            },
+                            "uuid": {
+                                "und": [
+                                    {
+                                        "value": "10000000-0000-4000-8000-000000000001"
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                ]
+            },
+            {
+                "version": 1,
+                "source_type": "crm_contact",
+                "id": 22,
+                "uuid": "10000000-0000-4000-8000-000000000002",
+                "default_revision_id": 103,
+                "layout": {
+                    "keys": {
+                        "id": "id",
+                        "uuid": "uuid",
+                        "revision": "revision_id",
+                        "langcode": "",
+                        "bundle": ""
+                    },
+                    "revision_metadata_keys": {
+                        "revision_created": "revision_created",
+                        "revision_default": "revision_default",
+                        "revision_log_message": "revision_log_message",
+                        "revision_user": "revision_user"
+                    },
+                    "revisionable": true,
+                    "translatable": false,
+                    "fields": {
+                        "address": {
+                            "type": "address",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "available_countries": [],
+                                "field_overrides": [],
+                                "fields": [],
+                                "langcode_override": null
+                            },
+                            "properties": {
+                                "additional_name": "string",
+                                "address_line1": "string",
+                                "address_line2": "string",
+                                "address_line3": "string",
+                                "administrative_area": "string",
+                                "country_code": "string",
+                                "dependent_locality": "string",
+                                "family_name": "string",
+                                "given_name": "string",
+                                "langcode": "string",
+                                "locality": "string",
+                                "organization": "string",
+                                "postal_code": "string",
+                                "sorting_code": "string"
+                            }
+                        },
+                        "changed": {
+                            "type": "changed",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": [],
+                            "properties": {
+                                "value": "timestamp"
+                            }
+                        },
+                        "client_user": {
+                            "type": "entity_reference",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "handler": "crm_client",
+                                "handler_settings": [],
+                                "target_type": "user"
+                            },
+                            "properties": {
+                                "target_id": "integer"
+                            }
+                        },
+                        "contact_restriction": {
+                            "type": "list_string",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "allowed_values": {
+                                    "contact_allowed": "Contact allowed",
+                                    "do_not_contact": "Do not contact",
+                                    "unspecified": "Unspecified"
+                                },
+                                "allowed_values_function": ""
+                            },
+                            "properties": {
+                                "value": "string"
+                            }
+                        },
+                        "created": {
+                            "type": "created",
+                            "translatable": false,
+                            "revisionable": false,
+                            "cardinality": 1,
+                            "settings": [],
+                            "properties": {
+                                "value": "timestamp"
+                            }
+                        },
+                        "email": {
+                            "type": "email",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": [],
+                            "properties": {
+                                "value": "email"
+                            }
+                        },
+                        "email_match_key": {
+                            "type": "string",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "case_sensitive": false,
+                                "is_ascii": false,
+                                "max_length": 255
+                            },
+                            "properties": {
+                                "value": "string"
+                            }
+                        },
+                        "email_merge_hint": {
+                            "type": "string",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "case_sensitive": true,
+                                "is_ascii": false,
+                                "max_length": 255
+                            },
+                            "properties": {
+                                "value": "string"
+                            }
+                        },
+                        "email_original": {
+                            "type": "string",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "case_sensitive": false,
+                                "is_ascii": false,
+                                "max_length": 1024
+                            },
+                            "properties": {
+                                "value": "string"
+                            }
+                        },
+                        "first_touch": {
+                            "type": "string_long",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "case_sensitive": false
+                            },
+                            "properties": {
+                                "value": "string"
+                            }
+                        },
+                        "id": {
+                            "type": "integer",
+                            "translatable": false,
+                            "revisionable": false,
+                            "cardinality": 1,
+                            "settings": {
+                                "max": "",
+                                "min": "",
+                                "prefix": "",
+                                "size": "normal",
+                                "suffix": "",
+                                "unsigned": true
+                            },
+                            "properties": {
+                                "value": "integer"
+                            }
+                        },
+                        "label": {
+                            "type": "string",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "case_sensitive": false,
+                                "is_ascii": false,
+                                "max_length": 255
+                            },
+                            "properties": {
+                                "value": "string"
+                            }
+                        },
+                        "last_touch": {
+                            "type": "string_long",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "case_sensitive": false
+                            },
+                            "properties": {
+                                "value": "string"
+                            }
+                        },
+                        "mailbox_kind": {
+                            "type": "list_string",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "allowed_values": {
+                                    "person": "Person",
+                                    "role": "Role mailbox"
+                                },
+                                "allowed_values_function": ""
+                            },
+                            "properties": {
+                                "value": "string"
+                            }
+                        },
+                        "merge_token": {
+                            "type": "string",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "case_sensitive": false,
+                                "is_ascii": false,
+                                "max_length": 64
+                            },
+                            "properties": {
+                                "value": "string"
+                            }
+                        },
+                        "merged_into": {
+                            "type": "entity_reference",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "handler": "default",
+                                "handler_settings": [],
+                                "target_type": "crm_contact"
+                            },
+                            "properties": {
+                                "target_id": "integer"
+                            }
+                        },
+                        "organization_name": {
+                            "type": "string",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "case_sensitive": false,
+                                "is_ascii": false,
+                                "max_length": 255
+                            },
+                            "properties": {
+                                "value": "string"
+                            }
+                        },
+                        "owner": {
+                            "type": "entity_reference",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "handler": "default",
+                                "handler_settings": [],
+                                "target_type": "user"
+                            },
+                            "properties": {
+                                "target_id": "integer"
+                            }
+                        },
+                        "phone": {
+                            "type": "telephone",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": [],
+                            "properties": {
+                                "value": "string"
+                            }
+                        },
+                        "revision_created": {
+                            "type": "created",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": [],
+                            "properties": {
+                                "value": "timestamp"
+                            }
+                        },
+                        "revision_default": {
+                            "type": "boolean",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "off_label": "Off",
+                                "on_label": "On"
+                            },
+                            "properties": {
+                                "value": "boolean"
+                            }
+                        },
+                        "revision_id": {
+                            "type": "integer",
+                            "translatable": false,
+                            "revisionable": false,
+                            "cardinality": 1,
+                            "settings": {
+                                "max": "",
+                                "min": "",
+                                "prefix": "",
+                                "size": "normal",
+                                "suffix": "",
+                                "unsigned": true
+                            },
+                            "properties": {
+                                "value": "integer"
+                            }
+                        },
+                        "revision_log_message": {
+                            "type": "string_long",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "case_sensitive": false
+                            },
+                            "properties": {
+                                "value": "string"
+                            }
+                        },
+                        "revision_user": {
+                            "type": "entity_reference",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "handler": "default",
+                                "handler_settings": [],
+                                "target_type": "user"
+                            },
+                            "properties": {
+                                "target_id": "integer"
+                            }
+                        },
+                        "source": {
+                            "type": "list_string",
+                            "translatable": false,
+                            "revisionable": true,
+                            "cardinality": 1,
+                            "settings": {
+                                "allowed_values": {
+                                    "federal_portal": "Federal portal",
+                                    "inbound": "Inbound",
+                                    "other": "Other",
+                                    "outbound": "Outbound",
+                                    "partner": "Partner",
+                                    "referral": "Referral"
+                                },
+                                "allowed_values_function": ""
+                            },
+                            "properties": {
+                                "value": "string"
+                            }
+                        },
+                        "uuid": {
+                            "type": "uuid",
+                            "translatable": false,
+                            "revisionable": false,
+                            "cardinality": 1,
+                            "settings": {
+                                "case_sensitive": false,
+                                "is_ascii": true,
+                                "max_length": 128
+                            },
+                            "properties": {
+                                "value": "string"
+                            }
+                        }
+                    }
+                },
+                "revision_count": 2,
+                "revisions": [
+                    {
+                        "revision_id": 102,
+                        "default": false,
+                        "langcode": "und",
+                        "languages": [
+                            "und"
+                        ],
+                        "fields": {
+                            "address": {
+                                "und": [
+                                    {
+                                        "additional_name": null,
+                                        "address_line1": "Sample Address 102",
+                                        "address_line2": "",
+                                        "address_line3": null,
+                                        "administrative_area": null,
+                                        "country_code": "US",
+                                        "dependent_locality": null,
+                                        "family_name": null,
+                                        "given_name": null,
+                                        "langcode": null,
+                                        "locality": null,
+                                        "organization": null,
+                                        "postal_code": null,
+                                        "sorting_code": null
+                                    }
+                                ]
+                            },
+                            "changed": {
+                                "und": [
+                                    {
+                                        "value": 2102
+                                    }
+                                ]
+                            },
+                            "client_user": {
+                                "und": [
+                                    {
+                                        "target_id": 6
+                                    }
+                                ]
+                            },
+                            "contact_restriction": {
+                                "und": [
+                                    {
+                                        "value": "unspecified"
+                                    }
+                                ]
+                            },
+                            "created": {
+                                "und": [
+                                    {
+                                        "value": 1000
+                                    }
+                                ]
+                            },
+                            "email": {
+                                "und": [
+                                    {
+                                        "value": "same@example.test"
+                                    }
+                                ]
+                            },
+                            "email_match_key": {
+                                "und": []
+                            },
+                            "email_merge_hint": {
+                                "und": []
+                            },
+                            "email_original": {
+                                "und": [
+                                    {
+                                        "value": "Original@Example.test"
+                                    }
+                                ]
+                            },
+                            "first_touch": {
+                                "und": []
+                            },
+                            "id": {
+                                "und": [
+                                    {
+                                        "value": 22
+                                    }
+                                ]
+                            },
+                            "label": {
+                                "und": [
+                                    {
+                                        "value": "Internal sample 22 \/ 102"
+                                    }
+                                ]
+                            },
+                            "last_touch": {
+                                "und": []
+                            },
+                            "mailbox_kind": {
+                                "und": []
+                            },
+                            "merge_token": {
+                                "und": []
+                            },
+                            "merged_into": {
+                                "und": []
+                            },
+                            "organization_name": {
+                                "und": []
+                            },
+                            "owner": {
+                                "und": [
+                                    {
+                                        "target_id": 5
+                                    }
+                                ]
+                            },
+                            "phone": {
+                                "und": []
+                            },
+                            "revision_created": {
+                                "und": [
+                                    {
+                                        "value": 3102
+                                    }
+                                ]
+                            },
+                            "revision_default": {
+                                "und": [
+                                    {
+                                        "value": true
+                                    }
+                                ]
+                            },
+                            "revision_id": {
+                                "und": [
+                                    {
+                                        "value": 102
+                                    }
+                                ]
+                            },
+                            "revision_log_message": {
+                                "und": [
+                                    {
+                                        "value": "Version 102"
+                                    }
+                                ]
+                            },
+                            "revision_user": {
+                                "und": [
+                                    {
+                                        "target_id": 0
+                                    }
+                                ]
+                            },
+                            "source": {
+                                "und": [
+                                    {
+                                        "value": "manual"
+                                    }
+                                ]
+                            },
+                            "uuid": {
+                                "und": [
+                                    {
+                                        "value": "10000000-0000-4000-8000-000000000002"
+                                    }
+                                ]
+                            }
+                        }
+                    },
+                    {
+                        "revision_id": 103,
+                        "default": true,
+                        "langcode": "und",
+                        "languages": [
+                            "und"
+                        ],
+                        "fields": {
+                            "address": {
+                                "und": [
+                                    {
+                                        "additional_name": null,
+                                        "address_line1": "Sample Address 103",
+                                        "address_line2": "",
+                                        "address_line3": null,
+                                        "administrative_area": null,
+                                        "country_code": "US",
+                                        "dependent_locality": null,
+                                        "family_name": null,
+                                        "given_name": null,
+                                        "langcode": null,
+                                        "locality": null,
+                                        "organization": null,
+                                        "postal_code": null,
+                                        "sorting_code": null
+                                    }
+                                ]
+                            },
+                            "changed": {
+                                "und": [
+                                    {
+                                        "value": 2103
+                                    }
+                                ]
+                            },
+                            "client_user": {
+                                "und": [
+                                    {
+                                        "target_id": 6
+                                    }
+                                ]
+                            },
+                            "contact_restriction": {
+                                "und": [
+                                    {
+                                        "value": "unspecified"
+                                    }
+                                ]
+                            },
+                            "created": {
+                                "und": [
+                                    {
+                                        "value": 1000
+                                    }
+                                ]
+                            },
+                            "email": {
+                                "und": [
+                                    {
+                                        "value": "same@example.test"
+                                    }
+                                ]
+                            },
+                            "email_match_key": {
+                                "und": []
+                            },
+                            "email_merge_hint": {
+                                "und": []
+                            },
+                            "email_original": {
+                                "und": [
+                                    {
+                                        "value": "Original@Example.test"
+                                    }
+                                ]
+                            },
+                            "first_touch": {
+                                "und": []
+                            },
+                            "id": {
+                                "und": [
+                                    {
+                                        "value": 22
+                                    }
+                                ]
+                            },
+                            "label": {
+                                "und": [
+                                    {
+                                        "value": "Internal sample 22 \/ 103"
+                                    }
+                                ]
+                            },
+                            "last_touch": {
+                                "und": []
+                            },
+                            "mailbox_kind": {
+                                "und": []
+                            },
+                            "merge_token": {
+                                "und": []
+                            },
+                            "merged_into": {
+                                "und": []
+                            },
+                            "organization_name": {
+                                "und": []
+                            },
+                            "owner": {
+                                "und": [
+                                    {
+                                        "target_id": 5
+                                    }
+                                ]
+                            },
+                            "phone": {
+                                "und": []
+                            },
+                            "revision_created": {
+                                "und": [
+                                    {
+                                        "value": 3103
+                                    }
+                                ]
+                            },
+                            "revision_default": {
+                                "und": [
+                                    {
+                                        "value": true
+                                    }
+                                ]
+                            },
+                            "revision_id": {
+                                "und": [
+                                    {
+                                        "value": 103
+                                    }
+                                ]
+                            },
+                            "revision_log_message": {
+                                "und": [
+                                    {
+                                        "value": "Version 103"
+                                    }
+                                ]
+                            },
+                            "revision_user": {
+                                "und": [
+                                    {
+                                        "target_id": 5
+                                    }
+                                ]
+                            },
+                            "source": {
+                                "und": [
+                                    {
+                                        "value": "manual"
+                                    }
+                                ]
+                            },
+                            "uuid": {
+                                "und": [
+                                    {
+                                        "value": "10000000-0000-4000-8000-000000000002"
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                ]
+            }
+        ],
+        "users": {
+            "5": "39bb0dd7-d510-48cd-b6d9-35223796b056",
+            "6": "b87fc22a-28d0-4024-a744-110b5c916285"
+        },
+        "claims": [
+            {
+                "source_uuid": "import:event-001",
+                "contact_id": 0,
+                "claims": "{\"mailbox\":\"same@example.test\"}  ",
+                "created": 100
+            },
+            {
+                "source_uuid": "import:event-002",
+                "contact_id": 21,
+                "claims": "{\"bound\":true}",
+                "created": 101
+            }
+        ]
+    },
+    "crosswalk": [
+        {
+            "host": "test-host",
+            "tenant": "test-tenant",
+            "source_id": 21,
+            "source_uuid": "10000000-0000-4000-8000-000000000001",
+            "kind": "person",
+            "watermark": "37d82d7789f624e82cd50236f1f0b6aa7199960e946d65d1a52174afa6181282",
+            "person": null,
+            "shareable_alias": null,
+            "review_digest": "9af5ced8177e8cc0b36598cda429c0d1a7a813fc144441e4ff5b87d3d8add113"
+        },
+        {
+            "host": "test-host",
+            "tenant": "test-tenant",
+            "source_id": 22,
+            "source_uuid": "10000000-0000-4000-8000-000000000002",
+            "kind": "organization",
+            "watermark": "90860cb78d1829527261e0a09251e58c6aaa35aacaf8b0d319f883810715abc4",
+            "person": null,
+            "shareable_alias": "Approved organization",
+            "review_digest": "9ffe8aa6a99c62a1a4b23b2e91892b22a75def410c02e4340e3ae1bb37842a61"
+        }
+    ]
+}
