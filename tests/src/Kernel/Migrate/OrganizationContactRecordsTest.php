@@ -114,6 +114,15 @@ final class OrganizationContactRecordsTest extends MigrateKernelTestBase {
       'owner' => $this->operator->id(),
       'email' => 'Sales@Example.test',
       'source' => 'referral',
+      'address' => [
+        'country_code' => 'US',
+        'administrative_area' => 'CA',
+        'locality' => 'Example City',
+        'postal_code' => '94105',
+        'address_line1' => '123 Example Street',
+        'given_name' => 'Ada',
+        'family_name' => 'Example',
+      ],
     ];
     $this->refused(fn() => $writer->create([], $values), 'organization_writer_unqualified');
     $this->container->set('agency_organization.write_guard', $writer);
@@ -160,6 +169,7 @@ final class OrganizationContactRecordsTest extends MigrateKernelTestBase {
     $this->assertSame($root->uuid(), $updated->uuid());
     $this->assertSame('Approved shareable name', $updated->get('display_name')->value);
     $this->assertSame($private, $this->component($root->uuid(), $vid));
+    $this->assertSame($private['fields']['address'], $this->component($root->uuid(), $newVid)['fields']['address']);
     $this->assertSame('Revised private label', $this->component($root->uuid(), $newVid)['fields']['label'][0]['value']);
     $this->assertSame('es', $this->component($root->uuid(), $newVid)['langcode']);
     $priorRoot = $storage->loadRevision($vid);
