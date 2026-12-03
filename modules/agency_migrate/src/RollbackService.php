@@ -228,15 +228,20 @@ final class RollbackService {
   private function preflight(string $domain, int $generation): array {
     $binding = $this->authority->rollbackDisposition($domain, $generation);
     $provider = $binding['provider'] ?? NULL;
-    if ($provider instanceof BaselineRollbackDispositionInterface) {
-      // An unchanged baseline cannot stand in for replay or historical
-      // provenance. An empty target map also refuses unexpected log entries.
+    if ($provider instanceof BaselineRollbackDispositionInterface || $provider instanceof ProjectedRollbackDispositionInterface) {
+      // A complete-domain proof cannot ignore an independent replay history.
+      // The empty target map refuses any entries in the standard journal.
       if ($this->writes->pending($domain, $generation, []) !== []
         || $this->writes->effectiveDomain($domain) !== []) {
         throw new MigrateRefusal('rollback_unqualified');
       }
       try {
-        $provider->verifyBaseline($this->database, $domain, $generation);
+        if ($provider instanceof BaselineRollbackDispositionInterface) {
+          $provider->verifyBaseline($this->database, $domain, $generation);
+        }
+        else {
+          $provider->verifyFrozenSource($this->database, $domain, $generation);
+        }
       }
       catch (MigrateRefusal $exception) {
         throw in_array($exception->reason, ['rollback_conflict', 'rollback_stale_generation'], TRUE)
