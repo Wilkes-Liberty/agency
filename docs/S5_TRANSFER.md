@@ -1,19 +1,6 @@
 # Slice 5 transfer and legacy inventory
 
-Status: **observed on this 1.x stack**. This is not a G-gate, not a
-release, and not a host pin bump.
-
-DEV-990 / Linear WL-920 asks for a single-authority transfer table per
-capability, imported-record lineage, and a list of interim host
-workarounds. Slice 5 is built, not migrated. Ledger S5 has no leftover
-callers and no Campaign, Expense, Agreement, Credential, Availability
-or Roster rows. The S3 editorial campaign constraint stays Chronicle; it
-is not the Agency Campaign type.
-
-## Host pin (unchanged)
-
-webcms `composer.json` stays on `drupal/agency: 1.0.0-alpha7`. This
-package does not bump that pin.
+This note describes the initial transfer design for Campaign, Expense and Agreement.
 
 ## Needs a newer Agency pre-release
 
@@ -63,23 +50,3 @@ point and no switch-over:
 
 Module READMEs already carry the campaign, expense and agreement rows.
 This document does not add a second authority.
-
-## Legacy retirement
-
-- S3 editorial campaign constraint: stays Chronicle. Not Agency
-  Campaign.
-- Spreadsheet, form or host workaround for expenses: none found in the
-  ledger.
-- Spreadsheet, form or host workaround for agreements: none found in
-  the ledger.
-- Credential, availability and roster host twins: not registered.
-  `wl_*` twins stay with DEV-801 / webcms#1681.
-
-No copier, host adapter or authority row ships in this slice.
-
-## What this document does not do
-
-- Bump the alpha7 pin.
-- Invent pause/complete, expense submit/approve/reimburse, or
-  agreement sign/activate/terminate.
-- Merge, tag, publish or deploy a pre-release.
