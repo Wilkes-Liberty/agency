@@ -7,6 +7,10 @@ namespace Drupal\Tests\agency\Kernel\Migrate;
 use Drupal\agency_commercial\RecordValidation;
 use Drupal\agency_commercial_contacts\ContactRecords;
 use Drupal\agency_commercial_contacts\NativeContactLookup;
+use Drupal\agency_commercial_contacts\NativeSourceClaims;
+use Drupal\agency_commercial_contacts\SourceClaimHistory;
+use Drupal\agency_commercial_contacts\SourceClaimGuardInterface;
+use Drupal\Core\Database\Connection;
 use Drupal\agency_commercial_contacts\Entity\CommercialContact;
 use Drupal\agency_migrate\SharedIdentityAllocator;
 use Drupal\agency_migrate\TransactionBoundary;
@@ -49,7 +53,7 @@ final class NativeContactRecordsTest extends MigrateKernelTestBase {
   public function testNativeContactCommands(): void {
     $this->installEntitySchema('agency_organization');
     $this->installEntitySchema('agency_commercial_contact');
-    $this->installSchema('agency_commercial_contacts', ['agency_organization_commerce']);
+    $this->installSchema('agency_commercial_contacts', ['agency_organization_commerce', 'agency_contact_source_claim']);
     $database = $this->container->get('database');
     $manager = $this->container->get('entity_type.manager');
     $authority = $this->container->get('agency_migrate.authority');
@@ -194,6 +198,73 @@ final class NativeContactRecordsTest extends MigrateKernelTestBase {
     $this->assertSame($contact->uuid(), $match['contact_uuid']);
     $this->assertTrue($match['allow_opportunity']);
     $this->assertFalse($match['contact_allowed'], 'Unknown consent does not authorize contacting.');
+    $database->schema()->createTable('native_claim_evidence', [
+      'fields' => ['count' => ['type' => 'int', 'not null' => TRUE]],
+    ]);
+    $claimScope = ['host' => 'synthetic-host', 'tenant' => 'synthetic-tenant', 'tenant_uuid' => $tenant];
+    $claimGuard = new class($database) implements SourceClaimGuardInterface {
+
+      /**
+       * Optional evidence failure or late stored-source mutation.
+       */
+      public ?\Closure $afterEvidence = NULL;
+
+      public function __construct(private readonly Connection $database) {}
+
+      /**
+       * {@inheritdoc}
+       */
+      public function assertAccess(array $scope, string $operation, ?array $claims): void {}
+
+      /**
+       * {@inheritdoc}
+       */
+      public function recordEvidence(array $scope, int $inserted): void {
+        $this->database->insert('native_claim_evidence')->fields(['count' => $inserted])->execute();
+        ($this->afterEvidence ?? static fn() => NULL)();
+      }
+
+    };
+    $history = new SourceClaimHistory($database, $claimGuard);
+    $claims = new NativeSourceClaims($database, $this->container->get('datetime.time'), $lookup, $history, $claimScope);
+    $source = ['token' => 'synthetic:claim-1', 'data' => ['email' => 'PERSON@example.test', 'name' => 'Claimed name']];
+    $read = static function () use (&$source): array {
+      return $source;
+    };
+    $this->assertSame($match, $claims->fromSource($read));
+    $this->assertSame($match, $claims->fromSource($read));
+    $this->assertSame(1, $count('agency_contact_source_claim'));
+    $this->assertSame(1, $count('native_claim_evidence'));
+    $retained = json_decode($history->readContact($claimScope, $id)[0]['claims'], TRUE, flags: JSON_THROW_ON_ERROR);
+    $this->assertSame('Claimed name', $retained['name']);
+    $this->assertTrue($retained['conflict']);
+    $source['token'] = 'synthetic:claim-2';
+    $claimGuard->afterEvidence = static function (): void {
+      throw new \LogicException('synthetic_evidence_failed');
+    };
+    $this->refused(fn() => $claims->fromSource($read), 'synthetic_evidence_failed');
+    $this->assertSame(1, $count('agency_contact_source_claim'));
+    $this->assertSame(1, $count('native_claim_evidence'));
+    $claimGuard->afterEvidence = static function () use (&$source): void {
+      $source['data']['name'] = 'Changed stored source';
+    };
+    $this->refused(fn() => $claims->fromSource($read), 'contact_claim_source_changed');
+    $this->assertSame(1, $count('agency_contact_source_claim'));
+    $this->assertSame(1, $count('native_claim_evidence'));
+    $claimGuard->afterEvidence = NULL;
+    $this->assertNull($claims->fromSource(static fn() => NULL));
+    $source['token'] = 'synthetic:claim-3';
+    $reloads = 0;
+    $reread = static function () use ($database, $source, &$reloads): array {
+      if (++$reloads === 2) {
+        $database->update('agency_contact_source_claim')->fields(['claims' => '{}'])
+          ->condition('source_uuid', $source['token'])->execute();
+      }
+      return $source;
+    };
+    $this->refused(fn() => $claims->fromSource($reread), 'contact_claims_changed');
+    $this->assertSame(1, $count('agency_contact_source_claim'));
+    $this->assertSame(1, $count('native_claim_evidence'));
     $database->update('agency_commercial_contact')->fields(['contact_restriction' => 'do_not_contact'])->condition('id', $id)->execute();
     $this->assertTrue($lookup->lookup('person@example.test')['do_not_contact']);
     $database->update('agency_commercial_contact')->fields(['contact_restriction' => $contact->get('contact_restriction')->value])->condition('id', $id)->execute();
