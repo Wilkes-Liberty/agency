@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "reason": "internal-reference-removal",
+  "fragment": "changelog.d/3637787-public-test-guide.md",
+  "releases": [
+    {
+      "heading": "## [1.0.0-alpha8] - 2026-11-30",
+      "before_sha256": "5af15ce95a6a3e327317db531a172a05eb50e8867d3ebe369388764ff1fc0d71",
+      "after_sha256": "045182b83d0d0d3c1b83ae4c1ccd7b308c989205ad5337571656802e1fc1a5a3"
+    }
+  ]
+}

@@ -402,7 +402,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Add storage-free refuse and retry contracts for remaining Slice 3 CRM
   kernel tests: instruction release, pipeline stage order, intake drafts
   and inquiry review. Webform, Jira, HTTP and Views stay host. Drupal.org
-  issue 3637788. Host tracking DEV-988.
+  issue 3637788.
 - Record draft release-prep notes for the next Agency pre-release after
   1.0.0-alpha7. The notes list merge order, new types, schema, the
   upgrade path and host caller swaps. They do not tag or bump the pin.

@@ -7,7 +7,7 @@ namespace Drupal\agency_engagement;
 /**
  * Proposed identity-preserving lineage. Persist stays refused.
  *
- * DEV-992 Option A copy waits on registered agency engagement types.
+ * Copying requires registered Agency engagement types.
  * This map names the same id, UUID and revision on both sides and
  * writes nothing.
  */
