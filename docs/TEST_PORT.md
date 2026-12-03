@@ -1,12 +1,5 @@
 # Test port — generic Agency proofs from the host scan
 
-Parent: [DEV-807](https://wilkesliberty.atlassian.net/browse/DEV-807).
-Assurance kit: DEV-1006 / Linear WL-936. Residual scan: DEV-991 /
-Linear WL-921. Host inventory:
-[webcms TEST_PARITY.md](https://github.com/Wilkes-Liberty/webcms/blob/b12940a3603d511b89439f7c56f3170da62693bc/docs/agency-extraction/TEST_PARITY.md)
-at `b12940a3`. Vault plan: *Agency — Enterprise extraction and public
-release plan* (supersedes *Agency — Extraction plan* as of 2026-11-12).
-
 **Status: proposed tracking.** This file records which scanned host
 tests have generic Agency proofs in this package. It is not a
 permission to remove host modules.
