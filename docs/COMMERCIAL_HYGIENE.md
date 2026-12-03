@@ -5,12 +5,19 @@ owns the shared opportunity queue predicates. Both require explicit composition;
 neither activates a default commercial hatch or changes record authority.
 
 Map installed opportunity and billing-profile entity types, with optional bundle
-restrictions. Opportunity storage must expose `stage`, `next_action_at` and
+restrictions and trusted equality `conditions` (for example, a tenant UUID).
+Conditions apply to the upper bound, each batch and each queue count. Field names
+and scalar values come from installation composition, never request input.
+Opportunity storage must expose `stage`, `next_action_at` and
 `changed` using the existing commercial field contract. Supply a private atomic
 key/value store, current clock and configuration, a non-expiring exclusive worker
 lock, current profile-ownership/billing validation, current viewer authorization,
 and a logger. One state partition and lock namespace belong to one installation;
-a request parameter must not select another tenant's scope.
+a request parameter must not select another tenant's scope. A change of owner,
+entity mapping or tenant requires a distinct store and lock partition: source
+checkpoints must never be reused for native records. The host retains current
+record-authority and query-field guards throughout worker and status operations;
+this class does not grant worker or viewer authority.
 
 The worker takes at most two batches, each bounded to 1–500 records. It fixes an
 upper ID bound at the start so incoming records cannot prolong the run forever.
