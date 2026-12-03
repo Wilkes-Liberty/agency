@@ -6,11 +6,13 @@ namespace Drupal\Tests\agency\Kernel\Migrate;
 
 use Drupal\agency_commercial\RecordValidation;
 use Drupal\agency_commercial_contacts\ContactRecords;
+use Drupal\agency_commercial_contacts\NativeContactLookup;
 use Drupal\agency_commercial_contacts\Entity\CommercialContact;
 use Drupal\agency_migrate\SharedIdentityAllocator;
 use Drupal\agency_migrate\TransactionBoundary;
 use Drupal\Core\Database\Transaction\TransactionManagerBase;
 use Drupal\Core\Database\Database;
+use Drupal\Core\Database\DatabaseExceptionWrapper;
 use Drupal\Core\Cache\MemoryCache\MemoryCacheInterface;
 use Drupal\Core\Entity\EntityStorageBase;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
@@ -47,6 +49,7 @@ final class NativeContactRecordsTest extends MigrateKernelTestBase {
   public function testNativeContactCommands(): void {
     $this->installEntitySchema('agency_organization');
     $this->installEntitySchema('agency_commercial_contact');
+    $this->installSchema('agency_commercial_contacts', ['agency_organization_commerce']);
     $database = $this->container->get('database');
     $manager = $this->container->get('entity_type.manager');
     $authority = $this->container->get('agency_migrate.authority');
@@ -180,6 +183,54 @@ final class NativeContactRecordsTest extends MigrateKernelTestBase {
     $contact = $writer->create($values);
     $id = (int) $contact->id();
     $revision = (int) $contact->getRevisionId();
+    $lookup = new NativeContactLookup($database, $tenant, static function () use ($authority, $database): void {
+      if (($authority->lockOperationAuthority($database, 'crm')['state'] ?? NULL) !== 'agency') {
+        throw new \LogicException('synthetic_authority_denied');
+      }
+    });
+    $match = $lookup->lookup('PERSON@example.test');
+    $this->assertSame($id, $match['contact_id']);
+    $this->assertSame('person', $match['contact_kind']);
+    $this->assertSame($contact->uuid(), $match['contact_uuid']);
+    $this->assertTrue($match['allow_opportunity']);
+    $this->assertFalse($match['contact_allowed'], 'Unknown consent does not authorize contacting.');
+    $database->update('agency_commercial_contact')->fields(['contact_restriction' => 'do_not_contact'])->condition('id', $id)->execute();
+    $this->assertTrue($lookup->lookup('person@example.test')['do_not_contact']);
+    $database->update('agency_commercial_contact')->fields(['contact_restriction' => $contact->get('contact_restriction')->value])->condition('id', $id)->execute();
+    $database->update('agency_commercial_contact')->fields(['tenant_uuid' => '20000000-0000-4000-8000-000000000002'])->condition('id', $id)->execute();
+    $this->assertNull($lookup->lookup('person@example.test'));
+    $database->update('agency_commercial_contact')->fields(['tenant_uuid' => $tenant])->condition('id', $id)->execute();
+    $database->update('agency_migrate_authority_state')->fields(['state' => 'legacy'])->condition('domain', 'crm')->execute();
+    $this->refused(fn() => $lookup->lookup('person@example.test'), 'synthetic_authority_denied');
+    $database->update('agency_migrate_authority_state')->fields(['state' => 'agency'])->condition('domain', 'crm')->execute();
+    $checks = 0;
+    $changing = new NativeContactLookup($database, $tenant, static function () use ($database, $id, &$checks): void {
+      if (++$checks === 2) {
+        $database->update('agency_commercial_contact')->fields(['contact_restriction' => 'do_not_contact'])->condition('id', $id)->execute();
+      }
+    });
+    $this->refused(fn() => $changing->lookup('person@example.test'), 'contact_selection_changed');
+    $this->assertFalse($lookup->lookup('person@example.test')['do_not_contact'], 'A failed read restores its callback mutation.');
+    $connection = Database::getConnectionInfo('default')['default'];
+    Database::addConnectionInfo('contact_lookup_busy', 'default', $connection);
+    $other = Database::getConnection('default', 'contact_lookup_busy');
+    $busy = $other->startTransaction();
+    try {
+      $other->select('agency_commercial_contact', 'c')->fields('c', ['id'])->condition('id', $id)->forUpdate()->execute()->fetchField();
+      try {
+        $lookup->lookup('person@example.test');
+        $this->fail('A busy match must refuse without waiting on the contact writer.');
+      }
+      catch (DatabaseExceptionWrapper $error) {
+        $this->assertStringContainsString($database->driver() === 'pgsql' ? '55P03' : '3572', $error->getMessage());
+      }
+    }
+    finally {
+      $busy->rollBack();
+      unset($busy);
+      Database::removeConnection('contact_lookup_busy');
+    }
+    $this->assertSame($id, $lookup->lookup('person@example.test')['contact_id'], 'Releasing the writer permits a fresh retry.');
     $this->assertSame('person@example.test', $contact->get('email')->value);
     $this->assertSame('Person@Example.test', $contact->get('email_original')->value);
     $this->assertSame($this->operator->uuid(), $contact->get('owner_uuid')->value);

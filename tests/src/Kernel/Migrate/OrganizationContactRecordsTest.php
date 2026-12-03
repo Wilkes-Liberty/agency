@@ -6,12 +6,14 @@ namespace Drupal\Tests\agency\Kernel\Migrate;
 
 use Drupal\agency_commercial\RecordValidation;
 use Drupal\agency_commercial_contacts\CommerceRevision;
+use Drupal\agency_commercial_contacts\NativeContactLookup;
 use Drupal\agency_commercial_contacts\Entity\CommercialContact;
 use Drupal\agency_commercial_contacts\OrganizationCommerceHistory;
 use Drupal\agency_commercial_contacts\OrganizationRecords;
 use Drupal\agency_migrate\SharedIdentityAllocator;
 use Drupal\agency_organization\Entity\Organization;
 use Drupal\Core\Entity\RevisionableStorageInterface;
+use Drupal\Core\Database\Database;
 use Drupal\user\Entity\User;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -142,6 +144,44 @@ final class OrganizationContactRecordsTest extends MigrateKernelTestBase {
     $root = $writer->create([], $values);
     $id = (int) $root->id();
     $vid = (int) $root->getRevisionId();
+    $lookup = new NativeContactLookup($database, $tenant, static function () use ($authority, $database): void {
+      if (($authority->lockOperationAuthority($database, 'crm')['state'] ?? NULL) !== 'agency') {
+        throw new \LogicException('synthetic_authority_denied');
+      }
+    });
+    $match = $lookup->lookup('SALES@example.test');
+    $this->assertSame($id, $match['contact_id']);
+    $this->assertSame('organization', $match['contact_kind']);
+    $this->assertSame($root->uuid(), $match['contact_uuid']);
+    $this->assertTrue($match['role']);
+    $this->assertFalse($match['allow_opportunity']);
+    $this->assertFalse($match['contact_allowed']);
+    $commerceRow = $database->select('agency_organization_commerce', 'c')->fields('c')->condition('revision_id', $vid)->execute()->fetchAssoc();
+    $database->delete('agency_organization_commerce')->condition('revision_id', $vid)->execute();
+    $this->refused(fn() => $lookup->lookup('sales@example.test'), 'contact_commerce_unavailable');
+    $database->insert('agency_organization_commerce')->fields($commerceRow)->execute();
+    if ($database->driver() === 'mysql') {
+      Database::addConnectionInfo('commerce_snapshot_other', 'default', $database->getConnectionOptions());
+      $other = Database::getConnection('default', 'commerce_snapshot_other');
+      $snapshot = $database->startTransaction();
+      try {
+        $database->select('agency_organization_commerce', 'c')->fields('c')->execute()->fetchAll();
+        $other->delete('agency_organization_commerce')->condition('revision_id', $vid)->execute();
+        $this->refused(fn() => $lookup->lookup('sales@example.test'), 'contact_commerce_unavailable');
+      }
+      finally {
+        $snapshot->rollBack();
+        unset($snapshot);
+        $other->insert('agency_organization_commerce')->fields($commerceRow)->execute();
+        Database::removeConnection('commerce_snapshot_other');
+      }
+    }
+    $database->update('agency_organization_commerce')->fields(['contact_restriction_value' => 'do_not_contact'])->condition('revision_id', $vid)->execute();
+    $this->assertTrue($lookup->lookup('sales@example.test')['do_not_contact']);
+    $database->update('agency_organization_commerce')->fields(['contact_restriction_value' => 'unspecified'])->condition('revision_id', $vid)->execute();
+    $database->update('agency_organization')->fields(['tenant_uuid' => '20000000-0000-4000-8000-000000000002'])->condition('id', $id)->execute();
+    $this->assertNull($lookup->lookup('sales@example.test'));
+    $database->update('agency_organization')->fields(['tenant_uuid' => $tenant])->condition('id', $id)->execute();
     $this->assertTrue($root->get('display_name')->isEmpty());
     $this->assertTrue($root->get('legal_name')->isEmpty());
     // Imported inactive clients remain bound without granting profile access.
