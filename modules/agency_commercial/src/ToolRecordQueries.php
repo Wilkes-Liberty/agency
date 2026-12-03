@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_commercial;
 
+use Drupal\Component\Uuid\Uuid;
 use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
@@ -20,6 +21,7 @@ final class ToolRecordQueries {
    *   Installed entity storage.
    * @param array $mapping
    *   Trusted types, profile_bundle, client and manager field mappings.
+   *   Optionally supply the opportunity owner field and a native tenant UUID.
    * @param \Closure $credential
    *   Current authorized id, seat and integer owners from installed policy.
    * @param \Closure $clock
@@ -45,6 +47,10 @@ final class ToolRecordQueries {
         throw new \InvalidArgumentException('Invalid commercial read mapping.');
       }
     }
+    if ((array_key_exists('owner', $mapping) && (!is_string($mapping['owner']) || $mapping['owner'] === ''))
+      || (array_key_exists('tenant_uuid', $mapping) && (!is_string($mapping['tenant_uuid']) || !Uuid::isValid($mapping['tenant_uuid'])))) {
+      throw new \InvalidArgumentException('Invalid commercial read scope.');
+    }
   }
 
   /**
@@ -59,8 +65,11 @@ final class ToolRecordQueries {
     $id = $storage->getEntityType()->getKey('id');
     $query = (new OpportunityQueueFilter())->query($storage, $input['queue'] ?? 'all', ($this->clock)(), ($this->stalledDays)());
     $query->accessCheck(FALSE)->condition($id, $input['after'] ?? 0, '>')->sort($id)->range(0, $input['limit'] ?? 20);
+    if (isset($this->mapping['tenant_uuid'])) {
+      $query->condition('tenant_uuid', $this->mapping['tenant_uuid']);
+    }
     if (in_array($scope['seat'], ['engagement', 'outbound'], TRUE)) {
-      $query->condition('owner', $scope['owners'] ?: [0], 'IN');
+      $query->condition($this->mapping['owner'] ?? 'owner', $scope['owners'] ?: [0], 'IN');
     }
     if (in_array($scope['seat'], ['outbound', 'marketing'], TRUE)) {
       $query->notExists('won_client')->condition('stage', ['inbound', 'qualified'], 'IN');
@@ -121,13 +130,22 @@ final class ToolRecordQueries {
     $storage->resetCache([$id]);
     $record = $storage->loadUnchanged($id);
     if (!$record instanceof ContentEntityInterface
+      || (isset($this->mapping['tenant_uuid']) && $record->get('tenant_uuid')->value !== $this->mapping['tenant_uuid'])
       || in_array($scope['seat'], ['engagement', 'outbound'], TRUE)
-        && !in_array((int) $record->get('owner')->target_id, $scope['owners'], TRUE)
+        && !in_array($this->owner($record), $scope['owners'], TRUE)
       || in_array($scope['seat'], ['outbound', 'marketing'], TRUE)
         && (!$record->get('won_client')->isEmpty() || !in_array($record->get('stage')->value, ['inbound', 'qualified'], TRUE))) {
       throw new AccessDeniedHttpException('Commercial record is no longer in scope.');
     }
     return $record;
+  }
+
+  /**
+   * Reads the current owner from a reference or an installed integer field.
+   */
+  private function owner(ContentEntityInterface $record): int {
+    $field = $record->get($this->mapping['owner'] ?? 'owner');
+    return (int) ($field->target_id ?? $field->value);
   }
 
   /**
