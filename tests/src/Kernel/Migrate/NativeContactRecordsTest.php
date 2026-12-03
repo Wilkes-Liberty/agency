@@ -216,7 +216,9 @@ final class NativeContactRecordsTest extends MigrateKernelTestBase {
     $other = Database::getConnection('default', 'contact_lookup_busy');
     $busy = $other->startTransaction();
     try {
-      $other->select('agency_commercial_contact', 'c')->fields('c', ['id'])->condition('id', $id)->forUpdate()->execute()->fetchField();
+      $locked = $other->select('agency_commercial_contact', 'c')->fields('c', ['id']);
+      $locked->condition('id', $id)->forUpdate();
+      $locked->execute()->fetchField();
       try {
         $lookup->lookup('person@example.test');
         $this->fail('A busy match must refuse without waiting on the contact writer.');
