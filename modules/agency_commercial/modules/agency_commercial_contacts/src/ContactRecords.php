@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_commercial_contacts;
 
+use Drupal\agency_commercial\InquiryDraftOwner;
 use Drupal\agency_commercial\NativeCommandScope;
 use Drupal\agency_commercial\NativeRecordStorage;
 use Drupal\agency_commercial\RecordEdits;
@@ -71,6 +72,11 @@ final class ContactRecords implements ContactWriteGuardInterface {
   private ?array $actor = NULL;
 
   /**
+   * The current write runs under the installed source-worker policy.
+   */
+  private bool $drafting = FALSE;
+
+  /**
    * Trusted command mode passed to current authorization policy.
    */
   private bool $agent = FALSE;
@@ -108,6 +114,8 @@ final class ContactRecords implements ContactWriteGuardInterface {
    *   Optional eligibility policy for the fresh existing client identity.
    * @param \Closure|null $mergeAuthorize
    *   Optional current operator retirement policy for record and actor.
+   * @param \Drupal\agency_commercial\InquiryDraftOwner|null $intakeOwner
+   *   Optional installed automatic intake owner and source scope.
    */
   public function __construct(
     private readonly Connection $database,
@@ -120,6 +128,7 @@ final class ContactRecords implements ContactWriteGuardInterface {
     private readonly ?\Closure $bindingAuthorize = NULL,
     private readonly ?\Closure $clientEligible = NULL,
     private readonly ?\Closure $mergeAuthorize = NULL,
+    private readonly ?InquiryDraftOwner $intakeOwner = NULL,
   ) {
     $this->records = new NativeRecordStorage($database, $entities);
     $this->scope = new NativeCommandScope($database);
@@ -157,6 +166,25 @@ final class ContactRecords implements ContactWriteGuardInterface {
    * Creates a person-shaped contact without client, Person or merge bindings.
    */
   public function create(array $values, bool $agent = FALSE): CommercialContact {
+    return $this->createContact($values, $agent);
+  }
+
+  /**
+   * Creates a person from the installed source worker's restricted inputs.
+   */
+  public function createFromIntake(array $values, InquiryDraftOwner $intake): CommercialContact {
+    if ($intake !== $this->intakeOwner || ($values['source'] ?? NULL) !== 'inbound'
+      || ($values['owner'] ?? NULL) !== (int) $intake->current()->id()
+      || array_diff(array_keys($values), ['label', 'organization_name', 'email', 'owner', 'source'])) {
+      throw new \LogicException('contact_intake_unqualified');
+    }
+    return $this->createContact($values, FALSE, TRUE);
+  }
+
+  /**
+   * Reuses the ordinary storage and validation guards for both creation paths.
+   */
+  private function createContact(array $values, bool $agent, bool $draft = FALSE): CommercialContact {
     $this->fields($values);
     return $this->run(function () use ($values): CommercialContact {
       $record = $this->storage()->create($values + ['tenant_uuid' => $this->tenantUuid]);
@@ -165,7 +193,7 @@ final class ContactRecords implements ContactWriteGuardInterface {
       }
       $this->persist($record, '');
       return $record;
-    }, $agent);
+    }, $agent, $draft);
   }
 
   /**
@@ -183,6 +211,23 @@ final class ContactRecords implements ContactWriteGuardInterface {
    */
   public function update(int $id, int $revision, array $values, bool $agent = FALSE, string $reason = ''): CommercialContact {
     $this->fields($values);
+    return $this->updateContact($id, $revision, $values, $agent, $reason);
+  }
+
+  /**
+   * Updates only first and last attribution from the installed source worker.
+   */
+  public function attributeFromIntake(int $id, int $revision, array $values, InquiryDraftOwner $intake): CommercialContact {
+    if ($intake !== $this->intakeOwner || !$values || array_diff(array_keys($values), RecordSaveGuard::ATTRIBUTION['contact'])) {
+      throw new \LogicException('contact_intake_unqualified');
+    }
+    return $this->updateContact($id, $revision, $values, FALSE, '', TRUE);
+  }
+
+  /**
+   * Preserves the locked predecessor and applies the selected field update.
+   */
+  private function updateContact(int $id, int $revision, array $values, bool $agent, string $reason, bool $draft = FALSE): CommercialContact {
     return $this->run(function () use ($id, $revision, $values, $reason): CommercialContact {
       $this->storage();
       $edits = new RecordEdits($this->database, $this->entities, [self::TYPE => self::EDITABLE],
@@ -212,7 +257,7 @@ final class ContactRecords implements ContactWriteGuardInterface {
       $this->persist($record, $reason);
       $this->records->assertPersisted($previous, $prior, $this->storage(), FALSE);
       return $record;
-    }, $agent);
+    }, $agent, $draft);
   }
 
   /**
@@ -284,7 +329,10 @@ final class ContactRecords implements ContactWriteGuardInterface {
       },
       [self::TYPE => ['merged_into_id', 'merged_into_kind', 'merged_into_uuid']]);
     $operation = $this->retiring ? 'merge' : ($this->binding ? 'convert' : ($this->agent ? 'agent_edit' : 'edit'));
-    $guard->beforeSave($record, $operation, NULL, $this->actor['id']);
+    if ($this->drafting) {
+      $operation = $record->isNew() ? 'intake_draft' : 'intake_attribution';
+    }
+    $guard->beforeSave($record, $operation, $this->drafting ? $this->actor['id'] : NULL, $this->actor['id']);
     $this->scope->check(FALSE);
     $this->assertBindings($record);
     $this->approved = $this->records->businessValues($record);
@@ -360,7 +408,7 @@ final class ContactRecords implements ContactWriteGuardInterface {
    */
   private function assertBindings(CommercialContact $record, bool $revisionActor = TRUE): void {
     $this->assertClient($record);
-    if ($this->actor === NULL || (int) $this->account->id() !== $this->actor['id']) {
+    if ($this->actor === NULL || (!$this->drafting && (int) $this->account->id() !== $this->actor['id'])) {
       throw new \LogicException('contact_actor_changed');
     }
     foreach ([
@@ -440,6 +488,10 @@ final class ContactRecords implements ContactWriteGuardInterface {
     if ($owner->uuid() !== $record->get('owner_uuid')->value) {
       throw new \LogicException('contact_owner_identity_changed');
     }
+    if ($this->drafting) {
+      return $record->get('merged_into_id')->isEmpty()
+        && $this->scope->callback($record, fn() => $this->intakeOwner->allows($record, $actor, TRUE));
+    }
     if ($this->retiring && $this->mergeAuthorize !== NULL) {
       $active = ContactRetirement::activeShape($record);
       return $this->scope->callback($record, fn() => $this->scope->callback($active,
@@ -465,7 +517,7 @@ final class ContactRecords implements ContactWriteGuardInterface {
    * Rejects changes to the authenticated identity during the command.
    */
   private function currentActor(): UserInterface {
-    $actor = $this->user((int) $this->account->id());
+    $actor = $this->drafting ? $this->intakeOwner->current() : $this->user((int) $this->account->id());
     if ($this->actor !== ['id' => (int) $actor->id(), 'uuid' => $actor->uuid()]) {
       throw new \LogicException('contact_actor_changed');
     }
@@ -475,12 +527,13 @@ final class ContactRecords implements ContactWriteGuardInterface {
   /**
    * Owns actor context while the shared scope preserves the caller transaction.
    */
-  private function run(\Closure $operation, bool $agent): CommercialContact {
+  private function run(\Closure $operation, bool $agent, bool $draft = FALSE): CommercialContact {
     $storage = $this->storage();
     try {
-      return $this->scope->run(function () use ($operation, $agent): CommercialContact {
+      return $this->scope->run(function () use ($operation, $agent, $draft): CommercialContact {
         try {
-          $actor = $this->user((int) $this->account->id());
+          $this->drafting = $draft;
+          $actor = $draft ? $this->intakeOwner->current() : $this->user((int) $this->account->id());
           $this->scope->check();
           $this->actor = ['id' => (int) $actor->id(), 'uuid' => $actor->uuid()];
           $this->agent = $agent;
@@ -488,7 +541,7 @@ final class ContactRecords implements ContactWriteGuardInterface {
         }
         finally {
           $this->actor = NULL;
-          $this->agent = FALSE;
+          $this->agent = $this->drafting = FALSE;
           $this->binding = FALSE;
           $this->retiring = FALSE;
           $this->clientActive = NULL;

@@ -71,6 +71,11 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
   private ?array $actor = NULL;
 
   /**
+   * The current write runs under the installed source-worker policy.
+   */
+  private bool $drafting = FALSE;
+
+  /**
    * Referenced roots and private components held unchanged through the command.
    */
   private array $references = [];
@@ -166,6 +171,7 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
     private readonly ?ContactRecords $contacts = NULL,
     private readonly ?OrganizationRecords $organizations = NULL,
     private readonly ?\Closure $conversionAuthorize = NULL,
+    private readonly ?InquiryDraftOwner $intakeOwner = NULL,
   ) {
     if (!Uuid::isValid($tenantUuid)) {
       throw new \InvalidArgumentException('pipeline_tenant_invalid');
@@ -182,8 +188,32 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
    * Creates an inbound opportunity without conversion or attribution bindings.
    */
   public function create(array $values, bool $agent = FALSE): Opportunity {
+    return $this->createOpportunity($values, $agent);
+  }
+
+  /**
+   * Creates only a source-derived draft with explicitly mapped attribution.
+   */
+  public function createFromIntake(array $values, InquiryDraftOwner $intake): Opportunity {
+    if ($intake !== $this->intakeOwner || ($values['source'] ?? NULL) !== 'inbound'
+      || ($values['owner_uid'] ?? NULL) !== (int) $intake->current()->id()
+      || !is_array($values['contact'] ?? NULL) || count($values['contact']) !== 1
+      || array_diff(array_keys($values), [
+        'title', 'contact', 'organization_name', 'owner_uid', 'source',
+        'next_action', 'next_action_at', ...RecordSaveGuard::ATTRIBUTION['opportunity'],
+      ])) {
+      throw new \LogicException('pipeline_intake_unqualified');
+    }
+    $attribution = array_intersect_key($values, array_flip(RecordSaveGuard::ATTRIBUTION['opportunity']));
+    return $this->createOpportunity(array_diff_key($values, $attribution), FALSE, TRUE, $attribution);
+  }
+
+  /**
+   * Shares ordinary creation guards with the source-worker draft.
+   */
+  private function createOpportunity(array $values, bool $agent, bool $draft = FALSE, array $attribution = []): Opportunity {
     $this->fields($values);
-    return $this->run(function () use ($values): Opportunity {
+    return $this->run(function () use ($values, $draft, $attribution): Opportunity {
       $record = $this->records->storage(self::TYPE)->create($values + [
         'tenant_uuid' => $this->tenantUuid,
         'stage' => 'inbound',
@@ -191,9 +221,14 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
       if (!$record instanceof Opportunity) {
         throw new \LogicException('pipeline_storage_invalid');
       }
+      if ($draft) {
+        foreach (RecordSaveGuard::ATTRIBUTION['opportunity'] as $name) {
+          $record->set($name, $attribution[$name] ?? NULL);
+        }
+      }
       $this->persist($record, '');
       return $record;
-    }, $agent);
+    }, $agent, $draft);
   }
 
   /**
@@ -201,7 +236,27 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
    */
   public function update(int $id, int $revision, array $values, bool $agent = FALSE, string $reason = ''): Opportunity {
     $this->fields($values);
-    return $this->run(function () use ($id, $revision, $values, $reason): Opportunity {
+    return $this->updateOpportunity($id, $revision, $values, $agent, $reason);
+  }
+
+  /**
+   * Flags the selected current inbound only, preserving the existing owner.
+   */
+  public function flagFromIntake(int $id, int $revision, InquiryDraftOwner $intake): Opportunity {
+    if ($intake !== $this->intakeOwner) {
+      throw new \LogicException('pipeline_intake_unqualified');
+    }
+    return $this->updateOpportunity($id, $revision, [
+      'next_action' => 'Review inbound draft',
+      'next_action_at' => gmdate('Y-m-d\TH:i:s'),
+    ], FALSE, '', TRUE);
+  }
+
+  /**
+   * Persists the reviewed update under the original record lock.
+   */
+  private function updateOpportunity(int $id, int $revision, array $values, bool $agent, string $reason, bool $draft = FALSE): Opportunity {
+    return $this->run(function () use ($id, $revision, $values, $reason, $draft): Opportunity {
       $edits = new RecordEdits($this->database, $this->entities, [self::TYPE => self::EDITABLE],
         static fn(): bool => FALSE, static function (): void {});
       $record = $edits->lock(self::TYPE, $id, $revision);
@@ -209,6 +264,9 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
         throw new \LogicException('pipeline_record_unavailable');
       }
       $this->records->assertPersisted($record, $this->records->businessValues($record), $this->records->storage(self::TYPE));
+      if ($draft && $record->get('stage')->value !== 'inbound') {
+        throw new \LogicException('The inbound changed; retry intake.');
+      }
       $this->original = clone $record;
       foreach ($values as $field => $value) {
         $record->set($field, $value);
@@ -216,7 +274,7 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
       $record->setNewRevision(TRUE);
       $this->persist($record, $reason);
       return $record;
-    }, $agent);
+    }, $agent, $draft);
   }
 
   /**
@@ -435,6 +493,9 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
     }
     $actor = $this->currentActor();
     $operation = $this->conversionClient !== NULL ? 'convert' : ($this->stageTarget === NULL ? 'edit' : 'transition');
+    if ($this->drafting) {
+      $operation = $this->original === NULL ? 'intake_draft' : 'intake_flag';
+    }
     $this->callback($record, fn() => ($this->evidence)($record, $actor, ($this->agent ? 'agent_' : '') . $operation));
     $this->authorized($record);
     if ($this->records->businessValues($record) !== $this->approved) {
@@ -569,6 +630,9 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
           throw new \LogicException('pipeline_controlled_field_changed');
         }
       }
+      elseif ($this->drafting && in_array($name, RecordSaveGuard::ATTRIBUTION['opportunity'], TRUE)) {
+        continue;
+      }
       elseif (!in_array($name, ['uuid', 'created'], TRUE) && !$record->get($name)->isEmpty()) {
         throw new \LogicException('pipeline_controlled_field_changed');
       }
@@ -581,11 +645,11 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
   private function assertReferencePolicies(): void {
     foreach ($this->references as [$root, , $commerce]) {
       $actor = $this->currentActor();
-      if ($this->callback($root, fn() => ($this->rootAccess)($root, $actor, $this->agent)) !== TRUE) {
+      if ($this->callback($root, fn() => $this->drafting ? $this->intakeOwner->allows($root, $actor, FALSE) : ($this->rootAccess)($root, $actor, $this->agent)) !== TRUE) {
         throw new \LogicException('pipeline_root_reference_denied');
       }
       if ($root->getEntityTypeId() !== self::TYPE
-        && $this->callback($root, fn() => ($this->privateAccess)($root, $commerce, $actor, $this->agent)) !== TRUE) {
+        && $this->callback($root, fn() => $this->drafting ? $this->intakeOwner->allows($root, $actor, FALSE, $commerce) : ($this->privateAccess)($root, $commerce, $actor, $this->agent)) !== TRUE) {
         throw new \LogicException('pipeline_private_reference_denied');
       }
     }
@@ -659,7 +723,7 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
         throw new \LogicException('pipeline_reference_tombstone');
       }
       $actor = $this->currentActor();
-      if ($this->callback($root, fn() => ($this->privateAccess)($root, $commerce, $actor, $this->agent)) !== TRUE) {
+      if ($this->callback($root, fn() => $this->drafting ? $this->intakeOwner->allows($root, $actor, FALSE, $commerce) : ($this->privateAccess)($root, $commerce, $actor, $this->agent)) !== TRUE) {
         throw new \LogicException('pipeline_private_reference_denied');
       }
       $this->references[] = [$root, $this->records->businessValues($root), $commerce];
@@ -715,7 +779,7 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
     $approved = $this->records->businessValues($root);
     $this->records->assertPersisted($root, $approved, $storage);
     $actor = $this->currentActor();
-    if ($this->callback($root, fn() => ($this->rootAccess)($root, $actor, $this->agent)) !== TRUE) {
+    if ($this->callback($root, fn() => $this->drafting ? $this->intakeOwner->allows($root, $actor, FALSE) : ($this->rootAccess)($root, $actor, $this->agent)) !== TRUE) {
       throw new \LogicException('pipeline_root_reference_denied');
     }
     $this->records->assertPersisted($root, $approved, $storage);
@@ -816,7 +880,7 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
     $owner = $this->user((int) $record->get('owner_uid')->value);
     if ($record->get('tenant_uuid')->value !== $this->tenantUuid || $owner->uuid() !== $record->get('owner_uuid')->value
       || $this->callback($record, fn() => ($this->ownerEligible)($owner)) !== TRUE
-      || $this->callback($record, fn() => ($this->authorize)($record, $actor, $this->agent)) !== TRUE) {
+      || $this->callback($record, fn() => $this->drafting ? $this->intakeOwner->allows($record, $actor, TRUE) : ($this->authorize)($record, $actor, $this->agent)) !== TRUE) {
       throw new \LogicException('pipeline_access_denied');
     }
     if ($this->stageTarget !== NULL && ($this->transitionAuthorize === NULL
@@ -863,7 +927,7 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
    * Refuses a changed current actor during any callback.
    */
   private function currentActor(): UserInterface {
-    $actor = $this->user((int) $this->account->id());
+    $actor = $this->drafting ? $this->intakeOwner->current() : $this->user((int) $this->account->id());
     if ($this->actor !== ['id' => (int) $actor->id(), 'uuid' => $actor->uuid()]) {
       throw new \LogicException('pipeline_actor_changed');
     }
@@ -874,7 +938,7 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
    * Terminal callback-free SQL checks protect current user identity bindings.
    */
   private function assertBindings(Opportunity $record, bool $revisionActor = TRUE): void {
-    if ((int) $this->account->id() !== $this->actor['id']) {
+    if (!$this->drafting && (int) $this->account->id() !== $this->actor['id']) {
       throw new \LogicException('pipeline_actor_changed');
     }
     $bindings = [
@@ -907,12 +971,13 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
   /**
    * Owns one command context and preserves caller rollback.
    */
-  private function run(\Closure $operation, bool $agent): Opportunity {
+  private function run(\Closure $operation, bool $agent, bool $draft = FALSE): Opportunity {
     $storage = $this->records->storage(self::TYPE);
     try {
-      return $this->scope->run(function () use ($operation, $agent): Opportunity {
+      return $this->scope->run(function () use ($operation, $agent, $draft): Opportunity {
         try {
-          $actor = $this->user((int) $this->account->id());
+          $this->drafting = $draft;
+          $actor = $draft ? $this->intakeOwner->current() : $this->user((int) $this->account->id());
           $this->scope->check();
           $this->actor = ['id' => (int) $actor->id(), 'uuid' => $actor->uuid()];
           $this->agent = $agent;
@@ -927,7 +992,7 @@ final class OpportunityRecords implements PipelineWriteGuardInterface {
           $this->conversionClient = $this->conversionTarget = NULL;
           $this->conversionHistory = $this->conversionLinked = [];
           $this->issuanceProof = NULL;
-          $this->entered = $this->agent = FALSE;
+          $this->entered = $this->agent = $this->drafting = FALSE;
         }
       });
     }

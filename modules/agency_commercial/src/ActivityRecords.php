@@ -55,6 +55,11 @@ final class ActivityRecords implements PipelineWriteGuardInterface {
    * Current actor ID and UUID established before external callbacks.
    */
   private ?array $actor = NULL;
+
+  /**
+   * The current write runs under the installed source-worker policy.
+   */
+  private bool $drafting = FALSE;
   /**
    * Prepared business values before storage hooks.
    */
@@ -108,6 +113,7 @@ final class ActivityRecords implements PipelineWriteGuardInterface {
     private readonly \Closure $parentAccess,
     private readonly \Closure $metadata,
     private readonly \Closure $evidence,
+    private readonly ?InquiryDraftOwner $intakeOwner = NULL,
   ) {
     if (!Uuid::isValid($tenantUuid)) {
       throw new \InvalidArgumentException('pipeline_tenant_invalid');
@@ -131,9 +137,34 @@ final class ActivityRecords implements PipelineWriteGuardInterface {
    * Appends once for the actor/request, preserving original-input fingerprints.
    */
   public function append(array $input, string $request, bool $agent = FALSE): Activity {
+    return $this->appendActivity($input, $request, $agent);
+  }
+
+  /**
+   * Appends only a source worker's note and retains the source request key.
+   */
+  public function appendFromIntake(array $input, string $request, InquiryDraftOwner $intake): Activity {
+    if ($intake !== $this->intakeOwner || !preg_match('/^[a-f0-9]{64}$/D', $request)
+      || ($input['type'] ?? NULL) !== 'note' || array_key_exists('external_reference', $input)) {
+      throw new \LogicException('activity_intake_unqualified');
+    }
+    $attribution = array_intersect_key($input, array_flip(RecordSaveGuard::ATTRIBUTION['activity']));
+    return $this->appendActivity(array_diff_key($input, $attribution), $request, FALSE, TRUE, $attribution);
+  }
+
+  /**
+   * Shares required parent, receipt and evidence checks across append callers.
+   */
+  private function appendActivity(array $input, string $request, bool $agent, bool $draft = FALSE, array $attribution = []): Activity {
     $values = ActivityCommandInput::values($input);
-    return $this->run(function () use ($input, $request, $values): Activity {
+    return $this->run(function () use ($input, $request, $values, $draft, $attribution): Activity {
       $fingerprint = ActivityCommandInput::receipt($input, $this->actor['id'], $request);
+      if ($draft) {
+        $fingerprint = [
+          'request_key' => $request,
+          'input_hash' => hash('sha256', json_encode([$fingerprint['input_hash'], $attribution], JSON_THROW_ON_ERROR)),
+        ];
+      }
       $existing = $this->receipts->claim($fingerprint['request_key'], $fingerprint['input_hash']);
       if ($existing !== NULL) {
         $this->receipt = $existing;
@@ -167,6 +198,9 @@ final class ActivityRecords implements PipelineWriteGuardInterface {
         'idempotency_key' => $fingerprint['request_key'],
         'created' => time(),
       ];
+      if ($draft) {
+        unset($assigned['owner_uid'], $assigned['owner_uuid']);
+      }
       $record = $this->records->storage(self::TYPE)->create($values + $assigned);
       if (!$record instanceof Activity || !$record->isNew() || $record->id() !== NULL) {
         throw new \LogicException('activity_storage_invalid');
@@ -182,6 +216,11 @@ final class ActivityRecords implements PipelineWriteGuardInterface {
           throw new \LogicException('activity_controlled_field_changed');
         }
       }
+      if ($draft) {
+        foreach (RecordSaveGuard::ATTRIBUTION['activity'] as $name) {
+          $record->set($name, $attribution[$name] ?? NULL);
+        }
+      }
       $this->active = $record;
       $this->receipt = $fingerprint + ['activity_id' => 0];
       $this->persist($record, '');
@@ -189,7 +228,7 @@ final class ActivityRecords implements PipelineWriteGuardInterface {
       $this->receipt['activity_id'] = (int) $record->id();
       $this->terminal($record, TRUE);
       return $record;
-    }, $agent);
+    }, $agent, $draft);
   }
 
   /**
@@ -273,7 +312,7 @@ final class ActivityRecords implements PipelineWriteGuardInterface {
       throw new \LogicException('pipeline_writer_guard_missing');
     }
     $this->callback($record, fn() => ($this->evidence)($record, $this->currentActor(),
-      $this->original !== NULL ? 'correct' : ($this->agent ? 'agent_activity' : 'activity')));
+      $this->drafting ? 'intake_draft' : ($this->original !== NULL ? 'correct' : ($this->agent ? 'agent_activity' : 'activity'))));
     $this->authorized($record);
     $this->callback($record, fn() => ($this->metadata)($record, $this->currentActor()));
     $storage = $this->records->storage(self::TYPE);
@@ -387,11 +426,11 @@ final class ActivityRecords implements PipelineWriteGuardInterface {
   private function authorized(Activity $record): void {
     $actor = $this->currentActor();
     if ($record->get('tenant_uuid')->value !== $this->tenantUuid
-      || $this->callback($record, fn() => ($this->authorize)($record, $actor, $this->agent)) !== TRUE) {
+      || $this->callback($record, fn() => $this->drafting ? $this->intakeOwner->allows($record, $actor, TRUE) : ($this->authorize)($record, $actor, $this->agent)) !== TRUE) {
       throw new \LogicException('pipeline_access_denied');
     }
     $parent = $this->parent ?? $this->user((int) $record->get('client_user')->target_id);
-    if ($this->callback($parent, fn() => ($this->parentAccess)($parent, $actor, $this->agent)) !== TRUE) {
+    if ($this->callback($parent, fn() => $this->drafting ? $this->intakeOwner->allows($parent, $actor, FALSE) : ($this->parentAccess)($parent, $actor, $this->agent)) !== TRUE) {
       throw new \LogicException('activity_parent_access_denied');
     }
   }
@@ -447,7 +486,7 @@ final class ActivityRecords implements PipelineWriteGuardInterface {
    * Requires the original actor binding and current active account.
    */
   private function currentActor(): UserInterface {
-    $actor = $this->user((int) $this->account->id(), TRUE);
+    $actor = $this->drafting ? $this->intakeOwner->current() : $this->user((int) $this->account->id(), TRUE);
     if ($this->actor !== ['id' => (int) $actor->id(), 'uuid' => $actor->uuid()]) {
       throw new \LogicException('pipeline_actor_changed');
     }
@@ -458,7 +497,7 @@ final class ActivityRecords implements PipelineWriteGuardInterface {
    * Locks and checks identities without invoking a provider callback.
    */
   private function assertBindings(Activity $record, bool $writing): void {
-    if ((int) $this->account->id() !== $this->actor['id']) {
+    if (!$this->drafting && (int) $this->account->id() !== $this->actor['id']) {
       throw new \LogicException('pipeline_actor_changed');
     }
     $bindings = [
@@ -492,12 +531,13 @@ final class ActivityRecords implements PipelineWriteGuardInterface {
   /**
    * Owns command state and preserves caller rollback.
    */
-  private function run(\Closure $operation, bool $agent): Activity {
+  private function run(\Closure $operation, bool $agent, bool $draft = FALSE): Activity {
     $storage = $this->records->storage(self::TYPE);
     try {
-      return $this->scope->run(function () use ($operation, $agent): Activity {
+      return $this->scope->run(function () use ($operation, $agent, $draft): Activity {
         try {
-          $actor = $this->user((int) $this->account->id(), TRUE);
+          $this->drafting = $draft;
+          $actor = $draft ? $this->intakeOwner->current() : $this->user((int) $this->account->id(), TRUE);
           $this->scope->check();
           $this->actor = ['id' => (int) $actor->id(), 'uuid' => $actor->uuid()];
           $this->agent = $agent;
@@ -508,7 +548,7 @@ final class ActivityRecords implements PipelineWriteGuardInterface {
           $this->parent = NULL;
           $this->actor = $this->prepared = $this->approved = $this->receipt = $this->parentValues = NULL;
           $this->prior = $this->parentIdentity = NULL;
-          $this->entered = $this->agent = FALSE;
+          $this->entered = $this->agent = $this->drafting = FALSE;
         }
       });
     }
