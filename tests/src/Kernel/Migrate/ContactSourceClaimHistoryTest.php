@@ -350,7 +350,7 @@ final class ContactSourceClaimHistoryTest extends MigrateKernelTestBase {
     }
     TransactionScope::commit($replacement);
     TransactionScope::commit($replacementRoot);
-    TransactionScope::commit($original);
+    unset($original);
     $this->assertSame(0, (int) $database->select('agency_contact_source_claim')->countQuery()->execute()->fetchField());
   }
 
