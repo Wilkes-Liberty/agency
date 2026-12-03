@@ -273,8 +273,8 @@ final class CommercialHygieneReviewTest extends KernelTestBase {
         ]);
         $this->fail('Malformed trusted scope must not silently widen the review.');
       }
-      catch (\InvalidArgumentException) {
-        $this->addToAssertionCount(1);
+      catch (\InvalidArgumentException $error) {
+        $this->assertSame('Invalid hygiene scope.', $error->getMessage());
       }
     }
     $review = $this->review([
