@@ -299,11 +299,17 @@ final class ConversionPreparation {
         }
       }
     };
-    return [$profile, $document, $verify, $stableVerify, [
-      'profile' => [(int) $profile->id(), (string) $profile->uuid(), (int) $profile->getRevisionId()],
-      'identity' => [(int) $identity->id(), (string) $identity->uuid()],
-      'file' => [(int) $file->id(), (string) $file->uuid()],
-    ]];
+    return [
+      $profile,
+      $document,
+      $verify,
+      $stableVerify,
+      [
+        'profile' => [(int) $profile->id(), (string) $profile->uuid(), (int) $profile->getRevisionId()],
+        'identity' => [(int) $identity->id(), (string) $identity->uuid()],
+        'file' => [(int) $file->id(), (string) $file->uuid()],
+      ],
+    ];
   }
 
   /**
