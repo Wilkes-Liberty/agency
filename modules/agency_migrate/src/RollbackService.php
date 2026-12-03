@@ -215,7 +215,8 @@ final class RollbackService {
     catch (\Throwable) {
       throw new MigrateRefusal('rollback_unqualified');
     }
-    if ($plan->domain !== $domain || $plan->generation !== $generation || $plan->pendingCount < 0) {
+    if ($plan->domain !== $domain || $plan->generation !== $generation || $plan->pendingCount < 0
+      || ($binding['provider'] instanceof BaselineRollbackDispositionInterface && $plan->pendingCount !== 0)) {
       throw new MigrateRefusal('rollback_unqualified');
     }
     return $binding + ['plan' => $plan];
@@ -225,6 +226,27 @@ final class RollbackService {
    * Reads the entire domain and journal before allowing any legacy effects.
    */
   private function preflight(string $domain, int $generation): array {
+    $binding = $this->authority->rollbackDisposition($domain, $generation);
+    $provider = $binding['provider'] ?? NULL;
+    if ($provider instanceof BaselineRollbackDispositionInterface) {
+      // An unchanged baseline cannot stand in for replay or historical
+      // provenance. An empty target map also refuses unexpected log entries.
+      if ($this->writes->pending($domain, $generation, []) !== []
+        || $this->writes->effectiveDomain($domain) !== []) {
+        throw new MigrateRefusal('rollback_unqualified');
+      }
+      try {
+        $provider->verifyBaseline($this->database, $domain, $generation);
+      }
+      catch (MigrateRefusal $exception) {
+        throw in_array($exception->reason, ['rollback_conflict', 'rollback_stale_generation'], TRUE)
+          ? $exception : new MigrateRefusal('rollback_unqualified');
+      }
+      catch (\Throwable) {
+        throw new MigrateRefusal('rollback_unqualified');
+      }
+      return [[], [], [], [], []];
+    }
     $copiers = $this->copiers->copiersForDomain($domain);
     $targets = [];
     foreach ($copiers as $copier) {
