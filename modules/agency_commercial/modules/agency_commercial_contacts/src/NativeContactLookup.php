@@ -66,6 +66,8 @@ final class NativeContactLookup {
       $dnc = $contact !== NULL && $contact['contact_restriction'] === 'do_not_contact';
       $role = $contact !== NULL && $contact['mailbox_kind'] === 'role';
       $linked = $contact !== NULL && $contact['client_user'] !== NULL;
+      $allowed = $contact !== NULL && !$hints
+        && $contact['contact_restriction'] === 'contact_allowed' && $contact['mailbox_kind'] === 'person';
       return [
         'contact_id' => $contact['id'] ?? NULL,
         'contact_kind' => $contact['kind'] ?? NULL,
@@ -77,8 +79,7 @@ final class NativeContactLookup {
         'link_only' => $linked,
         'allow_opportunity' => $contact !== NULL && !$dnc && !$role,
         'allow_marketing' => $contact !== NULL && !$dnc && !$role,
-        'contact_allowed' => $contact !== NULL && !$hints
-          && $contact['contact_restriction'] === 'contact_allowed' && $contact['mailbox_kind'] === 'person',
+        'contact_allowed' => $allowed,
         'merge_hint' => $hints,
       ];
     });
