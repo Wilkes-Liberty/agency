@@ -33,6 +33,9 @@ final class SharedIdentityAllocator {
    * table => column. Retained reservations prevent reuse after record removal.
    * A new revision of an existing record needs its own operation key. Source
    * and target writers must both use this service throughout rollback overlap.
+   * A fenced host can explicitly declare terminal_owners to keep those owners
+   * writing after removal. The original tables and owner kinds stay enrolled
+   * so past reservations retain the same definition digest.
    *
    * Direct callers must already be inside their root transaction. A savepoint
    * would let its rollback drop the reservation while the root write commits.
@@ -59,7 +62,12 @@ final class SharedIdentityAllocator {
       || !preg_match('/^[A-Za-z0-9_.:-]{1,128}$/D', $operation)
       || !is_array($definition) || ($definition['domain'] ?? NULL) !== $domain
       || !in_array($owner, $definition['owners'] ?? [], TRUE)
-      || !in_array($state, ['legacy', 'shadow', 'agency'], TRUE) || $generation < 1) {
+      || $generation < 1) {
+      throw new MigrateRefusal('allocation_unqualified');
+    }
+    $terminalOwners = $definition['terminal_owners'] ?? [];
+    if (!in_array($state, ['legacy', 'shadow', 'agency'], TRUE)
+      && !($state === 'removed' && is_array($terminalOwners) && in_array($owner, $terminalOwners, TRUE))) {
       throw new MigrateRefusal('allocation_unqualified');
     }
     foreach (['id', 'revision'] as $part) {

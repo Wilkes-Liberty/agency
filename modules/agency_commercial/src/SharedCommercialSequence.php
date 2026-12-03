@@ -43,6 +43,7 @@ final class SharedCommercialSequence {
    *   Immutable shared ID namespace.
    * @param array<string, array{owner: string, states: list<string>}> $tables
    *   Every participating ID table, with its immutable owner and writer states.
+   *   A target-only table can opt in to writing after removal.
    */
   public function __construct(
     private readonly Connection $database,
@@ -56,13 +57,20 @@ final class SharedCommercialSequence {
       throw new \InvalidArgumentException('Commercial sequence mapping is invalid.');
     }
     $owners = [];
+    $terminalOwners = [];
     foreach ($tables as $table => $rule) {
       if (!self::identifier($table) || !is_array($rule) || count($rule) !== 2
         || !array_key_exists('owner', $rule) || !self::identifier($rule['owner'])
         || !array_key_exists('states', $rule) || !is_array($rule['states']) || $rule['states'] === []
-        || array_diff($rule['states'], ['legacy', 'shadow', 'agency']) !== []
+        || array_diff($rule['states'], ['legacy', 'shadow', 'agency', 'removed']) !== []
         || in_array($rule['owner'], $owners, TRUE)) {
         throw new \InvalidArgumentException('Commercial sequence mapping is invalid.');
+      }
+      if (in_array('removed', $rule['states'], TRUE)) {
+        if (!in_array('agency', $rule['states'], TRUE) || array_intersect($rule['states'], ['legacy', 'shadow']) !== []) {
+          throw new \InvalidArgumentException('Only a target table can write after removal.');
+        }
+        $terminalOwners[] = $rule['owner'];
       }
       $owners[] = $rule['owner'];
     }
@@ -70,7 +78,13 @@ final class SharedCommercialSequence {
     // The shared allocator has two numeric kinds. This composition exposes
     // only ID insertion; no revision allocations exist for these tables.
     $this->allocator = new SharedIdentityAllocator($database, $authority, $fence, [
-      $space => ['domain' => 'crm', 'owners' => $owners, 'id' => $columns, 'revision' => $columns],
+      $space => [
+        'domain' => 'crm',
+        'owners' => $owners,
+        'id' => $columns,
+        'revision' => $columns,
+        'terminal_owners' => $terminalOwners,
+      ],
     ]);
   }
 
