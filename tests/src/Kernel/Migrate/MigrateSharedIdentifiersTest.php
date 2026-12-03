@@ -79,6 +79,29 @@ final class MigrateSharedIdentifiersTest extends MigrateKernelTestBase {
   }
 
   /**
+   * Retirement preserves reservations for enrolled target owners.
+   */
+  public function testTerminalWriterKeepsReservations(): void {
+    $database = $this->container->get('database');
+    $authority = $this->container->get('agency_migrate.authority');
+    $authority->transition('synthetic', 'shadow', 'Prepare synthetic handover.');
+    $authority->transition('synthetic', 'agency', 'Complete synthetic handover.');
+    $transaction = $database->startTransaction();
+    $original = $this->allocator()->reserve('synthetic', 3, 'agency', 'contacts', 'id', 'person', self::OWNER, 'before-removal');
+    TransactionBoundary::commit($transaction);
+
+    $authority->transition('synthetic', 'removed', 'Complete synthetic retirement.');
+    $transaction = $database->startTransaction();
+    $allocator = $this->allocator(terminalOwners: ['person']);
+    $this->assertSame($original, $allocator->reserve('synthetic', 4, 'removed', 'contacts', 'id', 'person', self::OWNER, 'before-removal'));
+    $this->assertSame($original + 1, $allocator->reserve('synthetic', 4, 'removed', 'contacts', 'id', 'person', self::OWNER, 'after-removal'));
+    $this->assertRefused(fn () => $allocator->reserve('synthetic', 4, 'removed', 'contacts', 'id', 'organization', self::OTHER, 'unenrolled'), 'allocation_unqualified');
+    $this->assertRefused(fn () => $this->allocator()->reserve('synthetic', 4, 'removed', 'contacts', 'id', 'person', self::OWNER, 'default'), 'allocation_unqualified');
+    TransactionBoundary::commit($transaction);
+    $this->assertSame(2, $this->rows('agency_migrate_identity_reservation'));
+  }
+
+  /**
    * No implicit transaction, stale authority or incomplete exclusion can write.
    */
   public function testAllocationRequiresCurrentQualifiedBoundary(): void {
@@ -180,8 +203,10 @@ final class MigrateSharedIdentifiersTest extends MigrateKernelTestBase {
    *   TRUE when one enrolled population is omitted.
    * @param array<string, string> $extraIds
    *   Additional id table => column entries.
+   * @param list<string> $terminalOwners
+   *   Owners enrolled to continue reserving IDs after removal.
    */
-  private function allocator(bool $unavailable = FALSE, bool $changed = FALSE, array $extraIds = []): SharedIdentityAllocator {
+  private function allocator(bool $unavailable = FALSE, bool $changed = FALSE, array $extraIds = [], array $terminalOwners = []): SharedIdentityAllocator {
     $columns = ['synthetic_source' => 'id', 'synthetic_person' => 'id', 'synthetic_organization' => 'id'] + $extraIds;
     if ($changed) {
       unset($columns['synthetic_organization']);
@@ -194,6 +219,7 @@ final class MigrateSharedIdentifiersTest extends MigrateKernelTestBase {
         'contacts' => [
           'domain' => 'synthetic',
           'owners' => ['person', 'organization'],
+          'terminal_owners' => $terminalOwners,
           'id' => $columns,
           'revision' => array_fill_keys(array_keys($columns), 'vid'),
         ],

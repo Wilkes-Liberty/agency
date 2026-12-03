@@ -295,6 +295,13 @@ intake are one row or two is §10.4):
 | `agency` | yes | yes | no (fail closed and alert) | read-only overlap |
 | `removed` | yes | yes | no | no; lineage remains for audit verification |
 
+A host that keeps its shared allocation namespaces after legacy removal
+must explicitly enroll the target owners for `removed`. Enroll only target
+writers, keep the existing owner and table maps to preserve reservation
+digests, and qualify the host fence for the same state. The source tables
+remain fenced and available for history and occupancy checks. The generic
+migration authority reader retains its existing refusal in that state.
+
 The host adapter reads this flag. This package ships no default and no
 configuration schema for a CRM or intake domain in this change. A later
 expand may document the host key; the operator still approves each
