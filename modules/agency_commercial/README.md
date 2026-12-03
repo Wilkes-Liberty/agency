@@ -252,3 +252,12 @@ writes by default. Historical copying and native business commands remain open.
 See the [capability plan](../../docs/CAPABILITY_PLAN.md) for the complete domain
 scope and File Gate, Field Guard and Audit Chain integration acceptance.
 Future scaffold modules do not change this module's current storage or service ownership.
+
+Reviewed conversion adapters may retain `ConversionPreparation::documentProof()`
+inside the caller transaction. Check `verify` before account issuance and
+`stable_verify` afterward: the latter permits the account profile update while
+retaining the reviewed identity, profile ownership, SOW and private-file bytes.
+Keep the opportunity-before-subjects lock order and the original transaction
+boundary through both checks. These proofs grant no action permission.
+Compare reviewed values to the returned `binding` and `subjects` identities,
+which come from the verified provider reads, rather than loading them again.

@@ -129,11 +129,13 @@ final class ConversionPreparation {
   /**
    * Captures qualified predicates for callback-free terminal verification.
    *
-   * @return array{binding: array{target_type: string, target_id: int, target_uuid: string, revision: int}, verify: \Closure, profile: int}
-   *   Binding, private row proof and existing profile identity.
+   * @return array{binding: array{target_type: string, target_id: int, target_uuid: string, revision: int}, verify: \Closure, stable_verify: \Closure, profile: int, subjects: array{profile: array{int, string, int}, identity: array{int, string}, file: array{int, string}}}
+   *   Binding, full and issuance-stable proofs, and existing profile identity.
+   *   Check the full proof before issuance. The stable proof permits account
+   *   profile updates while retaining identity, document and file predicates.
    */
   public function documentProof(int $identityId, int $documentId): array {
-    [$profile, $document, $verify] = $this->subjects($identityId, $documentId);
+    [$profile, $document, $verify, $stableVerify, $subjects] = $this->subjects($identityId, $documentId);
     if (!Uuid::isValid($document->uuid())) {
       throw new \LogicException('conversion_document_identity_invalid');
     }
@@ -145,7 +147,9 @@ final class ConversionPreparation {
         'revision' => (int) $document->getRevisionId(),
       ],
       'verify' => $verify,
+      'stable_verify' => $stableVerify,
       'profile' => (int) $profile->id(),
+      'subjects' => $subjects,
     ];
   }
 
@@ -163,7 +167,7 @@ final class ConversionPreparation {
   /**
    * Qualifies existing identity, profile and signed-file predicates under lock.
    *
-   * @return array{\Drupal\Core\Entity\ContentEntityInterface, \Drupal\Core\Entity\ContentEntityInterface, \Closure, \Closure}
+   * @return array{\Drupal\Core\Entity\ContentEntityInterface, \Drupal\Core\Entity\ContentEntityInterface, \Closure, \Closure, array{profile: array{int, string, int}, identity: array{int, string}, file: array{int, string}}}
    *   Profile, document, all predicates and predicates stable across issuance.
    */
   private function subjects(int $identityId, int $documentId): array {
@@ -295,7 +299,17 @@ final class ConversionPreparation {
         }
       }
     };
-    return [$profile, $document, $verify, $stableVerify];
+    return [
+      $profile,
+      $document,
+      $verify,
+      $stableVerify,
+      [
+        'profile' => [(int) $profile->id(), (string) $profile->uuid(), (int) $profile->getRevisionId()],
+        'identity' => [(int) $identity->id(), (string) $identity->uuid()],
+        'file' => [(int) $file->id(), (string) $file->uuid()],
+      ],
+    ];
   }
 
   /**
