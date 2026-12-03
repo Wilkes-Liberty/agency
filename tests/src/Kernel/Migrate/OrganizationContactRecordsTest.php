@@ -85,6 +85,7 @@ final class OrganizationContactRecordsTest extends MigrateKernelTestBase {
       'authorize' => NULL,
       'link' => TRUE,
       'onLink' => NULL,
+      'merge' => FALSE,
     ];
     $validation = new RecordValidation(['agency_commercial_contact' => 'contact'],
       static fn($owner): bool => $owner !== NULL && $owner->isActive(),
@@ -110,7 +111,7 @@ final class OrganizationContactRecordsTest extends MigrateKernelTestBase {
           ($policy->onLink)();
         }
         return $policy->link;
-      }, static fn($client): bool => $client->isActive());
+      }, static fn($client): bool => $client->isActive(), static fn(): bool => $policy->merge);
     $values = [
       'label' => 'Private supplier label',
       'owner' => $this->operator->id(),
@@ -321,6 +322,27 @@ final class OrganizationContactRecordsTest extends MigrateKernelTestBase {
     $policy->onLink = NULL;
     $this->assertSame($after, $this->counts());
     $this->assertSame(1, (int) $database->select('users_field_data')->fields('users_field_data', ['status'])->condition('uid', $clientId)->execute()->fetchField());
+    $retiring = $writer->create(['display_name' => 'Retained Organization'], $values);
+    $retiringId = (int) $retiring->id();
+    $retiringVid = (int) $retiring->getRevisionId();
+    $beforeRetirement = $this->component($retiring->uuid(), $retiringVid);
+    $survivor = ['kind' => 'organization', 'id' => $linkId, 'uuid' => $linked->uuid()];
+    $token = str_repeat('a', 64);
+    $this->refused(fn() => $unqualified->retireForMerge($retiringId, $retiringVid, $survivor, $token), 'contact_merge_unqualified');
+    $before = $this->counts();
+    $this->refused(fn() => $writer->retireForMerge($retiringId, $retiringVid, $survivor, $token), 'Commercial write is not permitted');
+    $this->assertSame($before, $this->counts());
+    $policy->merge = TRUE;
+    $policy->fail = TRUE;
+    $this->refused(fn() => $writer->retireForMerge($retiringId, $retiringVid, $survivor, $token), 'synthetic_evidence_failed');
+    $policy->fail = FALSE;
+    $this->assertSame($before, $this->counts());
+    $retired = $writer->retireForMerge($retiringId, $retiringVid, $survivor, $token);
+    $component = $this->component($retired->uuid(), (int) $retired->getRevisionId());
+    $this->assertSame(['kind' => 'organization', 'uuid' => $linked->uuid(), 'id' => $linkId], $component['merged_into']);
+    $this->assertSame($token, $component['fields']['merge_token'][0]['value']);
+    $this->assertSame($beforeRetirement, $this->component($retired->uuid(), $retiringVid));
+    $this->assertSame('Retained Organization', $retired->get('display_name')->value);
     $this->operator->block()->save();
     $this->refused(fn() => $writer->create([], $values), 'contact_identity_unavailable');
   }
