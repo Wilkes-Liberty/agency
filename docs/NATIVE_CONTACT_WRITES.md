@@ -42,3 +42,8 @@ with synthetic policy and fence fixtures identified as such. This path does not
 establish pipeline commands, production writer exclusion or complete CRM
 provider acceptance. Organization-shaped commands have a separate
 [root and private-component contract](ORGANIZATION_CONTACT_WRITES.md).
+
+Optional stored field properties are materialized before callback snapshots.
+Validation may instantiate absent address components as null without changing
+the address; an adapter adding or changing a component still refuses the write.
+Sparse address creation and later label-only revision preserve the address.

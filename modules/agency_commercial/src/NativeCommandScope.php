@@ -101,6 +101,14 @@ final class NativeCommandScope {
       throw new \LogicException('contact_transaction_unavailable');
     }
     $stack = array_keys(TransactionBoundary::stack($manager));
+    // Validation lazily instantiates optional typed properties, including null
+    // address components. Snapshot their complete stored shape first so that
+    // materialization is not mistaken for a callback changing business values.
+    foreach ($record->getFields(FALSE) as $field) {
+      foreach ($field as $item) {
+        $item->getProperties(FALSE);
+      }
+    }
     $before = $record->toArray();
     $result = $operation();
     $this->check(FALSE);

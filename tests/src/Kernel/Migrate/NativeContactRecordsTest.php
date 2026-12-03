@@ -154,6 +154,15 @@ final class NativeContactRecordsTest extends MigrateKernelTestBase {
       'owner' => $this->operator->id(),
       'email' => 'Person@Example.test',
       'source' => 'referral',
+      'address' => [
+        'country_code' => 'US',
+        'administrative_area' => 'CA',
+        'locality' => 'Example City',
+        'postal_code' => '94105',
+        'address_line1' => '123 Example Street',
+        'given_name' => 'Ada',
+        'family_name' => 'Example',
+      ],
     ];
     $this->refused(fn() => $writer->create($values), 'contact_writer_unqualified');
     $this->container->set('agency_commercial_contacts.write_guard', $writer);
@@ -178,6 +187,7 @@ final class NativeContactRecordsTest extends MigrateKernelTestBase {
     $this->assertSame(1, $count('contact_command_evidence'));
     $updated = $writer->update($id, $revision, ['label' => 'Revised native contact'], FALSE, 'Correct label');
     $this->assertSame($contact->uuid(), $updated->uuid());
+    $this->assertSame($storage->loadRevision($revision)->get('address')->getValue(), $updated->get('address')->getValue());
     $this->assertGreaterThan($revision, (int) $updated->getRevisionId());
     $this->assertSame('Synthetic native contact', $storage->loadRevision($revision)->label());
     $this->refused(fn() => $writer->update($id, $revision, ['label' => 'Stale']), 'This record changed');
@@ -223,6 +233,10 @@ final class NativeContactRecordsTest extends MigrateKernelTestBase {
     unset($outer);
     $this->assertSame('Revised native contact', $storage->loadUnchanged($id)->label());
     $this->assertSame($before, $this->counts());
+    $policy->onAuthorize = static function (CommercialContact $record): void {
+      $record->get('address')->first()->set('address_line2', 'Unapproved addition');
+    };
+    $this->refused(fn() => $writer->create($values), 'contact_callback_changed');
     $policy->onAuthorize = static fn(CommercialContact $record) => $record->set('person_uuid', $tenant);
     $this->refused(fn() => $writer->create($values), 'contact_callback_changed');
     $policy->onAuthorize = fn() => $writer->create($values);
