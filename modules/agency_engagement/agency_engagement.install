@@ -5,6 +5,7 @@
  * Empty private client journals. No backfill, roles or provider activation.
  */
 
+use Drupal\agency_engagement\Entity\Engagement;
 use Drupal\agency_engagement\TimeRecords;
 use Drupal\Core\Utility\UpdateException;
 
@@ -223,4 +224,18 @@ function agency_engagement_update_11003(): void {
     }
   }
   \Drupal::entityDefinitionUpdateManager()->installEntityType($definition);
+}
+
+/**
+ * Preserves pre-existing behavior when adding engagement commercial terms.
+ */
+function agency_engagement_update_11004(): void {
+  $manager = \Drupal::entityDefinitionUpdateManager();
+  $definitions = \Drupal::service('entity_field.manager')->getFieldStorageDefinitions('agency_engagement');
+  foreach (array_keys(Engagement::COMMERCIAL_DEFAULTS) as $name) {
+    // An upgrade from before native time installs today's complete entity.
+    if (!$manager->getFieldStorageDefinition($name, 'agency_engagement')) {
+      $manager->installFieldStorageDefinition($name, 'agency_engagement', 'agency_engagement', $definitions[$name]);
+    }
+  }
 }

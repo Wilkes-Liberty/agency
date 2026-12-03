@@ -458,6 +458,33 @@ final class TimeProviderTest extends KernelTestBase {
     self::assertStringNotContainsString('Private source prose', implode('', $evidence));
     self::assertStringNotContainsString('seconds', implode('', $evidence));
     self::assertNotEmpty($this->container->get('agency.recovery_uninstall_validator')->validate('agency_engagement'));
+
+    $environment->uid = (int) $people['manager']->id();
+    $commercial = $commands->createEngagement('commercial-work-01', 'Commercial work');
+    $terms = $commands->configureEngagement('commercial-terms-01', $commercial['id'], $commercial['revision'], 'hourly', 'open', TRUE);
+    self::assertSame($terms, $commands->configureEngagement('commercial-terms-01', $commercial['id'], $commercial['revision'], 'hourly', 'open', TRUE));
+    $this->refuses(fn() => $commands->configureEngagement('commercial-terms-02', $commercial['id'], $commercial['revision'], 'hourly', 'open', TRUE), ConflictHttpException::class);
+    $commercialOffer = $commands->offerAssignment('commercial-offer-01', $commercial['id'], $people['other']->uuid(), 'contributor');
+    $environment->uid = (int) $people['other']->id();
+    $commands->acceptAssignment('commercial-accept-01', $commercialOffer['id'], $commercialOffer['revision']);
+    $this->refuses(fn() => $commands->configureEngagement('commercial-terms-03', $commercial['id'], $terms['revision'], 'internal', 'open', FALSE), AccessDeniedHttpException::class);
+    $billable = $commands->createEntry('commercial-entry-01', $commercialOffer['id'], $input);
+    self::assertTrue($commands->readEntry($billable['id'])['billable']);
+    $override = $commands->createEntry('commercial-override-01', $commercialOffer['id'], $input + ['billable' => FALSE]);
+    self::assertFalse($commands->readEntry($override['id'])['billable']);
+    $open = $commands->openTimer('commercial-timer-01', $commercialOffer['id']);
+    $environment->uid = (int) $people['manager']->id();
+    $commands->configureEngagement('commercial-close-01', $commercial['id'], $terms['revision'], 'hourly', 'closed-to-new-time', TRUE);
+    $environment->uid = (int) $people['other']->id();
+    $now += 60;
+    $closed = $commands->closeTimer('commercial-timer-close-01', $open['id'], $open['revision']);
+    self::assertTrue($commands->readEntry($closed['entry']['id'])['billable']);
+    self::assertSame($billable, $commands->createEntry('commercial-entry-01', $commercialOffer['id'], $input));
+    $this->refuses(fn() => $commands->openTimer('commercial-timer-02', $commercialOffer['id']), ConflictHttpException::class);
+    $this->refuses(fn() => $commands->createEntry('commercial-entry-02', $commercialOffer['id'], $input), ConflictHttpException::class);
+    $updated = $commands->correctEntry('commercial-correction-01', $billable['id'], $billable['revision'], array_replace($input, ['seconds' => 88]));
+    self::assertGreaterThan($billable['revision'], $updated['revision']);
+    self::assertTrue($commands->readEntry($updated['id'])['billable']);
   }
 
   /**
