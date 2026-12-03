@@ -423,6 +423,15 @@ provenance for this path. The participant's plan must have zero pending work.
 The authority coordinator repeats verification under the writer fence before
 reversal and retains the provider's proof with the rollback receipt.
 
+A complete split-layout replayer can implement
+`ProjectedRollbackDispositionInterface`. It verifies the frozen source
+against the original cutover evidence, plans the entire inverse and compares
+the resulting source with every current native record and local resource.
+It retains its own durable proof for the generation before returning from the
+same coordinator transaction. The standard entity journal and its effective
+replay provenance must both be empty for this path. A plan with native changes
+requires the previewed generation when executed.
+
 ## Removal and retained records
 
 Routine uninstall refuses while lineage, run receipts, evidence intents, write

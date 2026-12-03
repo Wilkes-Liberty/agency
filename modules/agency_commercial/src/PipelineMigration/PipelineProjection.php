@@ -21,6 +21,7 @@ final readonly class PipelineProjection {
     private array $roots,
     private array $bindings,
     private array $contacts,
+    private bool $allowActivityCreatorOwnership = FALSE,
   ) {}
 
   /**
@@ -112,7 +113,7 @@ final readonly class PipelineProjection {
       unset($root);
     }
     unset($records);
-    return new self($this->scope, $roots, $this->bindings, $this->contacts);
+    return new self($this->scope, $roots, $this->bindings, $this->contacts, $this->allowActivityCreatorOwnership);
   }
 
   /**
@@ -174,6 +175,17 @@ final readonly class PipelineProjection {
       throw new CommercialRefusal('pipeline_native_shape_changed');
     }
     $covered = array_fill_keys(array_values($names), TRUE) + ['tenant_uuid' => TRUE];
+    if ($this->allowActivityCreatorOwnership && $root['source_type'] === 'crm_activity'
+      && (($native['owner_uid'][0]['value'] ?? NULL) !== NULL || ($native['owner_uuid'][0]['value'] ?? NULL) !== NULL)) {
+      // New native activities repeat their creator as their owner. The
+      // legacy activity stores the same principal once, as its creator.
+      $creator = $native['created_by'][0]['target_id'] ?? NULL;
+      if (!is_int($creator) || $creator < 1 || $native['owner_uid'] !== [['value' => $creator]]
+        || $native['owner_uuid'] !== $native['created_by_uuid']) {
+        throw new CommercialRefusal('pipeline_native_reference_changed');
+      }
+      $covered += ['owner_uid' => TRUE, 'owner_uuid' => TRUE];
+    }
     $fields = [];
     foreach ($names as $from => $to) {
       $definition = $root['source_layout']['fields'][$from];
