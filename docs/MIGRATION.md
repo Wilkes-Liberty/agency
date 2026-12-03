@@ -414,6 +414,15 @@ receipt. Update 10006 adds nullable enrollment and proof fields and a
 generation binding table. It preserves earlier receipts without inferring
 host resource history.
 
+A bound provider for a split entity layout can implement
+`BaselineRollbackDispositionInterface` to qualify an unchanged domain. Its
+verification must cover the complete live source and target populations,
+revision history and retained host resources against the immutable copy
+receipts. Agency requires an empty journal and absence of effective replay
+provenance for this path. The participant's plan must have zero pending work.
+The authority coordinator repeats verification under the writer fence before
+reversal and retains the provider's proof with the rollback receipt.
+
 ## Removal and retained records
 
 Routine uninstall refuses while lineage, run receipts, evidence intents, write

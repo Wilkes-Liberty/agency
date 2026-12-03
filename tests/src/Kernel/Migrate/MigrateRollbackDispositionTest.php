@@ -6,10 +6,13 @@ namespace Drupal\Tests\agency\Kernel\Migrate;
 
 use Drupal\agency_migrate\AgencyMigrateServiceProvider;
 use Drupal\agency_migrate\AuthorityRegister;
+use Drupal\agency_migrate\BaselineRollbackDispositionInterface;
 use Drupal\agency_migrate\Exception\MigrateRefusal;
 use Drupal\agency_migrate\RollbackDispositionRegistry;
+use Drupal\agency_migrate\RollbackDispositionPlan;
 use Drupal\agency_migrate\RollbackService;
 use Drupal\agency_migrate_disposition_test\LocalDisposition;
+use Drupal\agency_migrate_disposition_test\LocalDispositionPlan;
 use Drupal\agency_migrate_rollback_test\RollbackTestStorage;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Database\Database;
@@ -149,6 +152,86 @@ final class MigrateRollbackDispositionTest extends MigrateKernelTestBase {
       ['cutover', TRUE], ['plan', FALSE], ['plan', TRUE], ['plan', TRUE], ['apply', TRUE], ['verify', FALSE],
     ], $this->provider()->calls);
     $this->assertCount(1, $this->rows(self::HOST_RECEIPT));
+  }
+
+  /**
+   * A split-layout baseline can reverse only if its journal is empty.
+   */
+  public function testBoundBaselineRollbackRefusesJournaledWrites(): void {
+    $provider = new class () implements BaselineRollbackDispositionInterface {
+
+      /**
+       * The transaction state at each baseline verification.
+       *
+       * @var bool[]
+       */
+      public array $checks = [];
+
+      /**
+       * {@inheritdoc}
+       */
+      public function qualifyCutover(Connection $connection, string $domain, int $prospectiveGeneration): void {}
+
+      /**
+       * {@inheritdoc}
+       */
+      public function verifyBaseline(Connection $connection, string $domain, int $generation): void {
+        $this->checks[] = $connection->inTransaction();
+      }
+
+      /**
+       * {@inheritdoc}
+       */
+      public function plan(Connection $connection, string $domain, int $generation): RollbackDispositionPlan {
+        return new LocalDispositionPlan($domain, $generation, []);
+      }
+
+      /**
+       * {@inheritdoc}
+       */
+      public function applyAndVerify(Connection $connection, RollbackDispositionPlan $plan): string {
+        return hash('sha256', $plan->domain . ':' . $plan->generation);
+      }
+
+      /**
+       * {@inheritdoc}
+       */
+      public function verifyCommitted(Connection $connection, string $domain, int $generation, string $digest): void {
+        if (!hash_equals(hash('sha256', $domain . ':' . $generation), $digest)) {
+          throw new MigrateRefusal('rollback_unqualified');
+        }
+      }
+
+    };
+    $registry = $this->container->get('agency_migrate.rollback_dispositions');
+    $registry->addProvider(static fn () => $provider, 'synthetic.baseline', 'baseline');
+    $authority = $this->authority();
+    $authority->register('baseline', 'Register baseline');
+    $authority->requireDisposition('baseline', 'synthetic.baseline');
+    $authority->transition('baseline', 'shadow', 'Prepare baseline');
+    $authority->transition('baseline', 'agency', 'Promote baseline');
+
+    $database = $this->container->get('database');
+    // The persisted marker must be checked before the host baseline proof.
+    $database->insert('agency_migrate_write_log')->fields([
+      'domain' => 'baseline',
+      'entity_type' => 'agency_migrate_agency_item',
+      'entity_id' => 10,
+      'entity_uuid' => $this->container->get('uuid')->generate(),
+      'recorded' => 100,
+    ])->execute();
+    $rollback = $this->rollback();
+    $this->assertRefused(fn () => $rollback->rollback('baseline', self::REASON, TRUE, 3), 'rollback_unqualified');
+    $this->assertSame([], $provider->checks);
+    $this->assertSame('agency', $authority->get('baseline'));
+    $this->assertSame([], $this->rows(self::RECEIPT));
+
+    $database->delete('agency_migrate_write_log')->condition('domain', 'baseline')->execute();
+    $this->assertSame(0, $rollback->rollback('baseline', self::REASON, FALSE, 3)['pending']);
+    $receipt = $rollback->rollback('baseline', self::REASON, TRUE, 3);
+    $this->assertSame('legacy', $authority->get('baseline'));
+    $this->assertSame($receipt, $rollback->rollback('baseline', self::REASON, TRUE, 3));
+    $this->assertSame([FALSE, TRUE], $provider->checks);
   }
 
   /**
