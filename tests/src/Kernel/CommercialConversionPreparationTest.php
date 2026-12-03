@@ -23,7 +23,9 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
  * Failure modes: missing caller transaction, stale identity/document caches,
  * missing or ambiguous profile, wrong document owner/revision/kind/publication,
  * inaccessible or non-private/temporary file, issuance failure and concurrent
- * source changes. Account issuance must share the caller rollback boundary.
+ * source changes. A reviewed subject proof must survive legitimate account
+ * issuance while still rejecting changed identity, SOW or private bytes.
+ * Account issuance must share the caller rollback boundary.
  *
  * @group agency
  * @runTestsInSeparateProcesses
@@ -124,11 +126,35 @@ final class CommercialConversionPreparationTest extends KernelTestBase {
   public function testConversionPreparationAtomicIssuance(): void {
     $db = $this->container->get('database');
     $tx = $db->startTransaction();
+    $review = $this->preparer()->documentProof((int) $this->client->id(), (int) $this->document->id());
+    $this->assertArrayHasKey('stable_verify', $review);
     $revision = $this->preparer()->prepare((int) $this->client->id(), (int) $this->document->id(), 'original');
     $this->assertSame((int) $this->document->getRevisionId(), $revision);
     $row = $db->select('preparation_issues', 'i')->fields('i')->execute()->fetchAssoc();
     $this->assertSame((int) $this->profile->id(), (int) $row['profile_id']);
     $this->assertSame('original', $row['request_key']);
+    $this->profile->setNewRevision(TRUE);
+    $this->profile->set('account_number', 'AC-002')->save();
+    $review['stable_verify']();
+    try {
+      $review['verify']();
+      $this->fail('The full profile proof must detect the legitimate issuance change.');
+    }
+    catch (\LogicException) {
+      $this->addToAssertionCount(1);
+    }
+    file_put_contents('private://signed.txt', 'Changed after review');
+    try {
+      $review['stable_verify']();
+      $this->fail('Issuance cannot excuse changed signed bytes.');
+    }
+    catch (\LogicException $error) {
+      $this->assertSame('conversion_document_bytes_changed', $error->getMessage());
+    }
+    finally {
+      file_put_contents('private://signed.txt', 'Synthetic executed agreement');
+    }
+
     IntakeTransaction::rollBack($db, $tx);
     $this->assertSame(0, (int) $db->select('preparation_issues')->countQuery()->execute()->fetchField());
     $this->issueFails = TRUE;
