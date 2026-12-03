@@ -18,6 +18,11 @@ called. The adapter must not commit, replace or escape the owned transaction.
   explicitly verified Organization. A contributor or reviewer receives an offer
   and accepts it as the intended current Person. Legacy active flags cannot be
   converted into accepted offers without a qualified source contract.
+- A coordinator changes commercial terms at the inspected engagement revision.
+  The billable default applies to a new entry unless it supplies an explicit
+  value. Timer completion uses the current engagement default. Only `open`
+  permits new entries or timers. Existing draft corrections and timer completion
+  keep their usual authorization when the commercial state changes.
 - A coordinator may revoke an offered or accepted assignment at its inspected
   revision. Its open timers become retained void revisions in the same transaction,
   without creating time. Current contributor/reviewer access stops immediately.
@@ -61,7 +66,9 @@ before creating any of them. Update 11003 separately preflights and installs
 empty statement storage. A
 collision or partial update refuses for reviewed recovery; it never adopts a
 same-named table as proof of ownership. Update 11001 remains scoped to client
-journals. Populated base/revision tables and command receipts block routine
+journals. Update 11004 adds commercial terms and keeps existing and historical
+engagements internal, open and non-billable by default. Populated base/revision
+tables and command receipts block routine
 uninstall, as does unverifiable recovery storage. The singleton lock row is not
 business data and does not prevent removing an otherwise empty module.
 

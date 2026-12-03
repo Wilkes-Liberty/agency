@@ -69,6 +69,24 @@ final class TimeRecords {
   }
 
   /**
+   * Changes the current engagement's terms under its expected revision.
+   */
+  public function configureEngagement(string $key, int $engagement, int $revision, string $kind, string $state, bool $defaultBillable): array {
+    if (!in_array($kind, ['internal', 'hourly', 'retainer_capacity', 'fixed_deliverable'], TRUE)
+      || !in_array($state, ['draft', 'open', 'statement-frozen', 'closed-to-new-time'], TRUE)) {
+      throw new \InvalidArgumentException('Unsupported engagement commercial terms.');
+    }
+    return $this->command('engagement_configured', $key, [$engagement, $revision, $kind, $state, $defaultBillable], 'coordinate',
+      fn(TimeActor $actor) => $this->engagement($engagement, $actor),
+      function (TimeActor $actor) use ($engagement, $revision, $kind, $state, $defaultBillable): array {
+        $record = $this->engagement($engagement, $actor);
+        $this->expected($record, $revision, 'active');
+        $record->set('commercial_kind', $kind)->set('commercial_state', $state)->set('default_billable', $defaultBillable);
+        return $this->save($record, $actor, 'engagement_configured');
+      });
+  }
+
+  /**
    * Offers an explicit capability; an offer is not permission to record time.
    */
   public function offerAssignment(string $key, int $engagement, string $person, string $capability): array {
@@ -155,12 +173,14 @@ final class TimeRecords {
     return $this->command('entry_created', $key, [$assignment, $input], 'record',
       fn(TimeActor $actor) => $this->assignment($assignment, $actor, 'contributor'),
       function (TimeActor $actor) use ($assignment, $values): array {
-        $work = $this->assignment($assignment, $actor, 'contributor');
+        $record = $this->assignment($assignment, $actor, 'contributor');
+        $work = $this->workForAssignment($record, $actor);
+        $this->assertOpenForNewTime($work);
         return $this->save($this->create('agency_time_entry', $actor, $values + [
-          'assignment_uuid' => $work->uuid(),
+          'assignment_uuid' => $record->uuid(),
           'person_uuid' => $actor->person,
           'status' => 'drafted',
-          'billable' => FALSE,
+          'billable' => (bool) $work->get('default_billable')->value,
         ]), $actor, 'entry_created');
       });
   }
@@ -194,13 +214,14 @@ final class TimeRecords {
         if ($active) {
           throw new ConflictHttpException('Close or void the current timer before opening another.');
         }
-        $work = $this->assignment($assignment, $actor, 'contributor');
+        $record = $this->assignment($assignment, $actor, 'contributor');
+        $this->assertOpenForNewTime($this->workForAssignment($record, $actor));
         $now = $this->clock->getCurrentTime();
         if ($now <= 0) {
           throw new \LogicException('Time is unavailable.');
         }
         return $this->save($this->create('agency_time_session', $actor, [
-          'assignment_uuid' => $work->uuid(),
+          'assignment_uuid' => $record->uuid(),
           'person_uuid' => $actor->person,
           'status' => 'open',
           'started_at' => $now,
@@ -217,6 +238,8 @@ final class TimeRecords {
       function (TimeActor $actor) use ($timer, $revision): array {
         $record = $this->ownTimer($timer, $actor);
         $this->expected($record, $revision, 'open');
+        $assignment = $this->byUuid('agency_assignment', $record->get('assignment_uuid')->value, $actor);
+        $work = $this->workForAssignment($assignment, $actor);
         $started = (int) $record->get('started_at')->value;
         $now = $this->clock->getCurrentTime();
         $values = TimeInput::normalize([
@@ -230,7 +253,7 @@ final class TimeRecords {
           'assignment_uuid' => $record->get('assignment_uuid')->value,
           'person_uuid' => $actor->person,
           'status' => 'drafted',
-          'billable' => FALSE,
+          'billable' => (bool) $work->get('default_billable')->value,
         ]), $actor, 'entry_created');
         $record->set('status', 'closed')->set('ended_at', $now)->set('entry_uuid', $entry['uuid']);
         $closed = $this->save($record, $actor, 'timer_closed');
@@ -717,6 +740,15 @@ final class TimeRecords {
   private function workForAssignment(TimeRecord $assignment, TimeActor $actor): TimeRecord {
     $work = $this->byUuid('agency_engagement', $assignment->get('engagement_uuid')->value, $actor);
     return $this->engagement((int) $work->id(), $actor);
+  }
+
+  /**
+   * Allows corrections and timer completion after new work is closed.
+   */
+  private function assertOpenForNewTime(TimeRecord $engagement): void {
+    if ($engagement->get('commercial_state')->value !== 'open') {
+      throw new ConflictHttpException('This engagement is closed to new time.');
+    }
   }
 
   /**

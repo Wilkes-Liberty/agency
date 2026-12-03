@@ -71,6 +71,17 @@ final class StatementPreflightTest extends UnitTestCase {
   }
 
   /**
+   * Qualifies an exact historical zero with its unchanged source bytes.
+   */
+  public function testKeepsZeroSecondStatementLine(): void {
+    $body = str_replace(['"seconds":61', '"used_seconds":61'], ['"seconds":0', '"used_seconds":0'], self::BODY);
+    $statement = $this->preflight($body, '[{"id":2,"revision":22}]', 0)->qualify(8);
+    $this->assertSame(0, $statement->snapshot['groups'][0]['lines'][0]['seconds']);
+    $this->assertSame(0, $statement->snapshot['used_seconds']);
+    $this->assertSame($body, $statement->inverse()['body']);
+  }
+
+  /**
    * Equal serial rows still belong to different source namespaces.
    */
   public function testDocumentReplayRefusesForeignNamespaceBeforeSlotReads(): void {
@@ -141,7 +152,7 @@ final class StatementPreflightTest extends UnitTestCase {
   /**
    * Supplies synthetic retained evidence for one statement.
    */
-  private function preflight(string $body, string $sources): StatementPreflight {
+  private function preflight(string $body, string $sources, int $seconds = 61): StatementPreflight {
     $source = $this->createMock(StatementSourceInterface::class);
     $source->method('document')->with(8)->willReturn([
       'id' => 8,
@@ -160,7 +171,7 @@ final class StatementPreflightTest extends UnitTestCase {
       'uuid' => 'synthetic-entry',
       'engagement' => 12,
       'date' => '2026-01-06',
-      'seconds' => 61,
+      'seconds' => $seconds,
       'public_summary' => 'Public',
       'source_langcode' => 'und',
       'source_hash' => str_repeat('0', 64),

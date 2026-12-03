@@ -100,6 +100,11 @@ is registered, while the default container services remain refusing
 implementations. Engagement and time have empty private native providers with a refusing default
 authority adapter. Their mapped compatibility helpers still operate over explicitly
 supplied host storage; native registration transfers no source authority.
+Coordinators can set revisioned commercial terms on native engagements. New
+entries use the engagement's billable default unless they supply an explicit
+value. Completed timers use the current default. Closing an engagement to new
+time blocks new entries and timers while preserving corrections and completion
+of open timers.
 Explicitly constructed writers can operate through reviewed storage and policy
 adapters; see the
 [commercial module](modules/agency_commercial/README.md),
