@@ -6,6 +6,7 @@ namespace Drupal\agency_commercial;
 
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\Core\Entity\Query\QueryInterface;
 use Drupal\Core\KeyValueStore\KeyValueStoreInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
@@ -25,7 +26,8 @@ final class HygieneReview {
    * @param \Drupal\Component\Datetime\TimeInterface $time
    *   Current worker clock.
    * @param array $mapping
-   *   Opportunities and profiles, each with type and optional bundle.
+   *   Opportunities and profiles: type, optional bundle and trusted equality
+   *   conditions. Partition the store and lock by this installation scope.
    * @param \Closure $settings
    *   Current enabled, stalled_days, batch_size and interval_seconds settings.
    * @param \Closure $acquire
@@ -56,6 +58,14 @@ final class HygieneReview {
         || $mapping[$phase]['type'] === ''
         || isset($mapping[$phase]['bundle']) && !is_string($mapping[$phase]['bundle'])) {
         throw new \InvalidArgumentException('Invalid hygiene record mapping.');
+      }
+      if (array_key_exists('conditions', $mapping[$phase]) && !is_array($mapping[$phase]['conditions'])) {
+        throw new \InvalidArgumentException('Invalid hygiene scope.');
+      }
+      foreach ($mapping[$phase]['conditions'] ?? [] as $field => $value) {
+        if (!is_string($field) || $field === '' || (!is_string($value) && !is_int($value))) {
+          throw new \InvalidArgumentException('Invalid hygiene scope.');
+        }
       }
     }
   }
@@ -164,6 +174,7 @@ final class HygieneReview {
       if (isset($mapping['bundle'])) {
         $query->condition($this->entities->getDefinition($type)->getKey('bundle'), $mapping['bundle']);
       }
+      $this->scope($query, $mapping);
       $ids = $query->execute();
       $work['upper'][$phase] = $ids ? (int) reset($ids) : 0;
     }
@@ -184,12 +195,14 @@ final class HygieneReview {
     if (isset($mapping['bundle'])) {
       $query->condition($this->entities->getDefinition($type)->getKey('bundle'), $mapping['bundle']);
     }
+    $this->scope($query, $mapping);
     $ids = $query->execute();
     if ($ids && $phase === 'opportunities') {
       $work['counts']['opportunities'] += count($ids);
       foreach (['due', 'parked_due', 'stalled'] as $queue) {
         $filtered = (new OpportunityQueueFilter())->query($storage, $queue, $work['started_at'], $work['stalled_days'])
           ->accessCheck(FALSE)->condition($id, array_values($ids), 'IN');
+        $this->scope($filtered, $mapping);
         $work['counts'][$queue] += (int) $filtered->count()->execute();
       }
     }
@@ -208,6 +221,15 @@ final class HygieneReview {
     }
     else {
       $work['cursor'] = (int) end($ids);
+    }
+  }
+
+  /**
+   * Applies the installation's equality scope to bounds, batches and counts.
+   */
+  private function scope(QueryInterface $query, array $mapping): void {
+    foreach ($mapping['conditions'] ?? [] as $field => $value) {
+      $query->condition($field, $value);
     }
   }
 
