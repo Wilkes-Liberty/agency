@@ -1442,6 +1442,15 @@ objects:
       - name: title
         type: string
         marking: internal
+      - name: commercial_kind
+        type: string
+        marking: financial
+      - name: commercial_state
+        type: string
+        marking: internal
+      - name: default_billable
+        type: boolean
+        marking: financial
       - name: tenant_uuid
         type: uuid
         marking: internal
@@ -2920,12 +2929,29 @@ actions:
       emitted: true
       when: Required local evidence commits atomically with the record; replay emits no duplicate event.
       fields: [operation, id, uuid, revision, entity_type, actor]
-      forbidden: [note, seconds, billable, public_summary, task_label, tokens, credentials, file_bytes]
+      forbidden: [note, seconds, billable, commercial_kind, commercial_state, default_billable, public_summary, task_label, tokens, credentials, file_bytes]
     idempotency_key: &native_time_idempotency
       required: true
       pattern: '^[A-Za-z0-9_-]{8,128}$'
       fingerprint: current account, operation and SHA-256 of exact input
     reduces_access: false
+  - id: configureEngagement
+    target_type: Engagement
+    status: implemented
+    slice: S4
+    owning_service: agency_engagement.time
+    input_schema:
+      type: object
+    validation_rules:
+      - The current coordinator supplies the inspected revision and supported commercial terms.
+      - The open commercial state permits new time. Draft corrections and existing timer completion still require their usual authority.
+    permission:
+      id: agency_engagement.environment.coordinate
+      kind: entitled_principal
+    approval_rule: null
+    evidence: *native_time_evidence
+    idempotency_key: *native_time_idempotency
+    reduces_access: true
   - id: offerAssignment
     target_type: Assignment
     status: implemented
