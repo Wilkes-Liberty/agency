@@ -91,7 +91,7 @@ final class StatementPreflight {
       foreach ($lines as $lineIndex => $line) {
         self::shape($line, ['public_summary', 'seconds', 'date'], 'lines');
         ['pin' => $pin, 'entry' => $entry] = $entryLines[$work][$lineIndex];
-        self::require($line['seconds'] === $entry['seconds'] && $entry['seconds'] > 0 && $entry['seconds'] <= 604800
+        self::require($line['seconds'] === $entry['seconds'] && $entry['seconds'] >= 0 && $entry['seconds'] <= 604800
           && $line['date'] === $entry['date'] && self::validDate($entry['date'])
           && $line['public_summary'] === $entry['public_summary']
           && trim($entry['public_summary']) !== '', 'lines');
