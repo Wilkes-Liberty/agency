@@ -37,6 +37,11 @@ final class SharedIdentityStorage extends OperationSqlContentEntityStorage {
   protected UuidInterface $uuidGenerator;
 
   /**
+   * The runtime enrollment. Active schema may predate host enrollment.
+   */
+  protected ?array $identityRule = NULL;
+
+  /**
    * Active save scopes and their assigned revisions, bound to the exact object.
    *
    * @var \WeakMap<\Drupal\Core\Entity\EntityInterface, array{depth: int, revision: int|null}>|null
@@ -51,6 +56,17 @@ final class SharedIdentityStorage extends OperationSqlContentEntityStorage {
     $instance->authority = $container->get('agency_migrate.authority');
     $instance->allocator = $container->get('agency_migrate.shared_identity_allocator');
     $instance->uuidGenerator = $container->get('uuid');
+    $rule = $entity_type->get('agency_shared_identity');
+    // Core deliberately keeps the last-installed schema in the SQL handler.
+    // Capture the live enrollment only when both definitions agree on identity.
+    if (is_array($rule)
+      && $entity_type->getBaseTable() === $instance->entityType->getBaseTable()
+      && $entity_type->getRevisionTable() === $instance->entityType->getRevisionTable()
+      && $entity_type->getKey('id') === $instance->entityType->getKey('id')
+      && $entity_type->getKey('revision') === $instance->entityType->getKey('revision')
+      && $entity_type->getKey('uuid') === $instance->entityType->getKey('uuid')) {
+      $instance->identityRule = $rule;
+    }
     return $instance;
   }
 
@@ -127,7 +143,7 @@ final class SharedIdentityStorage extends OperationSqlContentEntityStorage {
       parent::doSaveFieldItems($entity, $names);
       return;
     }
-    $rule = $this->entityType->get('agency_shared_identity');
+    $rule = $this->identityRule;
     if (!is_array($rule) || count($rule) !== 4
       || !is_string($rule['domain'] ?? NULL) || !is_string($rule['space'] ?? NULL)
       || !is_string($rule['owner'] ?? NULL) || !is_array($rule['states'] ?? NULL)
