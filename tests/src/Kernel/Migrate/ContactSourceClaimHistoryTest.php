@@ -10,7 +10,10 @@ use Drupal\agency_commercial_contacts\ContactRestorationGuardInterface;
 use Drupal\agency_commercial_contacts\ContactRootRestorer;
 use Drupal\agency_commercial_contacts\SourceClaimGuardInterface;
 use Drupal\agency_commercial_contacts\SourceClaimHistory;
+use Drupal\agency_migrate\TransactionBoundary;
 use Drupal\Core\Database\Connection;
+use Drupal\Core\Database\Transaction\TransactionManagerBase;
+use Drupal\Core\Database\TransactionOutOfOrderException;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
@@ -77,6 +80,11 @@ final class ContactSourceClaimHistoryTest extends MigrateKernelTestBase {
       public bool $fail = FALSE;
 
       /**
+       * Live custody needs a separately enabled trusted guard.
+       */
+      public bool $live = FALSE;
+
+      /**
        * Mutation by a policy or evidence adapter.
        */
       public ?\Closure $onAssert = NULL;
@@ -94,6 +102,9 @@ final class ContactSourceClaimHistoryTest extends MigrateKernelTestBase {
       public function assertAccess(array $scope, string $operation, ?array $claims): void {
         if ($scope !== $this->scope) {
           throw new \LogicException('synthetic_scope_denied');
+        }
+        if (in_array($operation, ['append', 'read_contact'], TRUE) && !$this->live) {
+          throw new \LogicException('synthetic_live_denied');
         }
         ($this->onAssert ?? static fn () => NULL)();
       }
@@ -145,6 +156,48 @@ final class ContactSourceClaimHistoryTest extends MigrateKernelTestBase {
     $this->assertClaims($store, $scope, $claims);
     $this->assertSame(0, $store->restore($scope, $claims));
     $this->assertSame(1, (int) $database->select('agency_claim_test_evidence')->countQuery()->execute()->fetchField());
+    $live = [
+      'source_uuid' => 'native:event-001',
+      'contact_id' => $claims[0]['contact_id'],
+      'claims' => " { \"native\": true }\n",
+      'created' => 202,
+    ];
+    $this->refused(fn () => $default->append($scope, $live), 'contact_claims_unqualified');
+    $this->refused(fn () => $store->append($scope, $live), 'synthetic_live_denied');
+    $this->refused(fn () => $store->readContact($scope, 0), 'synthetic_live_denied');
+    $guard->live = TRUE;
+    $this->assertSame(1, $store->append($scope, $live));
+    $this->assertSame(0, $store->append($scope, $live));
+    $this->assertSame(0, $store->append($scope, array_replace($live, ['created' => 999])));
+    $this->assertClaims($store, $scope, [...$claims, $live]);
+    $selected = $store->readContact($scope, $live['contact_id']);
+    $this->assertSame($live, $selected[0]);
+    $this->assertNotEmpty($store->readContact($scope, 0));
+    $this->refused(fn () => $store->append($scope, array_replace($live, ['claims' => '{}'])), 'contact_claims_conflict');
+    $claims[] = $live;
+    $guard->fail = TRUE;
+    $this->refused(fn () => $store->append($scope, array_replace($live, ['source_uuid' => 'native:failed'])), 'synthetic_evidence_failed');
+    $guard->fail = FALSE;
+    $this->assertClaims($store, $scope, $claims);
+    $guard->onEvidence = fn () => $database->update('agency_contact_source_claim')->fields(['claims' => 'changed'])->execute();
+    $this->refused(fn () => $store->append($scope, array_replace($live, ['source_uuid' => 'native:mutated'])), 'contact_claims_changed');
+    $guard->onEvidence = NULL;
+    $this->assertClaims($store, $scope, $claims);
+
+    $retained = NULL;
+    $guard->onEvidence = static function () use ($database, &$retained): void {
+      $retained = $database->startTransaction('retained_evidence_child');
+    };
+    $this->refused(fn () => $store->append($scope, array_replace($live, ['source_uuid' => 'native:retained-child'])), 'contact_claims_transaction_lost');
+    $guard->onEvidence = NULL;
+    try {
+      TransactionScope::commit($retained);
+    }
+    catch (TransactionOutOfOrderException) {
+      // Newer core refuses explicit release of the already rolled-back child.
+    }
+    $this->assertClaims($store, $scope, $claims);
+
     $changed = $claims;
     $changed[0]['claims'] .= ' ';
     $this->refused(fn () => $store->restore($scope, $changed), 'contact_claims_conflict');
@@ -234,6 +287,71 @@ final class ContactSourceClaimHistoryTest extends MigrateKernelTestBase {
       'tenant_uuid' => '90000000-0000-4000-8000-000000000001',
     ]), 'contact_claims_transaction_lost');
     $this->assertFalse($database->inTransaction());
+  }
+
+  /**
+   * Reusing a transaction name cannot move a claim into a replacement commit.
+   */
+  public function testReplacedTransaction(): void {
+    $this->installSchema('agency_commercial_contacts', ['agency_contact_source_claim']);
+    $database = $this->container->get('database');
+    $original = $database->startTransaction('caller');
+    $replacement = NULL;
+    $replacementRoot = NULL;
+    $replace = static function () use ($database, &$replacement, &$replacementRoot): void {
+      if ($replacement !== NULL) {
+        return;
+      }
+      $manager = $database->transactionManager();
+      if (!$manager instanceof TransactionManagerBase) {
+        throw new \LogicException('Unsupported transaction manager.');
+      }
+      $stack = TransactionBoundary::stack($manager);
+      $name = end($stack)->name;
+      foreach (array_reverse($stack, preserve_keys: TRUE) as $id => $item) {
+        $manager->rollback($item->name, $id);
+      }
+      $replacementRoot = $database->startTransaction('replacement_root');
+      $replacement = $database->startTransaction($name);
+    };
+    $guard = new class($replace) implements SourceClaimGuardInterface {
+
+      public function __construct(private readonly \Closure $replace) {}
+
+      /**
+       * {@inheritdoc}
+       */
+      public function assertAccess(array $scope, string $operation, ?array $claims): void {
+        ($this->replace)();
+      }
+
+      /**
+       * {@inheritdoc}
+       */
+      public function recordEvidence(array $scope, int $inserted): void {}
+
+    };
+    $store = new SourceClaimHistory($database, $guard);
+    try {
+      $store->append([
+        'host' => 'test-host',
+        'tenant' => 'test-tenant',
+        'tenant_uuid' => '90000000-0000-4000-8000-000000000001',
+      ], [
+        'source_uuid' => 'replacement:claim',
+        'contact_id' => 0,
+        'claims' => '{}',
+        'created' => 100,
+      ]);
+      $this->fail('Replacing the transaction must refuse.');
+    }
+    catch (\LogicException) {
+      // The retained wrapper is allowed to commit; it must contain no claim.
+    }
+    TransactionScope::commit($replacement);
+    TransactionScope::commit($replacementRoot);
+    unset($original);
+    $this->assertSame(0, (int) $database->select('agency_contact_source_claim')->countQuery()->execute()->fetchField());
   }
 
   /**
