@@ -69,6 +69,7 @@ final class NativeContactLookup {
       $allowed = $contact !== NULL && !$hints
         && $contact['contact_restriction'] === 'contact_allowed' && $contact['mailbox_kind'] === 'person';
       return [
+        'has_exact' => $exact !== [],
         'contact_id' => $contact['id'] ?? NULL,
         'contact_kind' => $contact['kind'] ?? NULL,
         'contact_uuid' => $contact['uuid'] ?? NULL,

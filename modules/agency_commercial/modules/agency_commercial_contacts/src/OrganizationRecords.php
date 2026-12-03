@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_commercial_contacts;
 
+use Drupal\agency_commercial\InquiryDraftOwner;
 use Drupal\agency_commercial\NativeCommandScope;
 use Drupal\agency_commercial\NativeRecordStorage;
 use Drupal\agency_commercial\RecordEdits;
@@ -76,6 +77,11 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
   private ?array $actor = NULL;
 
   /**
+   * The current write runs under the installed source-worker policy.
+   */
+  private bool $drafting = FALSE;
+
+  /**
    * Root values approved by the guard before later storage hooks.
    */
   private ?array $approved = NULL;
@@ -144,6 +150,7 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
     private readonly ?\Closure $bindingAuthorize = NULL,
     private readonly ?\Closure $clientEligible = NULL,
     private readonly ?\Closure $mergeAuthorize = NULL,
+    private readonly ?InquiryDraftOwner $intakeOwner = NULL,
   ) {
     if (!Uuid::isValid($tenantUuid)) {
       throw new \InvalidArgumentException('contact_tenant_invalid');
@@ -186,6 +193,23 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
    */
   public function update(int $id, int $revision, array $rootValues, array $commerceValues, bool $agent = FALSE, string $reason = ''): Organization {
     $this->fields($rootValues, $commerceValues);
+    return $this->updateOrganization($id, $revision, $rootValues, $commerceValues, $agent, $reason);
+  }
+
+  /**
+   * Updates only first and last attribution from the installed source worker.
+   */
+  public function attributeFromIntake(int $id, int $revision, array $values, InquiryDraftOwner $intake): Organization {
+    if ($intake !== $this->intakeOwner || !$values || array_diff(array_keys($values), RecordSaveGuard::ATTRIBUTION['contact'])) {
+      throw new \LogicException('contact_intake_unqualified');
+    }
+    return $this->updateOrganization($id, $revision, [], $values, FALSE, '', TRUE);
+  }
+
+  /**
+   * Preserves both predecessor revisions and applies the selected values.
+   */
+  private function updateOrganization(int $id, int $revision, array $rootValues, array $commerceValues, bool $agent, string $reason, bool $draft = FALSE): Organization {
     return $this->run(function () use ($id, $revision, $rootValues, $commerceValues, $reason): Organization {
       $edits = new RecordEdits($this->database, $this->entities, [self::TYPE => self::ROOT_FIELDS],
         static fn(): bool => FALSE, static function (): void {});
@@ -210,7 +234,7 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
       $root->setNewRevision(TRUE);
       $this->persist($root, $commerce, $reason);
       return $root;
-    }, $agent);
+    }, $agent, $draft);
   }
 
   /**
@@ -360,7 +384,7 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
       // Required evidence follows the actual root and component writes below.
       static function (): void {},
       [self::CONTACT => ['merged_into_id', 'merged_into_kind', 'merged_into_uuid']]);
-    $guard->prepare($this->commerce, $this->priorCommerce, $this->operation(), NULL, $this->actor['id']);
+    $guard->prepare($this->commerce, $this->priorCommerce, $this->operation(), $this->drafting ? $this->actor['id'] : NULL, $this->actor['id']);
     if ($this->records->businessValues($record) !== $rootValues) {
       throw new \LogicException('contact_callback_changed');
     }
@@ -399,6 +423,9 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
    * Selects only the enabled operation for this guarded save.
    */
   private function operation(): string {
+    if ($this->drafting) {
+      return 'intake_attribution';
+    }
     return $this->retiring ? 'merge' : ($this->binding !== NULL ? 'convert' : ($this->agent ? 'agent_edit' : 'edit'));
   }
 
@@ -499,7 +526,8 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
   private function authorizeRoot(Organization $record): void {
     $actor = $this->currentActor();
     if ($record->get('tenant_uuid')->value !== $this->tenantUuid
-      || $this->callback($record, fn() => ($this->rootAccess)($record, $actor, $this->agent)) !== TRUE) {
+      || $this->callback($record, fn() => $this->drafting ? $this->intakeOwner->allows($record, $actor, TRUE)
+        : ($this->rootAccess)($record, $actor, $this->agent)) !== TRUE) {
       throw new \LogicException('organization_access_denied');
     }
   }
@@ -512,6 +540,10 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
     $owner = $this->user((int) $record->get('owner')->target_id);
     if ($record->get('tenant_uuid')->value !== $this->tenantUuid || $owner->uuid() !== $record->get('owner_uuid')->value) {
       throw new \LogicException('contact_owner_identity_changed');
+    }
+    if ($this->drafting) {
+      return $record->get('merged_into_id')->isEmpty()
+        && $this->callback($record, fn() => $this->intakeOwner->allows($record, $actor, TRUE));
     }
     if ($this->retiring && $this->mergeAuthorize !== NULL) {
       $active = ContactRetirement::activeShape($record);
@@ -556,7 +588,7 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
    * Rejects actor replacement during the command.
    */
   private function currentActor(): UserInterface {
-    $actor = $this->user((int) $this->account->id());
+    $actor = $this->drafting ? $this->intakeOwner->current() : $this->user((int) $this->account->id());
     if ($this->actor !== ['id' => (int) $actor->id(), 'uuid' => $actor->uuid()]) {
       throw new \LogicException('contact_actor_changed');
     }
@@ -568,7 +600,7 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
    */
   private function assertBindings(bool $revisionActor = TRUE): void {
     $this->verifiedClient($this->commerce);
-    if ((int) $this->account->id() !== $this->actor['id']) {
+    if (!$this->drafting && (int) $this->account->id() !== $this->actor['id']) {
       throw new \LogicException('contact_actor_changed');
     }
     $bindings = [
@@ -628,12 +660,13 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
   /**
    * Owns command context and clears it before transaction completion callbacks.
    */
-  private function run(\Closure $operation, bool $agent): Organization {
+  private function run(\Closure $operation, bool $agent, bool $draft = FALSE): Organization {
     $storage = $this->records->storage(self::TYPE);
     try {
-      return $this->scope->run(function () use ($operation, $agent): Organization {
+      return $this->scope->run(function () use ($operation, $agent, $draft): Organization {
         try {
-          $actor = $this->user((int) $this->account->id());
+          $this->drafting = $draft;
+          $actor = $draft ? $this->intakeOwner->current() : $this->user((int) $this->account->id());
           $this->scope->check();
           $this->actor = ['id' => (int) $actor->id(), 'uuid' => $actor->uuid()];
           $this->agent = $agent;
@@ -646,7 +679,7 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
           $this->binding = NULL;
           $this->retiring = FALSE;
           $this->clientActive = NULL;
-          $this->entered = $this->appending = $this->agent = FALSE;
+          $this->entered = $this->appending = $this->agent = $this->drafting = FALSE;
         }
       });
     }
