@@ -87,9 +87,9 @@ final class CommerceContactProjection {
       ];
     }
     $revision['merged_into'] = $record->get('merged_into_id')->isEmpty() ? NULL : [
-      'id' => (int) $record->get('merged_into_id')->value,
-      'uuid' => $record->get('merged_into_uuid')->value,
       'kind' => $record->get('merged_into_kind')->value,
+      'uuid' => $record->get('merged_into_uuid')->value,
+      'id' => (int) $record->get('merged_into_id')->value,
     ];
     CommerceRevision::encode($root->uuid(), $revision);
     return $revision;

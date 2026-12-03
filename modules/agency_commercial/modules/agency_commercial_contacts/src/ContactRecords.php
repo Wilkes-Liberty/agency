@@ -81,6 +81,11 @@ final class ContactRecords implements ContactWriteGuardInterface {
   private bool $binding = FALSE;
 
   /**
+   * Enables only the independently authorized contact retirement operation.
+   */
+  private bool $retiring = FALSE;
+
+  /**
    * Builds commands over installed native storage and explicit current policy.
    *
    * @param \Drupal\Core\Database\Connection $database
@@ -101,6 +106,8 @@ final class ContactRecords implements ContactWriteGuardInterface {
    *   Optional current linkage policy receiving record, client and actor.
    * @param \Closure|null $clientEligible
    *   Optional eligibility policy for the fresh existing client identity.
+   * @param \Closure|null $mergeAuthorize
+   *   Optional current operator retirement policy for record and actor.
    */
   public function __construct(
     private readonly Connection $database,
@@ -112,12 +119,38 @@ final class ContactRecords implements ContactWriteGuardInterface {
     private readonly \Closure $evidence,
     private readonly ?\Closure $bindingAuthorize = NULL,
     private readonly ?\Closure $clientEligible = NULL,
+    private readonly ?\Closure $mergeAuthorize = NULL,
   ) {
     $this->records = new NativeRecordStorage($database, $entities);
     $this->scope = new NativeCommandScope($database);
     if (!Uuid::isValid($tenantUuid)) {
       throw new \InvalidArgumentException('contact_tenant_invalid');
     }
+  }
+
+  /**
+   * Retires the selected current person after the coordinator moves links.
+   */
+  public function retireForMerge(int $id, int $revision, array $survivor, string $token): CommercialContact {
+    if ($this->mergeAuthorize === NULL) {
+      throw new \LogicException('contact_merge_unqualified');
+    }
+    return $this->run(function () use ($id, $revision, $survivor, $token): CommercialContact {
+      $edits = new RecordEdits($this->database, $this->entities, [self::TYPE => self::EDITABLE],
+        static fn(): bool => FALSE, static function (): void {});
+      $record = $edits->lock(self::TYPE, $id, $revision);
+      if (!$record instanceof CommercialContact || !$this->authorized($record)) {
+        throw new \LogicException('contact_merge_denied');
+      }
+      $previous = clone $record;
+      $prior = $this->records->businessValues($previous);
+      $this->records->assertPersisted($previous, $prior, $this->storage());
+      $this->retiring = TRUE;
+      ContactRetirement::apply($record, $survivor, $token);
+      $this->persist($record, 'Reviewed contact merge.');
+      $this->records->assertPersisted($previous, $prior, $this->storage(), FALSE);
+      return $record;
+    }, FALSE);
   }
 
   /**
@@ -235,6 +268,12 @@ final class ContactRecords implements ContactWriteGuardInterface {
     $guard = new RecordSaveGuard($this->database, $this->entities, [self::TYPE => 'contact'],
       fn(CommercialContact $target): bool => $this->authorized($target),
       function (CommercialContact $target, bool $agent, array $references): void {
+        if (!$target->get('client_user')->isEmpty()) {
+          // A command may preserve a verified, currently inaccessible client.
+          // Core's generic selector must not reinterpret the stored binding.
+          $this->assertClient($target);
+          $references[] = 'client_user';
+        }
         $this->scope->callback($target, fn() => $this->validation->validate($target, $agent, $references));
       },
       static fn(): bool => FALSE,
@@ -244,7 +283,8 @@ final class ContactRecords implements ContactWriteGuardInterface {
         $this->scope->callback($target, fn() => ($this->evidence)($target, $actor, $operation));
       },
       [self::TYPE => ['merged_into_id', 'merged_into_kind', 'merged_into_uuid']]);
-    $guard->beforeSave($record, $this->binding ? 'convert' : ($this->agent ? 'agent_edit' : 'edit'), NULL, $this->actor['id']);
+    $operation = $this->retiring ? 'merge' : ($this->binding ? 'convert' : ($this->agent ? 'agent_edit' : 'edit'));
+    $guard->beforeSave($record, $operation, NULL, $this->actor['id']);
     $this->scope->check(FALSE);
     $this->assertBindings($record);
     $this->approved = $this->records->businessValues($record);
@@ -400,6 +440,11 @@ final class ContactRecords implements ContactWriteGuardInterface {
     if ($owner->uuid() !== $record->get('owner_uuid')->value) {
       throw new \LogicException('contact_owner_identity_changed');
     }
+    if ($this->retiring && $this->mergeAuthorize !== NULL) {
+      $active = ContactRetirement::activeShape($record);
+      return $this->scope->callback($record, fn() => $this->scope->callback($active,
+        fn() => ($this->mergeAuthorize)($record, $actor) === TRUE && ($this->authorize)($active, $actor, FALSE) === TRUE));
+    }
     return $this->scope->callback($record, fn() => ($this->authorize)($record, $actor, $this->agent)) === TRUE;
   }
 
@@ -445,6 +490,7 @@ final class ContactRecords implements ContactWriteGuardInterface {
           $this->actor = NULL;
           $this->agent = FALSE;
           $this->binding = FALSE;
+          $this->retiring = FALSE;
           $this->clientActive = NULL;
         }
       });

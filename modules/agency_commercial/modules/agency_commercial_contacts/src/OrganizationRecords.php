@@ -121,6 +121,11 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
   private ?array $binding = NULL;
 
   /**
+   * Enables the explicitly authorized private retirement operation.
+   */
+  private bool $retiring = FALSE;
+
+  /**
    * Constructs optional commands with separate root and commerce policies.
    *
    * Adapters share the connection, never commit or perform transport.
@@ -138,6 +143,7 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
     private readonly \Closure $evidence,
     private readonly ?\Closure $bindingAuthorize = NULL,
     private readonly ?\Closure $clientEligible = NULL,
+    private readonly ?\Closure $mergeAuthorize = NULL,
   ) {
     if (!Uuid::isValid($tenantUuid)) {
       throw new \InvalidArgumentException('contact_tenant_invalid');
@@ -205,6 +211,35 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
       $this->persist($root, $commerce, $reason);
       return $root;
     }, $agent);
+  }
+
+  /**
+   * Retires private commerce while retaining its Organization root and history.
+   */
+  public function retireForMerge(int $id, int $revision, array $survivor, string $token): Organization {
+    if ($this->mergeAuthorize === NULL) {
+      throw new \LogicException('contact_merge_unqualified');
+    }
+    return $this->run(function () use ($id, $revision, $survivor, $token): Organization {
+      $edits = new RecordEdits($this->database, $this->entities, [self::TYPE => self::ROOT_FIELDS],
+        static fn(): bool => FALSE, static function (): void {});
+      $root = $edits->lock(self::TYPE, $id, $revision);
+      if (!$root instanceof Organization || $root->get('tenant_uuid')->value !== $this->tenantUuid) {
+        throw new \LogicException('contact_merge_denied');
+      }
+      $storage = $this->records->storage(self::TYPE);
+      $this->records->assertPersisted($root, $this->records->businessValues($root), $storage);
+      $this->priorComponent = $this->component($root);
+      $commerce = CommerceContactProjection::record($root, $this->priorComponent);
+      $this->original = clone $root;
+      $this->priorRootRevision = $this->rootRevision($root);
+      $this->priorCommerce = clone $commerce;
+      $this->retiring = TRUE;
+      ContactRetirement::apply($commerce, $survivor, $token);
+      $root->setNewRevision(TRUE);
+      $this->persist($root, $commerce, 'Reviewed contact merge.');
+      return $root;
+    }, FALSE);
   }
 
   /**
@@ -325,7 +360,7 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
       // Required evidence follows the actual root and component writes below.
       static function (): void {},
       [self::CONTACT => ['merged_into_id', 'merged_into_kind', 'merged_into_uuid']]);
-    $guard->prepare($this->commerce, $this->priorCommerce, $this->binding !== NULL ? 'convert' : ($this->agent ? 'agent_edit' : 'edit'), NULL, $this->actor['id']);
+    $guard->prepare($this->commerce, $this->priorCommerce, $this->operation(), NULL, $this->actor['id']);
     if ($this->records->businessValues($record) !== $rootValues) {
       throw new \LogicException('contact_callback_changed');
     }
@@ -357,8 +392,14 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
   public function recordEvidence(string $uuid, int $revisionId): void {
     $this->componentPermit($uuid, $revisionId, 'append');
     $actor = $this->currentActor();
-    $this->callback($this->active, fn() => ($this->evidence)($this->active, $this->commerce, $actor,
-      $this->binding !== NULL ? 'convert' : ($this->agent ? 'agent_edit' : 'edit')));
+    $this->callback($this->active, fn() => ($this->evidence)($this->active, $this->commerce, $actor, $this->operation()));
+  }
+
+  /**
+   * Selects only the enabled operation for this guarded save.
+   */
+  private function operation(): string {
+    return $this->retiring ? 'merge' : ($this->binding !== NULL ? 'convert' : ($this->agent ? 'agent_edit' : 'edit'));
   }
 
   /**
@@ -471,6 +512,11 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
     $owner = $this->user((int) $record->get('owner')->target_id);
     if ($record->get('tenant_uuid')->value !== $this->tenantUuid || $owner->uuid() !== $record->get('owner_uuid')->value) {
       throw new \LogicException('contact_owner_identity_changed');
+    }
+    if ($this->retiring && $this->mergeAuthorize !== NULL) {
+      $active = ContactRetirement::activeShape($record);
+      return $this->callback($record, fn() => $this->scope->callback($active,
+        fn() => ($this->mergeAuthorize)($record, $actor) === TRUE && ($this->commerceAccess)($active, $actor, FALSE) === TRUE));
     }
     return $this->callback($record, fn() => ($this->commerceAccess)($record, $actor, $this->agent)) === TRUE;
   }
@@ -598,6 +644,7 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
           $this->commerce = $this->priorCommerce = NULL;
           $this->actor = $this->approved = $this->approvedCommerce = $this->priorComponent = $this->priorRootRevision = NULL;
           $this->binding = NULL;
+          $this->retiring = FALSE;
           $this->clientActive = NULL;
           $this->entered = $this->appending = $this->agent = FALSE;
         }
