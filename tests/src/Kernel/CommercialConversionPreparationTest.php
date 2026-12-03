@@ -140,8 +140,8 @@ final class CommercialConversionPreparationTest extends KernelTestBase {
       $review['verify']();
       $this->fail('The full profile proof must detect the legitimate issuance change.');
     }
-    catch (\LogicException) {
-      $this->addToAssertionCount(1);
+    catch (\LogicException $error) {
+      $this->assertSame('conversion_provider_predicates_changed', $error->getMessage());
     }
     file_put_contents('private://signed.txt', 'Changed after review');
     try {
