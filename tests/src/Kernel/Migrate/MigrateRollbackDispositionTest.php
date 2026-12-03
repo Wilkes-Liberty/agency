@@ -8,6 +8,7 @@ use Drupal\agency_migrate\AgencyMigrateServiceProvider;
 use Drupal\agency_migrate\AuthorityRegister;
 use Drupal\agency_migrate\BaselineRollbackDispositionInterface;
 use Drupal\agency_migrate\Exception\MigrateRefusal;
+use Drupal\agency_migrate\ProjectedRollbackDispositionInterface;
 use Drupal\agency_migrate\RollbackDispositionRegistry;
 use Drupal\agency_migrate\RollbackDispositionPlan;
 use Drupal\agency_migrate\RollbackService;
@@ -232,6 +233,83 @@ final class MigrateRollbackDispositionTest extends MigrateKernelTestBase {
     $this->assertSame('legacy', $authority->get('baseline'));
     $this->assertSame($receipt, $rollback->rollback('baseline', self::REASON, TRUE, 3));
     $this->assertSame([FALSE, TRUE], $provider->checks);
+  }
+
+  /**
+   * A complete projected replay needs its exact generation and durable proof.
+   */
+  public function testProjectedRollbackWithPendingResources(): void {
+    $database = $this->container->get('database');
+    $authority = $this->authority();
+    $provider = new class ($authority, new LocalDisposition($database, $authority)) implements ProjectedRollbackDispositionInterface {
+
+      /**
+       * Whether each verification ran inside the writer fence.
+       *
+       * @var bool[]
+       */
+      public array $checks = [];
+
+      public function __construct(private readonly AuthorityRegister $authority, private readonly LocalDisposition $delegate) {}
+
+      /**
+       * {@inheritdoc}
+       */
+      public function qualifyCutover(Connection $connection, string $domain, int $prospectiveGeneration): void {
+        $this->authority->assertLockedCutover($domain, $prospectiveGeneration);
+      }
+
+      /**
+       * {@inheritdoc}
+       */
+      public function verifyFrozenSource(Connection $connection, string $domain, int $generation): void {
+        $this->checks[] = $connection->inTransaction();
+      }
+
+      /**
+       * {@inheritdoc}
+       */
+      public function plan(Connection $connection, string $domain, int $generation): RollbackDispositionPlan {
+        return $this->delegate->plan($connection, $domain, $generation);
+      }
+
+      /**
+       * {@inheritdoc}
+       */
+      public function applyAndVerify(Connection $connection, RollbackDispositionPlan $plan): string {
+        return $this->delegate->applyAndVerify($connection, $plan);
+      }
+
+      /**
+       * {@inheritdoc}
+       */
+      public function verifyCommitted(Connection $connection, string $domain, int $generation, string $digest): void {
+        $this->delegate->verifyCommitted($connection, $domain, $generation, $digest);
+      }
+
+    };
+    $this->container->get('agency_migrate.rollback_dispositions')->addProvider(static fn () => $provider, 'synthetic.projected', 'projected');
+    $authority->register('projected', 'Register projection');
+    $authority->requireDisposition('projected', 'synthetic.projected');
+    $authority->transition('projected', 'shadow', 'Prepare projection');
+    $authority->transition('projected', 'agency', 'Promote projection');
+    $database->insert(self::RESOURCE)->fields([
+      'domain' => 'projected',
+      'generation' => 3,
+      'id' => 1,
+      'authority' => 'agency',
+    ])->execute();
+    $rollback = $this->rollback();
+    $this->assertSame(1, $rollback->rollback('projected', self::REASON, FALSE, 3)['disposition_pending']);
+    $this->assertRefused(fn () => $rollback->rollback('projected', self::REASON, TRUE), 'rollback_generation_required');
+    $this->assertSame('agency', $this->rows(self::RESOURCE)[0]['authority']);
+    $this->assertSame([], $this->rows(self::HOST_RECEIPT));
+
+    $receipt = $rollback->rollback('projected', self::REASON, TRUE, 3);
+    $this->assertSame('legacy', $authority->get('projected'));
+    $this->assertSame('legacy', $this->rows(self::RESOURCE)[0]['authority']);
+    $this->assertSame($receipt, $rollback->rollback('projected', self::REASON, TRUE, 3));
+    $this->assertSame([FALSE, TRUE, TRUE], $provider->checks);
   }
 
   /**
