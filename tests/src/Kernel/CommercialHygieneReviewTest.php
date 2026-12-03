@@ -252,6 +252,46 @@ final class CommercialHygieneReviewTest extends KernelTestBase {
   }
 
   /**
+   * Trusted mapping scope excludes foreign records from bounds and counts.
+   */
+  public function testHygieneScopedMapping(): void {
+    $this->opportunity();
+    EntityTestRev::create([
+      'name' => 'Outside this installation',
+      'stage' => 'inbound',
+      'next_action_at' => '2026-01-01T00:00:00',
+      'changed' => 1,
+    ])->save();
+    EntityTest::create(['name' => 'Missing billing facts'])->save();
+    EntityTest::create(['name' => 'Outside this installation'])->save();
+    $this->settings['batch_size'] = 100;
+    foreach ([NULL, 'unbounded', ['name' => ['outside']]] as $invalid) {
+      try {
+        $this->review([
+          'opportunities' => ['type' => 'entity_test_rev', 'conditions' => $invalid],
+          'profiles' => ['type' => 'entity_test'],
+        ]);
+        $this->fail('Malformed trusted scope must not silently widen the review.');
+      }
+      catch (\InvalidArgumentException) {
+        $this->addToAssertionCount(1);
+      }
+    }
+    $review = $this->review([
+      'opportunities' => ['type' => 'entity_test_rev', 'conditions' => ['name' => 'Synthetic opportunity']],
+      'profiles' => ['type' => 'entity_test', 'conditions' => ['name' => 'Missing billing facts']],
+    ]);
+    $review->run();
+    $state = $this->store()->get('review');
+    $this->assertSame('complete', $state['status']);
+    $this->assertSame(1, $state['last_success']['counts']['opportunities']);
+    $this->assertSame(1, $state['last_success']['counts']['due']);
+    $this->assertSame(0, $state['last_success']['counts']['stalled']);
+    $this->assertSame(1, $state['last_success']['counts']['billing_profiles']);
+    $this->assertSame(1, $state['last_success']['counts']['billing_incomplete']);
+  }
+
+  /**
    * Stores a real synthetic opportunity without host storage or services.
    */
   private function opportunity(string $stage = 'inbound', ?int $changed = NULL, string $due = '2026-01-01T00:00:00'): void {
@@ -274,12 +314,12 @@ final class CommercialHygieneReviewTest extends KernelTestBase {
   /**
    * Real entities and persistence with explicit current authorization adapters.
    */
-  private function review(): HygieneReview {
+  private function review(?array $mapping = NULL): HygieneReview {
     $db = $this->container->get('database');
     $clock = $this->createMock(TimeInterface::class);
     $clock->method('getCurrentTime')->willReturnCallback(fn(): int => $this->now);
     return new HygieneReview($this->container->get('entity_type.manager'), $this->store(), $clock,
-      ['opportunities' => ['type' => 'entity_test_rev'], 'profiles' => ['type' => 'entity_test']],
+      $mapping ?? ['opportunities' => ['type' => 'entity_test_rev'], 'profiles' => ['type' => 'entity_test']],
       fn(): array => $this->settings,
       static fn(): bool => $db->driver() === 'pgsql' ? (bool) $db->query('SELECT pg_try_advisory_lock(987654321)')->fetchField() : TRUE,
       function () use ($db): void {
