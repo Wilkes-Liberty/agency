@@ -32,12 +32,12 @@ final class IdentitySelection {
    * Checks contact rules before any bounded directory read.
    */
   public function find(string $email): array {
+    if (!$this->transport->allow('console_lookup', (string) $this->account->id(), 20)) {
+      return ['outcome' => 'refused', 'reason' => 'rate_limited'];
+    }
     $contact = ['kind' => 'email', 'value' => trim($email)];
     if (!$this->identity->mayContact($contact)) {
       return ['outcome' => 'none'];
-    }
-    if (!$this->transport->allow('console_lookup', (string) $this->account->id(), 20)) {
-      return ['outcome' => 'refused', 'reason' => 'rate_limited'];
     }
     try {
       if (!$this->directory instanceof IdentityLookupInterface) {
