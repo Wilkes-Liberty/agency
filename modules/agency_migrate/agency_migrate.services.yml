@@ -99,5 +99,7 @@ services:
       - '@agency_migrate.reconciler'
       - '@agency_migrate.authority'
       - '@agency_migrate.rollback'
+      - '@entity_type.manager'
+      - '@account_switcher'
     tags:
       - { name: drush.command }

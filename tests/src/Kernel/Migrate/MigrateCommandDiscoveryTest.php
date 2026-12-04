@@ -7,6 +7,7 @@ namespace Drupal\Tests\agency\Kernel\Migrate;
 use Composer\Autoload\ClassLoader;
 use Consolidation\AnnotatedCommand\AnnotatedCommandFactory;
 use Drupal\agency_migrate\Drush\Commands\AgencyMigrateCommands;
+use Drupal\Core\Session\AnonymousUserSession;
 use Drush\Config\DrushConfig;
 use Drush\Runtime\ServiceManager;
 use League\Container\Container;
@@ -47,6 +48,7 @@ final class MigrateCommandDiscoveryTest extends MigrateKernelTestBase {
     $this->assertSame([], $definition->getArguments());
     $this->assertTrue($definition->getOption('domain')->acceptValue());
     $this->assertTrue($definition->getOption('generation')->acceptValue());
+    $this->assertTrue($definition->getOption('operator')->acceptValue());
     $this->assertFalse($definition->getOption('restore-from-backup')->acceptValue());
 
     foreach ([
@@ -67,7 +69,24 @@ final class MigrateCommandDiscoveryTest extends MigrateKernelTestBase {
     $this->assertSame([], $this->container->get('agency_migrate.authority')->status());
     $this->assertSame(0, (int) $database->select('agency_migrate_rollback_receipt', 'r')->countQuery()->execute()->fetchField());
 
-    $input = new ArgvInput(['drush', '--domain=synthetic', '--register', '--reason=CLI qualification', '--execute'], $definition);
+    $current_user = $this->container->get('current_user');
+    $current_user->setAccount(new AnonymousUserSession());
+    $this->author->activate()->save();
+    $arguments = ['drush', '--domain=synthetic', '--register', '--reason=CLI qualification', '--execute'];
+    foreach ([[], ['--operator=1'], ['--operator=' . $this->author->id()]] as $options) {
+      $output = new BufferedOutput();
+      $this->assertSame(1, $command->run(new ArgvInput([...$arguments, ...$options], $definition), $output));
+      $this->assertStringContainsString('forbidden', $output->fetch());
+      $this->assertSame(0, (int) $current_user->id());
+      $this->assertSame([], $this->container->get('agency_migrate.authority')->status());
+    }
+    $input = new ArgvInput([...$arguments, '--operator=' . $this->operator->id()], $definition);
+    $this->operator->block()->save();
+    $output = new BufferedOutput();
+    $this->assertSame(1, $command->run($input, $output));
+    $this->assertStringContainsString('forbidden', $output->fetch());
+    $this->assertSame([], $this->container->get('agency_migrate.authority')->status());
+    $this->operator->activate()->save();
     ob_start();
     try {
       $this->assertSame(0, $command->run($input, new BufferedOutput()));
@@ -77,7 +96,10 @@ final class MigrateCommandDiscoveryTest extends MigrateKernelTestBase {
       ob_end_clean();
     }
     $this->assertSame(['domain' => 'synthetic', 'state' => 'legacy'], $result);
-    $this->assertSame('legacy', $this->container->get('agency_migrate.authority')->get('synthetic'));
+    $state = $this->container->get('agency_migrate.authority')->status()['synthetic'];
+    $this->assertSame('legacy', $state['state']);
+    $this->assertSame(hash('sha256', 'uid:' . $this->operator->id()), $state['actor_hash']);
+    $this->assertSame(0, (int) $current_user->id());
   }
 
 }
