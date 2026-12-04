@@ -353,7 +353,8 @@ copy row, receipt, journal endpoint or provenance record changes unexpectedly,
 the effective history cannot qualify reconciliation.
 
 Run `agency:migrate:authority --domain=example --set=legacy --rollback
---reason='Reviewed rollback'` to preview. A nonempty execution also needs
+--operator=42 --reason='Reviewed rollback'` to preview, replacing `42` with
+the active operator's Drupal user ID. A nonempty execution also needs
 `--execute` and `--generation` set to the previewed Agency generation. Repeat
 the same generation and reason after `rollback_commit_uncertain` to recover the
 committed receipt or safely retry. A stale generation refuses after further
@@ -457,6 +458,12 @@ authorized `--restore-from-backup` request always records a refusal intent:
 Copy, resume, reconcile, report and rollback also require
 `run agency migrate`. Authority changes require
 `administer agency migrate authority`.
+
+Use `--operator=UID` with `agency:migrate:authority` from a trusted shell
+whose Drush session starts anonymous. Select an active account other than
+user 1. The account must hold the permissions for the requested operation
+and is recorded on the authority change. Omit the option in a host that
+already establishes the current Drupal account.
 
 ## Verification
 

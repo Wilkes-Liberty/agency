@@ -9,6 +9,9 @@ use Drupal\agency_migrate\Exception\MigrateRefusal;
 use Drupal\agency_migrate\MigrationRunner;
 use Drupal\agency_migrate\Reconciler;
 use Drupal\agency_migrate\RollbackService;
+use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\Core\Session\AccountSwitcherInterface;
+use Drupal\user\UserInterface;
 use Psr\Container\ContainerInterface;
 
 /**
@@ -29,6 +32,7 @@ final class AgencyMigrateCommands {
     'rollback' => FALSE,
     'generation' => '',
     'restore-from-backup' => FALSE,
+    'operator' => '',
   ];
 
   public function __construct(
@@ -36,6 +40,8 @@ final class AgencyMigrateCommands {
     private readonly Reconciler $reconciler,
     private readonly AuthorityRegister $authority,
     private readonly RollbackService $rollback,
+    private readonly EntityTypeManagerInterface $entityTypeManager,
+    private readonly AccountSwitcherInterface $accountSwitcher,
   ) {}
 
   /**
@@ -133,11 +139,37 @@ final class AgencyMigrateCommands {
    * @option rollback Use the agency-to-legacy rollback edge with --set=legacy.
    * @option generation Expected Agency generation for an executing replay.
    * @option restore-from-backup Refuse backup restoration and record evidence, including without --execute.
+   * @option operator Active Drupal operator user ID with the required permissions. User 1 is excluded.
    * @usage agency:migrate:authority
-   * @usage agency:migrate:authority --domain=workforce --set=shadow --reason=rehearsal --execute
+   * @usage agency:migrate:authority --domain=workforce --set=shadow --reason=rehearsal --operator=42 --execute
    */
   public function authority(array $options = self::AUTHORITY_OPTIONS): int {
     $options += self::AUTHORITY_OPTIONS;
+    if ($options['operator'] === '') {
+      return $this->dispatchAuthority($options);
+    }
+    $id = filter_var($options['operator'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 2]]);
+    if ($id === FALSE) {
+      throw new MigrateRefusal('forbidden');
+    }
+    $operator = $this->entityTypeManager->getStorage('user')->loadUnchanged($id);
+    if (!$operator instanceof UserInterface || !$operator->isActive()) {
+      throw new MigrateRefusal('forbidden');
+    }
+    // The migration services authorize and record this stored account.
+    $this->accountSwitcher->switchTo($operator);
+    try {
+      return $this->dispatchAuthority($options);
+    }
+    finally {
+      $this->accountSwitcher->switchBack();
+    }
+  }
+
+  /**
+   * Runs the requested authority operation under the current Drupal account.
+   */
+  private function dispatchAuthority(array $options): int {
     $domain = (string) $options['domain'];
     $set = (string) $options['set'];
     $execute = $this->flag($options['execute']);
