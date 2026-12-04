@@ -105,7 +105,7 @@ final class ConsoleApplication {
    * Normalizes failures without exposing exception details or guessing success.
    */
   public function run(Request $request, callable $action, bool $mutation = FALSE): array {
-    $response = $this->transport->respond(function () use ($request, $action, $mutation): array {
+    return $this->transport->execute(function () use ($request, $action, $mutation): array {
       if ($mutation && !$request->isMethod('POST')) {
         throw new Refusal('not_found');
       }
@@ -114,8 +114,7 @@ final class ConsoleApplication {
         return ['outcome' => 'refused', 'reason' => 'rate_limited'];
       }
       return $action();
-    }, FALSE, $mutation);
-    return json_decode($response->getContent(), TRUE, 32, JSON_THROW_ON_ERROR);
+    }, $mutation);
   }
 
 }

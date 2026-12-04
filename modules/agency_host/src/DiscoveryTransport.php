@@ -56,26 +56,35 @@ final class DiscoveryTransport {
    * Executes one adapter call and maps only stable public outcomes.
    */
   public function respond(callable $action, bool $participant = FALSE, bool $mutation = FALSE): JsonResponse {
+    $payload = $this->execute($action, $mutation);
+    $status = $this->status($payload, $participant);
+    return $this->response($payload, $status);
+  }
+
+  /**
+   * Normalizes failures for the server-side coordinator console.
+   *
+   * JSON routes must use respond() to apply the public refusal contract.
+   *
+   * @internal
+   */
+  public function execute(callable $action, bool $mutation): array {
     try {
       $payload = $action();
       if (!is_array($payload)) {
         throw new \UnexpectedValueException();
       }
-      $status = $this->status($payload, $participant);
+      return $payload;
     }
     catch (BadRequestHttpException) {
-      $payload = ['outcome' => 'refused', 'reason' => 'invalid'];
-      $status = 400;
+      return ['outcome' => 'refused', 'reason' => 'invalid'];
     }
     catch (Refusal $refusal) {
-      $payload = ['outcome' => 'refused', 'reason' => $refusal->reason];
-      $status = $this->status($payload, $participant);
+      return ['outcome' => 'refused', 'reason' => $refusal->reason];
     }
     catch (\Throwable) {
-      $payload = $mutation ? ['outcome' => 'uncertain'] : ['outcome' => 'refused', 'reason' => 'unavailable'];
-      $status = 503;
+      return $mutation ? ['outcome' => 'uncertain'] : ['outcome' => 'refused', 'reason' => 'unavailable'];
     }
-    return $this->response($payload, $status);
   }
 
   /**
