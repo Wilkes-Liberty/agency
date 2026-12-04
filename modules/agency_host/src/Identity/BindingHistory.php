@@ -13,6 +13,7 @@ use Drupal\Core\Database\IntegrityConstraintViolationException;
 use Drupal\Core\Database\StatementInterface;
 use Drupal\Core\Database\Statement\FetchAs;
 use Drupal\agency_host\HostSettings;
+use Drupal\agency_host\TransactionSupport;
 use Drupal\Core\Extension\ModuleHandlerInterface;
 use Drupal\Core\Site\Settings;
 use Drupal\Core\Update\UpdateHookRegistry;
@@ -21,6 +22,9 @@ use Drupal\Core\Update\UpdateHookRegistry;
  * Sticky host revocations and separately qualified identity-history coverage.
  */
 final class BindingHistory implements BindingHistoryInterface {
+
+  private const REVIEWED_LEGACY_SCHEMA = 10003;
+  private const REVIEWED_RETIREMENT_HOST_SCHEMA = 10003;
 
   private const REVIEWED_WRITERS = [
     [
@@ -88,6 +92,13 @@ final class BindingHistory implements BindingHistoryInterface {
    * Binds coverage to reviewed source, schema state and provider settings.
    */
   public function fingerprint(bool $includeMappings = TRUE): string {
+    return $this->readFingerprint($includeMappings);
+  }
+
+  /**
+   * Reconstructs the one reviewed former schema slot for retirement checks.
+   */
+  private function readFingerprint(bool $includeMappings, bool $beforeRetirement = FALSE): string {
     $versions = [];
     foreach (['drupal/externalauth' => '2.0.15', 'drupal/openid_connect' => '3.0.0-alpha9'] as $package => $reviewed) {
       $actual = InstalledVersions::getReference($package);
@@ -123,6 +134,9 @@ final class BindingHistory implements BindingHistoryInterface {
         $schema = 10001;
       }
       $schemas[$module] = [$enabled, $schema];
+    }
+    if ($beforeRetirement) {
+      $schemas['chronicle_agency'] = [TRUE, self::REVIEWED_LEGACY_SCHEMA];
     }
     $providers = [];
     foreach ($this->providers() as $provider) {
@@ -168,6 +182,76 @@ final class BindingHistory implements BindingHistoryInterface {
       $providers,
       $mappings,
     ], JSON_THROW_ON_ERROR));
+  }
+
+  /**
+   * Preserves qualified history across removal of the reviewed schema slot.
+   *
+   * A preview binds the same complete fingerprint inputs as runtime access.
+   * Applying its digest changes one fingerprint and preserves the epoch.
+   */
+  public function reconcileRetiredAdapter(?string $approvedPlan = NULL): array {
+    if ($this->database->inTransaction() || $this->database->driver() !== 'pgsql') {
+      throw new IdentityDirectoryUnavailable('Binding retirement fence is unavailable.');
+    }
+    $transaction = $this->database->startTransaction();
+    try {
+      // Freeze tracked and direct mapping writes before reading authority. A
+      // busy writer must finish before this separately reviewed operation.
+      foreach ([
+        'agency_host_binding_mutex' => 'EXCLUSIVE',
+        'authmap' => 'SHARE ROW EXCLUSIVE',
+        'config' => 'SHARE',
+        'key_value' => 'SHARE',
+        'agency_host_binding_history' => 'SHARE',
+        'agency_host_binding_association' => 'SHARE',
+        'agency_host_binding_coverage' => 'SHARE ROW EXCLUSIVE',
+        'agency_host_binding_invalid' => 'SHARE',
+        'agency_host_binding_guard' => 'SHARE',
+      ] as $table => $mode) {
+        $this->database->query('LOCK TABLE {' . $table . '} IN ' . $mode . ' MODE NOWAIT');
+      }
+      $extensions = $this->activeConfig->read('core.extension')['module'] ?? [];
+      if (isset($extensions['chronicle_agency']) || $this->modules->moduleExists('chronicle_agency')
+        || $this->updates->getInstalledVersion('chronicle_agency') !== UpdateHookRegistry::SCHEMA_UNINSTALLED
+        || !isset($extensions['agency_host']) || $this->updates->getInstalledVersion('agency_host') !== self::REVIEWED_RETIREMENT_HOST_SCHEMA
+        || ($this->activeConfig->read('agency_host.settings')['enabled'] ?? NULL) !== FALSE
+        || $this->config->reset('agency_host.settings')->get('agency_host.settings')->get('enabled') !== FALSE
+        || $this->tokenName() !== 'agency_host.identity_tokens') {
+        throw new IdentityDirectoryUnavailable('Binding retirement context is unavailable.');
+      }
+      $covered = $this->fetchAssociative($this->database->select('agency_host_binding_coverage', 'c')
+        ->fields('c')->condition('qualified', 1)->execute());
+      $scope = $this->scope();
+      if (count($covered) !== 1 || $covered[0]['scope'] !== $scope || $this->latch->invalidated($covered[0]['epoch'])) {
+        throw new IdentityDirectoryUnavailable('Binding retirement requires current qualified history.');
+      }
+      $coverage = $covered[0];
+      $previous = $this->readFingerprint(TRUE, TRUE);
+      $current = $this->fingerprint();
+      $alreadyCurrent = hash_equals($coverage['fingerprint'], $current);
+      $plan = hash('sha256', json_encode(['retire-binding-adapter-v1', $scope, $coverage['epoch'], $previous, $current], JSON_THROW_ON_ERROR));
+      if ((!$alreadyCurrent && !hash_equals($coverage['fingerprint'], $previous))
+        || ($approvedPlan !== NULL && !hash_equals($plan, $approvedPlan))) {
+        throw new IdentityDirectoryUnavailable('Binding retirement approval or authority changed.');
+      }
+      $outcome = $alreadyCurrent ? 'already_current' : 'ready';
+      if ($approvedPlan !== NULL && !$alreadyCurrent) {
+        $updated = $this->database->update('agency_host_binding_coverage')->fields(['fingerprint' => $current])
+          ->condition('scope', $scope)->condition('epoch', $coverage['epoch'])->condition('qualified', 1)
+          ->condition('fingerprint', $previous)->execute();
+        if ($updated !== 1) {
+          throw new IdentityDirectoryUnavailable('Binding retirement coverage changed.');
+        }
+        $outcome = 'reconciled';
+      }
+      TransactionSupport::commit($transaction);
+      return ['outcome' => $outcome, 'plan_sha256' => $plan, 'activation_performed' => FALSE];
+    }
+    catch (\Throwable $error) {
+      $transaction?->rollBack();
+      throw $error;
+    }
   }
 
   /**

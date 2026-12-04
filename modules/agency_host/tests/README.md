@@ -273,10 +273,9 @@ A production qualification must be a separately reviewed migration under a write
 freeze. It must reconcile **all** covered Externalauth mappings, including orphan
 UIDs, and establish authoritative pre-bootstrap revocation coverage or a provably
 new identity origin. An empty current table is not evidence that a subject was
-never bound. No production qualification command or convenience boolean is
-provided in this slice. Synthetic seed qualification is confined to the hidden
-test module and a fresh isolated database. Real production qualification remains
-blocked on that reviewed migration and history evidence.
+never bound. Synthetic seed qualification is confined to the hidden test module
+and a fresh isolated database. Initial qualification of retained history requires
+reviewed migration and authoritative history evidence.
 
 Qualification binds exact reviewed mutation-source hashes, dependency references,
 installed schema state, issuer/version, provider authority endpoints, the HMAC key
@@ -287,6 +286,27 @@ ordinary linking never resets an invalidated epoch. Arbitrary privileged databas
 writes that change and restore state wholly between observations are unsupported;
 the fence detects observed drift and serializes writes during authority decisions,
 it is not a database-administrator tamper log.
+
+### Retiring the former Discovery adapter
+
+After reviewing the schema migration, disable Discovery and freeze identity
+writers through the retirement and verification. Confirm that the old adapter
+has reached schema 10003, custody and token configuration are owned by Agency
+Host, and the existing binding epoch is qualified. Remove the old adapter under
+the same freeze. From the local deployment account running as root, run
+
+```bash
+drush agency:binding-retirement
+```
+
+Review the returned plan digest before applying it with
+`--approve=<plan_sha256>`. The tool freezes the relevant PostgreSQL writers and
+checks that the only difference from the stored fingerprint is the removal of
+the reviewed schema slot. It updates one fingerprint, preserving the epoch,
+provenance, mappings and revocations. An unresolved verification guard, invalid
+epoch, stale plan, or any other fingerprint difference prevents reconciliation.
+Verify current readiness before ending the freeze. Participant entry remains
+controlled by its separate activation decision.
 
 The PostgreSQL suite uses actual independent connections for outer-rollback
 persistence, failed invalidation INSERTs, and conflicting covered/raw authmap

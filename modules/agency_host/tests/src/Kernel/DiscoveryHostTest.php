@@ -590,6 +590,56 @@ final class DiscoveryHostTest extends KernelTestBase {
   }
 
   /**
+   * A saved plan preserves the same epoch only for the retired schema slot.
+   */
+  public function testLegacyAdapterRetirementPreservesRevocations(): void {
+    $database = $this->container->get('database');
+    if ($database->getConnectionOptions()['driver'] !== 'pgsql') {
+      $this->markTestSkipped('Requires the PostgreSQL binding-writer fence.');
+    }
+    $history = $this->container->get('agency_host.binding_history');
+    $updates = $this->container->get('update.update_hook_registry');
+    $modules = $this->container->get('module_handler');
+    $installed = $modules->getModuleList();
+    $modules->setModuleList($installed + ['chronicle_agency' => $installed['agency_host']]);
+    $this->config('agency_host.settings')->set('enabled', FALSE)->save();
+    $database->update('agency_host_binding_coverage')->fields(['fingerprint' => $history->fingerprint()])->execute();
+    $history->observe('retired-subject', 42, 'openid_connect.client_portal', TRUE);
+    $before = $database->select('agency_host_binding_coverage', 'c')->fields('c')->execute()->fetchAssoc();
+    $this->assertTrue($history->qualificationReady());
+
+    $modules->setModuleList($installed);
+    $updates->deleteInstalledVersion('chronicle_agency');
+    $this->assertFalse($history->qualificationReady());
+    $plan = $history->reconcileRetiredAdapter();
+    $this->assertSame('ready', $plan['outcome']);
+    $this->assertFalse($history->qualificationReady());
+
+    $tokens = $this->config('agency_host.identity_tokens');
+    $tokens->set('paladin_audience', 'changed-authority')->save();
+    try {
+      $history->reconcileRetiredAdapter($plan['plan_sha256']);
+      $this->fail('Retirement absorbed a changed identity authority.');
+    }
+    catch (IdentityDirectoryUnavailable) {
+      $this->assertSame($before, $database->select('agency_host_binding_coverage', 'c')->fields('c')->execute()->fetchAssoc());
+    }
+    $tokens->set('paladin_audience', 'synthetic-agency')->save();
+
+    $this->assertSame('reconciled', $history->reconcileRetiredAdapter($plan['plan_sha256'])['outcome']);
+    $expected = $before;
+    $expected['fingerprint'] = $history->fingerprint();
+    $this->assertSame($expected, $database->select('agency_host_binding_coverage', 'c')->fields('c')->execute()->fetchAssoc());
+    $this->assertSame('already_current', $history->reconcileRetiredAdapter($plan['plan_sha256'])['outcome']);
+    $this->assertFalse($this->config('agency_host.settings')->get('enabled'));
+    $this->assertFalse($history->authorize('retired-subject', static fn(): bool => TRUE));
+
+    $this->container->get('agency_host.qualification_latch')->invalidate($before['epoch']);
+    $this->expectException(IdentityDirectoryUnavailable::class);
+    $history->reconcileRetiredAdapter($plan['plan_sha256']);
+  }
+
+  /**
    * A pinned synthetic initial origin is separate from all old retained history.
    */
   private function cleanOriginQualification(bool $invalidateOld = TRUE): array {
