@@ -99,8 +99,10 @@ final class DiscoveryTransport {
       return 200;
     }
     $reason = is_string($payload['reason'] ?? NULL) ? $payload['reason'] : 'unavailable';
-    if ($participant && $reason === 'not_found') {
+    if (in_array($reason, ['contact_refused', 'identity_not_found'], TRUE)
+      || ($participant && $reason === 'not_found')) {
       $payload = ['outcome' => 'refused', 'reason' => 'not_found'];
+      return 404;
     }
     return match ($reason) {
       'not_found', 'invitation_closed' => 404,
@@ -110,7 +112,6 @@ final class DiscoveryTransport {
       'identity_unavailable', 'policy_unavailable', 'recording_unavailable', 'unavailable' => 503,
       'method_not_allowed' => 405,
       'rate_limited' => 429,
-      'contact_refused', 'identity_not_found' => 422,
       default => 400,
     };
   }

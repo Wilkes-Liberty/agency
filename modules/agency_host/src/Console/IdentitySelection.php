@@ -34,7 +34,7 @@ final class IdentitySelection {
   public function find(string $email): array {
     $contact = ['kind' => 'email', 'value' => trim($email)];
     if (!$this->identity->mayContact($contact)) {
-      return ['outcome' => 'refused', 'reason' => 'contact_refused'];
+      return ['outcome' => 'none'];
     }
     if (!$this->transport->allow('console_lookup', (string) $this->account->id(), 20)) {
       return ['outcome' => 'refused', 'reason' => 'rate_limited'];

@@ -63,4 +63,22 @@ final class DiscoveryTransportTest extends UnitTestCase {
     $this->assertSame(['outcome' => 'refused', 'reason' => 'invalid'], json_decode($response->getContent(), TRUE));
   }
 
+  /**
+   * Private contact and identity refusals use the missing-record response.
+   */
+  public function testPrivateRefusalsUseMissingRecordResponse(): void {
+    $transport = new DiscoveryTransport($this->createMock(FloodInterface::class));
+    $missing = $transport->respond(static fn(): array => ['outcome' => 'refused', 'reason' => 'not_found']);
+    foreach (['contact_refused', 'identity_not_found'] as $reason) {
+      $refused = $transport->respond(static fn(): array => [
+        'outcome' => 'refused',
+        'reason' => $reason,
+        'selection' => ['id' => 'synthetic'],
+      ]);
+      $this->assertSame(404, $refused->getStatusCode());
+      $this->assertSame($missing->getContent(), $refused->getContent());
+      $this->assertTrue($refused->headers->hasCacheControlDirective('no-store'));
+    }
+  }
+
 }
