@@ -4666,7 +4666,9 @@ final class DiscoveryHostTest extends KernelTestBase {
     $this->assertSame('not_found', $this->payload($controller->start($request))['reason']);
     $this->assertSame(0, $this->lookups);
     $this->session($request);
-    $this->assertSame('identity_not_found', $this->payload($controller->start($request))['reason']);
+    $missing = $controller->start($request);
+    $this->assertSame(404, $missing->getStatusCode());
+    $this->assertSame(['outcome' => 'refused', 'reason' => 'not_found'], $this->payload($missing));
     $this->outage = TRUE;
     $this->assertSame('identity_unavailable', $this->payload($controller->start($request))['reason']);
   }
@@ -4679,6 +4681,14 @@ final class DiscoveryHostTest extends KernelTestBase {
     $this->assertTrue($identity->mayContact(['kind' => 'email', 'value' => 'person@example.test']));
     $this->assertFalse($identity->mayContact(['kind' => 'email', 'value' => 'not-an-email']));
     $this->assertFalse($identity->mayContact(['kind' => 'url', 'value' => 'https://example.test']));
+    $selection = $this->container->get('agency_host.console_selection');
+    $this->assertSame(['outcome' => 'none'], $selection->find('not-an-email'));
+    $flood = $this->container->get('flood');
+    $key = hash('sha256', (string) $this->container->get('current_user')->id());
+    for ($slot = 0; $slot < 20; $slot++) {
+      $flood->register('agency_host.console_lookup', 60, $key);
+    }
+    $this->assertSame(['outcome' => 'refused', 'reason' => 'rate_limited'], $selection->find('not-an-email'));
   }
 
   /**
