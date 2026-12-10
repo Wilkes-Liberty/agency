@@ -29,6 +29,7 @@ final class TimeRecords {
   use TimeTimers;
   use TimeWeeks;
   use TimeInvoices;
+  use TimeStatementReads;
 
   public const TYPES = [
     'agency_engagement', 'agency_assignment', 'agency_time_entry',
@@ -489,6 +490,7 @@ final class TimeRecords {
           'entry_revisions' => json_encode($pins, JSON_THROW_ON_ERROR),
           'engagement_uuids' => json_encode(array_values($works), JSON_THROW_ON_ERROR),
         ]), $actor, 'statement_issued');
+        $this->indexStatement($this->load('agency_statement', $receipt['id'], $actor));
         $this->captureDocument($actor, 'statement', $receipt, $body, $organization, array_values($workSources), $entrySources);
         return $receipt;
       });
@@ -503,8 +505,11 @@ final class TimeRecords {
       $this->serialize();
       $record = $this->load('agency_statement', $id, $actor);
       $this->statementAuthority($record, $actor);
-      $this->assertTimeFields($record, ['id', 'uuid', 'revision_id', 'body'], $actor);
-      $result = $this->receipt($record) + ['body' => json_decode($record->get('body')->value, TRUE, 32, JSON_THROW_ON_ERROR)];
+      $this->assertTimeFields($record, ['id', 'uuid', 'revision_id', 'body', 'created'], $actor);
+      $result = $this->receipt($record) + [
+        'created' => (int) $record->get('created')->value,
+        'body' => json_decode($record->get('body')->value, TRUE, 32, JSON_THROW_ON_ERROR),
+      ];
       $this->statementAuthority($record, $actor);
       $this->sameActor($actor, 'publish');
       return $result;
@@ -538,6 +543,7 @@ final class TimeRecords {
    * A stored snapshot is not a grant to any current engagement or client.
    */
   private function statementAuthority(TimeRecord $record, TimeActor $actor): void {
+    $this->checkStatementMembership($record);
     $organization = $record->get('organization_uuid')->value;
     $this->environment->organization($actor->tenant, $organization);
     $works = json_decode($record->get('engagement_uuids')->value, TRUE, 8, JSON_THROW_ON_ERROR);
@@ -663,6 +669,7 @@ final class TimeRecords {
     $this->retainedChecks = [];
     $this->retainedActors = [];
     $this->invoiceClaimChecks = [];
+    $this->statementMembershipChecks = [];
     try {
       return CurrentReadScope::run($this->database, function () use ($operation): array {
         $result = $operation();
@@ -678,6 +685,7 @@ final class TimeRecords {
           $this->assertTimeFields($record, $names, $actor, $operation, FALSE);
         }
         $this->assertInvoiceClaimChecks();
+        $this->assertStatementMembershipChecks();
         foreach ($this->written as [$type, $id, $revision, $snapshot]) {
           if ($this->stored($type, $id, $revision) !== $snapshot) {
             throw new ConflictHttpException('Time records changed during required evidence.');
@@ -702,6 +710,7 @@ final class TimeRecords {
       $this->retainedChecks = [];
       $this->retainedActors = [];
       $this->invoiceClaimChecks = [];
+      $this->statementMembershipChecks = [];
     }
   }
 

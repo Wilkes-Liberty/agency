@@ -205,11 +205,12 @@ trait TimeInvoices {
   private function invoiceProjection(TimeRecord $record, TimeActor $actor): array {
     $this->assertTimeFields($record, [
       'id', 'uuid', 'revision_id', 'status', 'organization_uuid', 'engagement_uuid',
-      'engagement_revision', 'body', 'entry_revisions', 'supersedes_uuid',
+      'engagement_revision', 'body', 'entry_revisions', 'supersedes_uuid', 'created',
     ], $actor);
     $work = $this->byUuid('agency_engagement', $record->get('engagement_uuid')->value, $actor);
     $this->assertTimeFields($work, ['id'], $actor);
     $result = $this->receipt($record) + [
+      'created' => (int) $record->get('created')->value,
       'status' => $record->get('status')->value,
       'engagement' => (int) $work->id(),
       'engagement_revision' => (int) $record->get('engagement_revision')->value,

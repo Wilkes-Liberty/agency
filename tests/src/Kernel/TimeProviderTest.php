@@ -467,6 +467,10 @@ final class TimeProviderTest extends KernelTestBase {
     $this->refuses(fn() => $commands->issueStatement('statement-key-001', $statementPins, 60, 'budget'), ConflictHttpException::class);
     $environment->mutatePresentationSource = FALSE;
     self::assertSame(0, (int) $db->select('time_proof_presentation', 'p')->countQuery()->execute()->fetchField());
+    $environment->mutateStatementMembership = TRUE;
+    $this->refuses(fn() => $commands->issueStatement('statement-key-001', $statementPins, 60, 'budget'), ConflictHttpException::class);
+    $environment->mutateStatementMembership = FALSE;
+    self::assertSame(0, (int) $db->select('agency_time_statement_work', 'm')->countQuery()->execute()->fetchField());
     $statement = $commands->issueStatement('statement-key-001', $statementPins, 60, 'budget');
     $captures = $environment->captures;
     self::assertSame($statement, $commands->issueStatement('statement-key-001', $statementPins, 60, 'budget'));
@@ -482,6 +486,18 @@ final class TimeProviderTest extends KernelTestBase {
     self::assertSame($captures, $environment->captures);
     $db->insert('time_proof_presentation')->fields($presentation)->execute();
     $snapshot = $commands->readStatement($statement['id']);
+    self::assertSame($statement['id'], $commands->listStatements($clientWork['id'])[0]['id']);
+    self::assertSame([], $commands->listStatements($clientWork['id'], $statement['id']));
+    $members = $db->select('agency_time_statement_work', 'm')->fields('m')->execute()->fetchAll();
+    $db->delete('agency_time_statement_work')->execute();
+    $this->refuses(fn() => $commands->readStatement($statement['id']), ConflictHttpException::class);
+    foreach ($members as $member) {
+      $db->insert('agency_time_statement_work')->fields((array) $member)->execute();
+    }
+    $oldOrganization = $db->select('agency_engagement', 'e')->fields('e', ['organization_uuid'])->condition('id', $clientWork['id'])->execute()->fetchField();
+    $db->update('agency_engagement')->fields(['organization_uuid' => '99999999-9999-4999-8999-999999999999'])->condition('id', $clientWork['id'])->execute();
+    $this->refuses(fn() => $commands->listStatements($clientWork['id']), AccessDeniedHttpException::class);
+    $db->update('agency_engagement')->fields(['organization_uuid' => $oldOrganization])->condition('id', $clientWork['id'])->execute();
     self::assertSame(61, $snapshot['body']['used_seconds']);
     self::assertSame(-1, $snapshot['body']['remaining_seconds']);
     self::assertStringNotContainsString('Private source prose', json_encode($snapshot, JSON_THROW_ON_ERROR));
@@ -1150,6 +1166,11 @@ final class TimeProviderEnvironment implements TimeEnvironmentInterface, TimeCom
   public bool $mutateInvoiceClaim = FALSE;
 
   /**
+   * Simulates a callback dropping the required statement membership.
+   */
+  public bool $mutateStatementMembership = FALSE;
+
+  /**
    * {@inheritdoc}
    */
   public function captureDocument(TimeActor $actor, string $kind, array $receipt, array $snapshot, array $sources): void {
@@ -1163,6 +1184,9 @@ final class TimeProviderEnvironment implements TimeEnvironmentInterface, TimeCom
     ])->execute();
     if ($this->failPresentation) {
       throw new TimeProviderEvidenceFailure('Required presentation is unavailable.');
+    }
+    if ($this->mutateStatementMembership && $kind === 'statement') {
+      $this->database->delete('agency_time_statement_work')->condition('statement_uuid', $receipt['uuid'])->execute();
     }
     if ($this->mutateInvoiceClaim && $kind === 'invoice') {
       $this->database->update('agency_time_invoice_claim')->fields(['invoice_uuid' => '99999999-9999-4999-8999-999999999999'])
