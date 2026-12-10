@@ -1,0 +1,360 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Drupal\agency_engagement;
+
+use Drupal\agency_engagement\Entity\TimeRecord;
+use Drupal\Core\Database\Query\SelectInterface;
+use Drupal\Core\Entity\RevisionableStorageInterface;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
+
+/**
+ * Bounded native projections keep current authority separate from history.
+ */
+trait TimeReads {
+
+  /**
+   * Explicit fields only: never serialize linked entities or private internals.
+   */
+  private const READ_FIELDS = [
+    'agency_engagement' => [
+      'organization_uuid', 'status', 'title', 'commercial_kind',
+      'commercial_state', 'default_billable',
+    ],
+    'agency_assignment' => ['engagement_uuid', 'person_uuid', 'capability', 'status'],
+    'agency_time_entry' => [
+      'assignment_uuid', 'person_uuid', 'status', 'seconds', 'billable',
+      'entry_date', 'timezone', 'input_mode', 'started_at', 'ended_at',
+      'note', 'public_summary', 'task_label',
+    ],
+    'agency_time_submission' => [
+      'assignment_uuid', 'person_uuid', 'status', 'period_start', 'period_end',
+      'entry_revisions', 'reviewer_uuid', 'reviewed_at',
+    ],
+    'agency_time_session' => ['assignment_uuid', 'person_uuid', 'status', 'started_at', 'ended_at', 'entry_uuid'],
+  ];
+
+  /**
+   * Reads an inspected work version under explicit current scope.
+   */
+  public function readEngagement(int $id, ?int $revision = NULL, string $scope = 'coordinate'): array {
+    return $this->timeRead($this->readPermission($scope), function (TimeActor $actor) use ($id, $revision, $scope): array {
+      $current = $this->workForRead($id, $actor, $scope);
+      return $this->timeProjection($this->readRevision($current, $revision));
+    });
+  }
+
+  /**
+   * Lists only same-tenant work admitted by the requested current scope.
+   */
+  public function listEngagements(int $after = 0, int $limit = 50, string $scope = 'coordinate'): array {
+    $this->readPage($after, $limit);
+    return $this->timeRead($this->readPermission($scope), function (TimeActor $actor) use ($after, $limit, $scope): array {
+      $query = $this->database->select('agency_engagement', 'w')->fields('w', ['id'])
+        ->condition('w.tenant_uuid', $actor->tenant);
+      if ($scope !== 'coordinate') {
+        $query->innerJoin('agency_assignment', 'a', 'a.engagement_uuid = w.uuid AND a.tenant_uuid = w.tenant_uuid');
+        $query->condition('a.person_uuid', $actor->person)->condition('a.capability', $scope)
+          ->condition('a.status', 'accepted')->condition('w.status', 'active')->distinct();
+      }
+      $result = [];
+      foreach ($this->pageIds($query, 'w', $after, $limit) as $id) {
+        $result[] = $this->timeProjection($this->workForRead($id, $actor, $scope));
+      }
+      return $result;
+    });
+  }
+
+  /**
+   * Coordinators or the intended current person may inspect assignment history.
+   */
+  public function readAssignment(int $id, ?int $revision = NULL, string $scope = 'coordinate'): array {
+    return $this->timeRead($this->readPermission($scope), function (TimeActor $actor) use ($id, $revision, $scope): array {
+      $current = $this->assignmentForRead($id, $actor, $scope);
+      return $this->timeProjection($this->readRevision($current, $revision));
+    });
+  }
+
+  /**
+   * Bounded own offers do not imply accepted recording or review capability.
+   */
+  public function listAssignments(int $engagement, ?string $capability = NULL, int $after = 0, int $limit = 50, string $scope = 'coordinate'): array {
+    $this->readPage($after, $limit);
+    if ($capability !== NULL && !in_array($capability, ['contributor', 'reviewer'], TRUE)) {
+      throw new \InvalidArgumentException('Unknown assignment capability.');
+    }
+    return $this->timeRead($this->readPermission($scope), function (TimeActor $actor) use ($engagement, $capability, $after, $limit, $scope): array {
+      $work = $this->load('agency_engagement', $engagement, $actor);
+      $query = $this->database->select('agency_assignment', 'a')->fields('a', ['id'])
+        ->condition('a.tenant_uuid', $actor->tenant)->condition('a.engagement_uuid', $work->uuid());
+      if ($capability !== NULL) {
+        $query->condition('a.capability', $capability);
+      }
+      if ($scope !== 'coordinate') {
+        $query->condition('a.person_uuid', $actor->person)->condition('a.capability', $scope)
+          ->condition('a.status', ['offered', 'accepted'], 'IN');
+        $admission = clone $query;
+        if (!(int) $admission->countQuery()->execute()->fetchField()) {
+          throw new AccessDeniedHttpException();
+        }
+      }
+      $result = [];
+      foreach ($this->pageIds($query, 'a', $after, $limit) as $id) {
+        $result[] = $this->timeProjection($this->assignmentForRead($id, $actor, $scope));
+      }
+      return $result;
+    });
+  }
+
+  /**
+   * Historical submission pins retain current own or assigned-reviewer access.
+   */
+  public function readSubmission(int $id, ?int $revision = NULL, bool $review = FALSE): array {
+    return $this->timeRead($review ? 'review' : 'record', function (TimeActor $actor) use ($id, $revision, $review): array {
+      $current = $this->submissionForRead($id, $actor, $review);
+      return $this->submissionProjection($this->readRevision($current, $revision), $actor);
+    });
+  }
+
+  /**
+   * Lists submissions under own or explicit engagement reviewer assignments.
+   */
+  public function listSubmissions(?int $engagement = NULL, bool $review = FALSE, int $after = 0, int $limit = 50): array {
+    $this->readPage($after, $limit);
+    return $this->timeRead($review ? 'review' : 'record', function (TimeActor $actor) use ($engagement, $review, $after, $limit): array {
+      $query = $this->database->select('agency_time_submission', 's')->fields('s', ['id'])
+        ->condition('s.tenant_uuid', $actor->tenant);
+      $query->innerJoin('agency_assignment', 'a', 'a.uuid = s.assignment_uuid AND a.tenant_uuid = s.tenant_uuid AND a.person_uuid = s.person_uuid');
+      $query->innerJoin('agency_engagement', 'w', 'w.uuid = a.engagement_uuid AND w.tenant_uuid = a.tenant_uuid');
+      $query->condition('w.status', 'active')->condition('a.capability', 'contributor');
+      if ($engagement !== NULL) {
+        $work = $this->workForRead($engagement, $actor, $review ? 'reviewer' : 'contributor');
+        $query->condition('w.uuid', $work->uuid());
+      }
+      if ($review) {
+        $query->innerJoin('agency_assignment', 'r', 'r.engagement_uuid = w.uuid AND r.tenant_uuid = w.tenant_uuid');
+        $query->condition('r.person_uuid', $actor->person)->condition('r.capability', 'reviewer')
+          ->condition('r.status', 'accepted')->condition('s.person_uuid', $actor->person, '<>')->distinct();
+      }
+      else {
+        $query->condition('s.person_uuid', $actor->person)->condition('a.status', 'accepted');
+      }
+      $result = [];
+      foreach ($this->pageIds($query, 's', $after, $limit) as $id) {
+        $result[] = $this->submissionProjection($this->submissionForRead($id, $actor, $review), $actor);
+      }
+      return $result;
+    });
+  }
+
+  /**
+   * Returns the own open timer, or an explicit retained timer when selected.
+   */
+  public function readOwnTimer(?int $id = NULL): ?array {
+    $result = $this->timeRead('record', function (TimeActor $actor) use ($id): array {
+      if ($id === NULL) {
+        $ids = $this->ownTimerQuery($actor)->condition('s.status', 'open')->range(0, 2)->execute()->fetchCol();
+        if (count($ids) > 1) {
+          throw new ConflictHttpException('Multiple current timers require recovery.');
+        }
+        if (!$ids) {
+          return [];
+        }
+        $id = (int) reset($ids);
+      }
+      return [$this->timeProjection($this->ownTimer($id, $actor))];
+    });
+    return $result[0] ?? NULL;
+  }
+
+  /**
+   * Retained closed and void timers remain bounded and assignment-protected.
+   */
+  public function listOwnTimers(int $after = 0, int $limit = 50): array {
+    $this->readPage($after, $limit);
+    return $this->timeRead('record', function (TimeActor $actor) use ($after, $limit): array {
+      $result = [];
+      foreach ($this->pageIds($this->ownTimerQuery($actor), 's', $after, $limit) as $id) {
+        $result[] = $this->timeProjection($this->ownTimer($id, $actor));
+      }
+      return $result;
+    });
+  }
+
+  /**
+   * Keeps installation authority before the native mutex in one owned scope.
+   */
+  private function timeRead(string $permission, \Closure $read): array {
+    return $this->scope(function () use ($permission, $read): array {
+      $actor = $this->environment->actor($permission);
+      $this->serialize();
+      $result = $read($actor);
+      $this->sameActor($actor, $permission);
+      return $result;
+    });
+  }
+
+  /**
+   * Read scopes are explicit; absence of one permission never selects another.
+   */
+  private function readPermission(string $scope): string {
+    return match ($scope) {
+      'coordinate' => 'coordinate',
+      'contributor' => 'record',
+      'reviewer' => 'review',
+      default => throw new \InvalidArgumentException('Unknown time read scope.'),
+    };
+  }
+
+  /**
+   * Current assignments, not historical links, authorize an assigned work read.
+   */
+  private function workForRead(int $id, TimeActor $actor, string $scope): TimeRecord {
+    $work = $this->load('agency_engagement', $id, $actor);
+    if ($scope !== 'coordinate') {
+      $ids = $this->entities->getStorage('agency_assignment')->getQuery()->accessCheck(FALSE)
+        ->condition('tenant_uuid', $actor->tenant)->condition('engagement_uuid', $work->uuid())
+        ->condition('person_uuid', $actor->person)->condition('capability', $scope)
+        ->condition('status', 'accepted')->range(0, 2)->execute();
+      if (count($ids) !== 1) {
+        throw new AccessDeniedHttpException();
+      }
+      $this->assignment((int) reset($ids), $actor, $scope);
+    }
+    return $work;
+  }
+
+  /**
+   * Own offers may be inspected but cannot confer recording/review authority.
+   */
+  private function assignmentForRead(int $id, TimeActor $actor, string $scope): TimeRecord {
+    $assignment = $this->load('agency_assignment', $id, $actor);
+    $this->workForAssignment($assignment, $actor);
+    if ($scope !== 'coordinate') {
+      if ($assignment->get('person_uuid')->value !== $actor->person || $assignment->get('capability')->value !== $scope
+        || !in_array($assignment->get('status')->value, ['offered', 'accepted'], TRUE)) {
+        throw new AccessDeniedHttpException();
+      }
+      $this->environment->person($actor->tenant, $actor->person, $scope);
+    }
+    return $assignment;
+  }
+
+  /**
+   * Own submission history needs the current accepted contributor assignment.
+   */
+  private function submissionForRead(int $id, TimeActor $actor, bool $review): TimeRecord {
+    if ($review) {
+      return $this->reviewable($id, $actor);
+    }
+    $submission = $this->load('agency_time_submission', $id, $actor);
+    if ($submission->get('person_uuid')->value !== $actor->person) {
+      throw new AccessDeniedHttpException();
+    }
+    $assignment = $this->byUuid('agency_assignment', $submission->get('assignment_uuid')->value, $actor);
+    $this->assignment((int) $assignment->id(), $actor, 'contributor');
+    return $submission;
+  }
+
+  /**
+   * Checks every retained member pin before disclosing submission lineage.
+   */
+  private function submissionProjection(TimeRecord $submission, TimeActor $actor): array {
+    $result = $this->timeProjection($submission);
+    $pins = $result['entry_revisions'];
+    if (!is_array($pins) || !array_is_list($pins) || !$pins || count($pins) > 100) {
+      throw new ConflictHttpException('Invalid retained submission pins.');
+    }
+    $seen = [];
+    foreach ($pins as $pin) {
+      if (!is_array($pin) || count($pin) !== 3 || array_diff(array_keys($pin), ['id', 'uuid', 'revision'])
+        || !is_int($pin['id'] ?? NULL) || !is_int($pin['revision'] ?? NULL)
+        || !is_string($pin['uuid'] ?? NULL) || isset($seen[$pin['id']])) {
+        throw new ConflictHttpException('Invalid retained submission pins.');
+      }
+      $seen[$pin['id']] = TRUE;
+      $current = $this->load('agency_time_entry', $pin['id'], $actor);
+      $entry = $this->readRevision($current, $pin['revision']);
+      if ($entry->uuid() !== $pin['uuid'] || $entry->get('status')->value !== 'submitted'
+        || $entry->get('person_uuid')->value !== $submission->get('person_uuid')->value
+        || $entry->get('assignment_uuid')->value !== $submission->get('assignment_uuid')->value) {
+        throw new ConflictHttpException('Submission member identity changed.');
+      }
+    }
+    return $result;
+  }
+
+  /**
+   * A historical version may not substitute another retained identity.
+   */
+  private function readRevision(TimeRecord $current, ?int $revision): TimeRecord {
+    if ($revision === NULL) {
+      return $current;
+    }
+    $storage = $this->entities->getStorage($current->getEntityTypeId());
+    if (!$storage instanceof RevisionableStorageInterface) {
+      throw new \LogicException('Private time revision storage is unavailable.');
+    }
+    $record = $revision > 0 ? $storage->loadRevision($revision) : NULL;
+    if (!$record instanceof TimeRecord || $record->id() !== $current->id() || $record->uuid() !== $current->uuid()
+      || $record->get('tenant_uuid')->value !== $current->get('tenant_uuid')->value) {
+      throw new AccessDeniedHttpException();
+    }
+    foreach (['person_uuid', 'assignment_uuid', 'engagement_uuid', 'capability'] as $field) {
+      if ($record->hasField($field) && $record->get($field)->value !== $current->get($field)->value) {
+        throw new AccessDeniedHttpException();
+      }
+    }
+    return $record;
+  }
+
+  /**
+   * Projects declared scalar fields without entity or account expansion.
+   */
+  private function timeProjection(TimeRecord $record): array {
+    $result = $this->receipt($record);
+    foreach (self::READ_FIELDS[$record->getEntityTypeId()] as $name) {
+      $field = $record->get($name);
+      $value = $field->value;
+      $result[$name] = match (TRUE) {
+        $value === NULL => NULL,
+        $name === 'entry_revisions' => json_decode($value, TRUE, 16, JSON_THROW_ON_ERROR),
+        in_array($field->getFieldDefinition()->getType(), ['integer', 'timestamp'], TRUE) => (int) $value,
+        $field->getFieldDefinition()->getType() === 'boolean' => (bool) $value,
+        default => (string) $value,
+      };
+    }
+    return $result;
+  }
+
+  /**
+   * Filters timers through current same-tenant contributor assignments.
+   */
+  private function ownTimerQuery(TimeActor $actor): SelectInterface {
+    $query = $this->database->select('agency_time_session', 's')->fields('s', ['id'])
+      ->condition('s.tenant_uuid', $actor->tenant)->condition('s.person_uuid', $actor->person);
+    $query->innerJoin('agency_assignment', 'a', 'a.uuid = s.assignment_uuid AND a.tenant_uuid = s.tenant_uuid AND a.person_uuid = s.person_uuid');
+    $query->innerJoin('agency_engagement', 'w', 'w.uuid = a.engagement_uuid AND w.tenant_uuid = a.tenant_uuid');
+    return $query->condition('a.capability', 'contributor')->condition('a.status', 'accepted')->condition('w.status', 'active');
+  }
+
+  /**
+   * Rejects unbounded cursors before reading any private records.
+   */
+  private function readPage(int $after, int $limit): void {
+    if ($after < 0 || $limit < 1 || $limit > 50) {
+      throw new \InvalidArgumentException('Use a nonnegative cursor and a limit from 1 to 50.');
+    }
+  }
+
+  /**
+   * Applies stable ID pagination after permission predicates, never before.
+   */
+  private function pageIds(SelectInterface $query, string $alias, int $after, int $limit): array {
+    return array_map('intval', $query->condition($alias . '.id', $after, '>')->orderBy($alias . '.id')
+      ->range(0, $limit)->execute()->fetchCol());
+  }
+
+}

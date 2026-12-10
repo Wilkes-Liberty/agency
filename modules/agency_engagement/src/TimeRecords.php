@@ -10,7 +10,6 @@ use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Component\Uuid\Uuid;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
-use Drupal\Core\Entity\RevisionableStorageInterface;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
@@ -20,6 +19,7 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 final class TimeRecords {
 
   use TimeDraftEdits;
+  use TimeReads;
 
   public const TYPES = [
     'agency_engagement', 'agency_assignment', 'agency_time_entry',
@@ -558,25 +558,8 @@ final class TimeRecords {
       $actor = $this->environment->actor('record');
       $this->serialize();
       $current = $this->ownEntry($id, $actor);
-      $record = $current;
-      if ($revision !== NULL) {
-        $storage = $this->entities->getStorage('agency_time_entry');
-        if (!$storage instanceof RevisionableStorageInterface) {
-          throw new \LogicException('Private time revision storage is unavailable.');
-        }
-        $record = $storage->loadRevision($revision);
-        if (!$record instanceof TimeRecord || (int) $record->id() !== $id) {
-          throw new AccessDeniedHttpException();
-        }
-        $this->written['history:' . $id . ':' . $revision] = [
-          'agency_time_entry', $id, $revision, $this->stored('agency_time_entry', $id, $revision),
-        ];
-      }
-      $result = $this->receipt($record) + [
-        'seconds' => (int) $record->get('seconds')->value,
-        'billable' => (bool) $record->get('billable')->value,
-        'note' => $record->get('note')->value,
-      ];
+      $record = $this->readRevision($current, $revision);
+      $result = $this->timeProjection($record);
       $this->sameActor($actor, 'record');
       $this->ownEntry($id, $actor);
       $this->sameActor($actor, 'record');
@@ -602,11 +585,7 @@ final class TimeRecords {
       $result = [];
       foreach ($ids as $id) {
         $record = $this->ownEntry((int) $id, $actor);
-        $result[] = $this->receipt($record) + [
-          'seconds' => (int) $record->get('seconds')->value,
-          'billable' => (bool) $record->get('billable')->value,
-          'note' => $record->get('note')->value,
-        ];
+        $result[] = $this->timeProjection($record);
       }
       $this->assignment($assignment, $actor, 'contributor');
       $this->sameActor($actor, 'record');
@@ -632,7 +611,8 @@ final class TimeRecords {
       $this->serialize();
       $session = new TimeCommandSession($this->database, 'agency_time_command',
         fn() => $this->serialize(), fn() => $this->resetCaches());
-      return $session->run($operation, $key, ['tenant' => $actor->tenant, 'person' => $actor->person, 'input' => $input],
+      $boundInput = ['tenant' => $actor->tenant, 'person' => $actor->person, 'input' => $input];
+      $receipt = $session->run($operation, $key, $boundInput,
         function () use ($permission, $guard, $actor): int {
           $this->sameActor($actor, $permission);
           $guard($actor);
@@ -645,6 +625,20 @@ final class TimeRecords {
           $this->sameActor($actor, $permission);
           return $result;
         });
+      if ($this->environment instanceof TimeCommandCompletionInterface) {
+        $readReceipt = fn() => $this->database->select('agency_time_command', 'c')->fields('c')
+          ->condition('actor', $actor->uid)->condition('operation', $operation)->condition('retry_key', $key)
+          ->execute()->fetchAssoc();
+        $retained = $readReceipt();
+        $this->environment->complete($operation, $key, $receipt);
+        $this->sameActor($actor, $permission);
+        $guard($actor);
+        $this->sameActor($actor, $permission);
+        if (!$retained || $readReceipt() !== $retained) {
+          throw new ConflictHttpException('Required completion changed the native retry receipt.');
+        }
+      }
+      return $receipt;
     });
   }
 

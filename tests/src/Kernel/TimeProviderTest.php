@@ -11,6 +11,7 @@ use Drupal\Core\Utility\UpdateException;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Database\Connection;
 use Drupal\agency_engagement\TimeEnvironmentInterface;
+use Drupal\agency_engagement\TimeCommandCompletionInterface;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Drupal\agency_engagement\TimeActor;
@@ -154,6 +155,18 @@ final class TimeProviderTest extends KernelTestBase {
     $environment->uid = (int) $people['manager']->id();
     $work = $commands->createEngagement('work-key-0001', 'Internal work');
     self::assertSame($work, $commands->createEngagement('work-key-0001', 'Internal work'));
+    $environment->failCompletion = TRUE;
+    $this->refuses(fn() => $commands->createEngagement('completion-fail1', 'Uncommitted work'), TimeProviderEvidenceFailure::class);
+    self::assertSame(1, (int) $db->select('agency_engagement', 'w')->countQuery()->execute()->fetchField());
+    self::assertSame(1, (int) $db->select('agency_time_command', 'c')->countQuery()->execute()->fetchField());
+    $this->refuses(fn() => $commands->createEngagement('work-key-0001', 'Internal work'), TimeProviderEvidenceFailure::class);
+    $environment->failCompletion = FALSE;
+    $environment->mutateCompletionReceipt = TRUE;
+    $this->refuses(fn() => $commands->createEngagement('work-key-0001', 'Internal work'), ConflictHttpException::class);
+    $environment->mutateCompletionReceipt = FALSE;
+    $beforeCompletion = $environment->completions;
+    self::assertSame($work, $commands->createEngagement('work-key-0001', 'Internal work'));
+    self::assertSame($beforeCompletion + 1, $environment->completions);
     $originalActor = $environment->identities[$environment->uid];
     foreach ([
       new TimeActor($originalActor->uid, '33333333-3333-4333-8333-333333333333', $originalActor->person),
@@ -175,6 +188,21 @@ final class TimeProviderTest extends KernelTestBase {
     $this->refuses(fn() => $commands->createEntry('entry-key-0001', $offer['id'], $input), AccessDeniedHttpException::class);
     $accepted = $commands->acceptAssignment('accept-key-0001', $offer['id'], $offer['revision']);
     self::assertGreaterThan($offer['revision'], $accepted['revision']);
+    self::assertSame($work['uuid'], $commands->readEngagement($work['id'], NULL, 'contributor')['uuid']);
+    self::assertSame([$commands->readEngagement($work['id'], NULL, 'contributor')], $commands->listEngagements(0, 50, 'contributor'));
+    self::assertSame($offer['uuid'], $commands->readAssignment($offer['id'], NULL, 'contributor')['uuid']);
+    self::assertSame([$commands->readAssignment($offer['id'], NULL, 'contributor')], $commands->listAssignments($work['id'], 'contributor', 0, 50, 'contributor'));
+    $this->refuses(fn() => $commands->readEngagement($work['id']), AccessDeniedHttpException::class);
+    $this->refuses(fn() => $commands->listEngagements(0, 51, 'contributor'), \InvalidArgumentException::class);
+    self::assertSame([], $commands->listEngagements($work['id'], 1, 'contributor'));
+    $environment->uid = (int) $people['other']->id();
+    self::assertSame([], $commands->listEngagements(0, 50, 'contributor'));
+    $this->refuses(fn() => $commands->readEngagement($work['id'], NULL, 'contributor'), AccessDeniedHttpException::class);
+    $this->refuses(fn() => $commands->listAssignments($work['id'], NULL, 0, 50, 'contributor'), AccessDeniedHttpException::class);
+    $environment->uid = (int) $people['foreign']->id();
+    self::assertSame([], $commands->listEngagements(0, 50, 'contributor'));
+    $this->refuses(fn() => $commands->readAssignment($offer['id'], NULL, 'contributor'), AccessDeniedHttpException::class);
+    $environment->uid = (int) $people['contributor']->id();
     $entry = $commands->createEntry('entry-key-0001', $offer['id'], $input);
     self::assertSame($entry, $commands->createEntry('entry-key-0001', $offer['id'], $input));
     $correction = $commands->correctEntry('correct-key-0001', $entry['id'], $entry['revision'], array_replace($input, ['seconds' => 3728]));
@@ -208,10 +236,15 @@ final class TimeProviderTest extends KernelTestBase {
     $timerStart = $now;
     $timer = $commands->openTimer('timer-key-0001', $offer['id']);
     self::assertSame($timer, $commands->openTimer('timer-key-0001', $offer['id']));
+    self::assertSame($timer['uuid'], $commands->readOwnTimer()['uuid']);
+    self::assertSame([$commands->readOwnTimer($timer['id'])], $commands->listOwnTimers());
     $this->refuses(fn() => $commands->openTimer('timer-key-0002', $secondOffer['id']), ConflictHttpException::class);
     $now += 79;
     $closed = $commands->closeTimer('close-key-0001', $timer['id'], $timer['revision']);
     self::assertSame(79, $commands->readEntry($closed['entry']['id'])['seconds']);
+    self::assertNull($commands->readOwnTimer());
+    self::assertSame('closed', $commands->readOwnTimer($timer['id'])['status']);
+    self::assertSame('UTC', $commands->readEntry($closed['entry']['id'])['timezone']);
     self::assertSame($closed, $commands->closeTimer('close-key-0001', $timer['id'], $timer['revision']));
     $this->refuses(fn() => $commands->closeTimer('close-key-0002', $timer['id'], $timer['revision']), ConflictHttpException::class);
     $next = $commands->openTimer('timer-key-0002', $secondOffer['id']);
@@ -245,6 +278,22 @@ final class TimeProviderTest extends KernelTestBase {
     $submittedRecord = $submissionStorage->load($submission['id']);
     self::assertInstanceOf(TimeRecord::class, $submittedRecord);
     $pinned = $submittedRecord->get('entry_revisions')->value;
+    self::assertSame(json_decode($pinned, TRUE, 16, JSON_THROW_ON_ERROR), $commands->readSubmission($submission['id'])['entry_revisions']);
+    self::assertSame($start, $commands->readSubmission($submission['id'])['period_start']);
+    $malformedPins = json_decode($pinned, TRUE, 16, JSON_THROW_ON_ERROR);
+    $malformedPins[0]['unexpected_private_text'] = 'Must never be projected';
+    // Keep base and current revision consistent across Drupal storage loaders.
+    foreach (['agency_time_submission', 'agency_time_submission_revision'] as $table) {
+      $db->update($table)->fields(['entry_revisions' => json_encode($malformedPins, JSON_THROW_ON_ERROR)])
+        ->condition('id', $submission['id'])->condition('revision_id', $submission['revision'])->execute();
+    }
+    $this->refuses(fn() => $commands->readSubmission($submission['id']), ConflictHttpException::class);
+    foreach (['agency_time_submission', 'agency_time_submission_revision'] as $table) {
+      $db->update($table)->fields(['entry_revisions' => $pinned])
+        ->condition('id', $submission['id'])->condition('revision_id', $submission['revision'])->execute();
+    }
+    self::assertCount(2, $commands->listSubmissions($work['id']));
+    $this->refuses(fn() => $commands->readSubmission($submission['id'], $intervalSubmission['revision']), AccessDeniedHttpException::class);
     $this->refuses(fn() => $commands->correctEntry('submitted-key-01', $entry['id'], $correction['revision'], $input), ConflictHttpException::class);
     $environment->permissions[$environment->uid][] = 'review';
     $this->refuses(fn() => $commands->reviewSubmission('self-review-0001', $submission['id'], $submission['revision'], TRUE), AccessDeniedHttpException::class);
@@ -254,6 +303,9 @@ final class TimeProviderTest extends KernelTestBase {
     $reviewOffer = $commands->offerAssignment('review-offer-001', $work['id'], $people['reviewer']->uuid(), 'reviewer');
     $environment->uid = (int) $people['reviewer']->id();
     $commands->acceptAssignment('review-accept-01', $reviewOffer['id'], $reviewOffer['revision']);
+    self::assertSame($submission['uuid'], $commands->readSubmission($submission['id'], NULL, TRUE)['uuid']);
+    self::assertCount(2, $commands->listSubmissions($work['id'], TRUE));
+    $this->refuses(fn() => $commands->readSubmission($submission['id']), AccessDeniedHttpException::class);
     $environment->failEvidence = TRUE;
     $this->refuses(fn() => $commands->reviewSubmission('review-key-0001', $submission['id'], $submission['revision'], TRUE), TimeProviderEvidenceFailure::class);
     $environment->failEvidence = FALSE;
@@ -261,6 +313,8 @@ final class TimeProviderTest extends KernelTestBase {
     $reviewed = $commands->reviewSubmission('review-key-0001', $submission['id'], $submission['revision'], TRUE);
     $environment->pendingSubmission = 0;
     self::assertSame($reviewed, $commands->reviewSubmission('review-key-0001', $submission['id'], $submission['revision'], TRUE));
+    self::assertSame('submitted', $commands->readSubmission($submission['id'], $submission['revision'], TRUE)['status']);
+    self::assertSame('accepted', $commands->readSubmission($submission['id'], NULL, TRUE)['status']);
     $this->refuses(fn() => $commands->reviewSubmission('review-key-0002', $submission['id'], $reviewed['revision'], FALSE), ConflictHttpException::class);
     $submissionStorage->resetCache();
     $reviewedRecord = $submissionStorage->load($submission['id']);
@@ -443,6 +497,8 @@ final class TimeProviderTest extends KernelTestBase {
     $commands->revokeAssignment('revoke-review-001', $reviewOffer['id'], $reviewRevision);
     $environment->uid = (int) $people['reviewer']->id();
     $this->refuses(fn() => $commands->reviewSubmissions('bulk-review-001', $bulkPins, TRUE), AccessDeniedHttpException::class);
+    $this->refuses(fn() => $commands->readSubmission($submission['id'], $submission['revision'], TRUE), AccessDeniedHttpException::class);
+    self::assertNotContains($submission['id'], array_column($commands->listSubmissions(NULL, TRUE), 'id'));
     $environment->uid = (int) $people['manager']->id();
     $withdrawnOffer = $commands->offerAssignment('withdraw-offer-01', $work['id'], $people['other']->uuid(), 'contributor');
     $commands->revokeAssignment('withdraw-offer-02', $withdrawnOffer['id'], $withdrawnOffer['revision']);
@@ -574,7 +630,39 @@ final class TimeProviderTest extends KernelTestBase {
 /**
  * Real current user checks and SQL evidence for disposable provider proof.
  */
-final class TimeProviderEnvironment implements TimeEnvironmentInterface {
+final class TimeProviderEnvironment implements TimeEnvironmentInterface, TimeCommandCompletionInterface {
+
+  /**
+   * Required supplemental completion failure, including exact retries.
+   */
+  public bool $failCompletion = FALSE;
+
+  /**
+   * Simulates a faulty completion adapter rewriting the native retry receipt.
+   */
+  public bool $mutateCompletionReceipt = FALSE;
+
+  /**
+   * Counts calls independently of database rollback for the fixture.
+   */
+  public int $completions = 0;
+
+  /**
+   * {@inheritdoc}
+   */
+  public function complete(string $operation, string $key, array $receipt): void {
+    if (!$this->database->inTransaction()) {
+      throw new \LogicException('Completion escaped the owned transaction.');
+    }
+    $this->completions++;
+    if ($this->mutateCompletionReceipt) {
+      $this->database->update('agency_time_command')->fields(['result' => '{}'])
+        ->condition('actor', $this->uid)->condition('operation', $operation)->condition('retry_key', $key)->execute();
+    }
+    if ($this->failCompletion) {
+      throw new TimeProviderEvidenceFailure('Required completion is unavailable.');
+    }
+  }
 
   /**
    * Current fixture account.
