@@ -495,9 +495,20 @@ final class TimeProviderTest extends KernelTestBase {
       $db->insert('agency_time_statement_work')->fields((array) $member)->execute();
     }
     $oldOrganization = $db->select('agency_engagement', 'e')->fields('e', ['organization_uuid'])->condition('id', $clientWork['id'])->execute()->fetchField();
-    $db->update('agency_engagement')->fields(['organization_uuid' => '99999999-9999-4999-8999-999999999999'])->condition('id', $clientWork['id'])->execute();
+    // Revisionable field loads may use the current revision instead of base.
+    // Keep the synthetic rebind consistent in both stores; old revisions stay.
+    foreach (['agency_engagement', 'agency_engagement_revision'] as $table) {
+      $db->update($table)->fields(['organization_uuid' => '99999999-9999-4999-8999-999999999999'])
+        ->condition('id', $clientWork['id'])->condition('revision_id', $clientWork['revision'])->execute();
+    }
+    $workStorage = $this->container->get('entity_type.manager')->getStorage('agency_engagement');
+    $workStorage->resetCache([$clientWork['id']]);
+    self::assertSame('99999999-9999-4999-8999-999999999999', $workStorage->load($clientWork['id'])->get('organization_uuid')->value);
     $this->refuses(fn() => $commands->listStatements($clientWork['id']), AccessDeniedHttpException::class);
-    $db->update('agency_engagement')->fields(['organization_uuid' => $oldOrganization])->condition('id', $clientWork['id'])->execute();
+    foreach (['agency_engagement', 'agency_engagement_revision'] as $table) {
+      $db->update($table)->fields(['organization_uuid' => $oldOrganization])
+        ->condition('id', $clientWork['id'])->condition('revision_id', $clientWork['revision'])->execute();
+    }
     self::assertSame(61, $snapshot['body']['used_seconds']);
     self::assertSame(-1, $snapshot['body']['remaining_seconds']);
     self::assertStringNotContainsString('Private source prose', json_encode($snapshot, JSON_THROW_ON_ERROR));
