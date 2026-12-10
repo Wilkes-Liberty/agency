@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Drupal\agency_engagement;
 
 use Drupal\agency_engagement\Entity\TimeRecord;
-use Drupal\Core\Session\AccountInterface;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
@@ -61,12 +60,7 @@ trait TimeAuthoredSource {
    * Field Guard and other field restrictions may narrow the closed allowlist.
    */
   private function authoredSourceProjection(TimeRecord $record, TimeActor $actor): array {
-    $accounts = $this->entities->getStorage('user');
-    $accounts->resetCache([$actor->uid]);
-    $account = $accounts->load($actor->uid);
-    if (!$account instanceof AccountInterface) {
-      throw new AccessDeniedHttpException();
-    }
+    $account = $this->fieldAccount($actor);
     $names = match ($record->getEntityTypeId()) {
       'agency_engagement' => ['title'],
       'agency_time_entry' => ['note', 'public_summary', 'task_label'],

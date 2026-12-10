@@ -173,6 +173,7 @@ trait TimeDraftEdits {
       $actor = $this->environment->actor('record');
       $this->serialize();
       $edit = $this->ownEdit($id, $actor);
+      $this->assertTimeFields($edit, ['id', 'uuid', 'revision_id', 'operation', 'status', 'before_versions', 'after_versions', 'undo_versions'], $actor);
       $versions = $this->editPins(json_decode($edit->get('after_versions')->value, TRUE, 16, JSON_THROW_ON_ERROR));
       $canUndo = $edit->get('status')->value === 'applied';
       foreach ($versions as $version) {

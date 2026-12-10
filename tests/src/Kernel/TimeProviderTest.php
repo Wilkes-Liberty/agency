@@ -767,6 +767,11 @@ final class TimeProviderTest extends KernelTestBase {
     $this->config('field_guard.settings')->set('protected.agency_time_entry.agency_time_entry.note', ['edit' => 'administer users'])->save();
     $narrowed = $commands->withAuthoredSource('agency_time_entry', $corrected['id'], static fn(array $source): array => $source);
     self::assertArrayNotHasKey('note', $narrowed['fields']);
+    $beforeGuardedWrite = (int) $db->select('agency_time_entry', 'e')->countQuery()->execute()->fetchField();
+    $this->refuses(fn() => $commands->createEntry('guarded-note-write', $weekOffer['id'], $input), AccessDeniedHttpException::class);
+    self::assertSame($beforeGuardedWrite, (int) $db->select('agency_time_entry', 'e')->countQuery()->execute()->fetchField());
+    $this->config('field_guard.settings')->set('protected.agency_time_entry.agency_time_entry.note.view', 'administer users')->save();
+    $this->refuses(fn() => $commands->readEntry($corrected['id']), AccessDeniedHttpException::class);
     $this->config('field_guard.settings')->set('protected', [])->save();
     $beforeProse = (int) $db->select('time_proof_evidence', 'e')->countQuery()->execute()->fetchField();
     $this->refuses(fn() => $commands->withAuthoredSource('agency_time_entry', $corrected['id'], static function (array $source, Connection $connection): void {
@@ -796,6 +801,9 @@ final class TimeProviderTest extends KernelTestBase {
     $approvedEntry = $commands->readEntry($corrected['id']);
     $amendment = $commands->proposeAmendment('amend-propose01', $approvedEntry['id'], $approvedEntry['revision'], array_replace($input, ['seconds' => 888]), 'Correct recorded duration');
     self::assertSame('accepted', $commands->readEntry($approvedEntry['id'])['status']);
+    $this->config('field_guard.settings')->set('protected.agency_time_amendment.agency_time_amendment.reason.view', 'administer users')->save();
+    $this->refuses(fn() => $commands->readAmendment($amendment['id']), AccessDeniedHttpException::class);
+    $this->config('field_guard.settings')->set('protected', [])->save();
     self::assertSame($approvedEntry['revision'], $commands->readEntry($approvedEntry['id'])['revision']);
     $this->refuses(fn() => $commands->proposeAmendment('amend-duplicate', $approvedEntry['id'], $approvedEntry['revision'], $input, 'Another correction'), ConflictHttpException::class);
     $environment->uid = (int) $people['reviewer']->id();
@@ -805,8 +813,11 @@ final class TimeProviderTest extends KernelTestBase {
     $environment->failEvidence = FALSE;
     $environment->failOperation = '';
     self::assertSame('pending', $commands->readAmendment($amendment['id'])['status']);
+    // Unchanged note text does not need an unrelated edit grant.
+    $this->config('field_guard.settings')->set('protected.agency_time_entry.agency_time_entry.note.edit', 'administer users')->save();
     $approvedAmendment = $commands->reviewAmendment('amend-review01', $amendment['id'], $amendment['revision'], TRUE);
     self::assertSame($approvedAmendment, $commands->reviewAmendment('amend-review01', $amendment['id'], $amendment['revision'], TRUE));
+    $this->config('field_guard.settings')->set('protected', [])->save();
     self::assertSame($approvedEntry['revision'], $commands->readAmendment($amendment['id'])['before']['revision']);
     $environment->uid = (int) $people['other']->id();
     self::assertSame(888, $commands->readEntry($approvedEntry['id'])['seconds']);

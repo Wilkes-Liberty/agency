@@ -57,6 +57,7 @@ trait TimeAmendments {
       function (TimeActor $actor) use ($id, $revision, $approve, $reason): array {
         $record = $this->amendmentForRead($id, $actor, TRUE);
         $this->expected($record, $revision, 'pending');
+        $this->assertTimeFields($record, ['proposed_values', 'reason'], $actor);
         $entry = $this->amendmentEntry($record, $actor);
         $this->expected($entry, (int) $record->get('source_revision')->value, 'accepted');
         if ($approve) {
@@ -89,12 +90,16 @@ trait TimeAmendments {
       if ($before->get('status')->value !== 'accepted') {
         throw new ConflictHttpException('Amendment source is not a retained accepted revision.');
       }
+      $this->assertTimeFields($record, [
+        'id', 'uuid', 'revision_id', 'status', 'reason', 'review_reason',
+        'proposed_values', 'entry_revision',
+      ], $actor);
       $result = $this->receipt($record) + [
         'entry' => (int) $entry->id(),
         'status' => $record->get('status')->value,
         'reason' => $record->get('reason')->value,
         'review_reason' => $record->get('review_reason')->value,
-        'before' => $this->timeProjection($before),
+        'before' => $this->timeProjection($before, $actor),
         'proposed' => $this->amendmentValues($record),
         'entry_revision' => $record->get('entry_revision')->value === NULL ? NULL : (int) $record->get('entry_revision')->value,
       ];

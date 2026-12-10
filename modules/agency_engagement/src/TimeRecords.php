@@ -21,6 +21,7 @@ final class TimeRecords {
   use TimeAmendments;
   use TimeAuthoredSource;
   use TimeDraftEdits;
+  use TimeFieldPolicy;
   use TimeReads;
   use TimeTimers;
   use TimeWeeks;
@@ -447,6 +448,8 @@ final class TimeRecords {
         foreach ($versions as $version) {
           [$entry, $work] = $this->statementEntry($version['id'], $actor);
           $this->expected($entry, $version['revision'], 'accepted');
+          $this->assertTimeFields($entry, ['public_summary', 'seconds', 'entry_date'], $actor);
+          $this->assertTimeFields($work, ['title', 'organization_uuid'], $actor);
           $current = $work->get('organization_uuid')->value;
           if ($organization !== NULL && $organization !== $current) {
             throw new ConflictHttpException('A statement must have one verified organization.');
@@ -482,6 +485,7 @@ final class TimeRecords {
       $this->serialize();
       $record = $this->load('agency_statement', $id, $actor);
       $this->statementAuthority($record, $actor);
+      $this->assertTimeFields($record, ['id', 'uuid', 'revision_id', 'body'], $actor);
       $result = $this->receipt($record) + ['body' => json_decode($record->get('body')->value, TRUE, 32, JSON_THROW_ON_ERROR)];
       $this->statementAuthority($record, $actor);
       $this->sameActor($actor, 'publish');
@@ -544,7 +548,7 @@ final class TimeRecords {
       $this->serialize();
       $current = $this->ownEntry($id, $actor);
       $record = $this->readRevision($current, $revision);
-      $result = $this->timeProjection($record);
+      $result = $this->timeProjection($record, $actor);
       $this->sameActor($actor, 'record');
       $this->ownEntry($id, $actor);
       $this->sameActor($actor, 'record');
@@ -570,7 +574,7 @@ final class TimeRecords {
       $result = [];
       foreach ($ids as $id) {
         $record = $this->ownEntry((int) $id, $actor);
-        $result[] = $this->timeProjection($record);
+        $result[] = $this->timeProjection($record, $actor);
       }
       $this->assignment($assignment, $actor, 'contributor');
       $this->sameActor($actor, 'record');
@@ -636,9 +640,13 @@ final class TimeRecords {
     }
     $this->written = [];
     $this->history = [];
+    $this->fieldChecks = [];
     try {
       return CurrentReadScope::run($this->database, function () use ($operation): array {
         $result = $operation();
+        foreach ($this->fieldChecks as [$record, $names, $actor, $operation]) {
+          $this->assertTimeFields($record, $names, $actor, $operation, FALSE);
+        }
         foreach ($this->written as [$type, $id, $revision, $snapshot]) {
           if ($this->stored($type, $id, $revision) !== $snapshot) {
             throw new ConflictHttpException('Time records changed during required evidence.');
@@ -659,6 +667,7 @@ final class TimeRecords {
     finally {
       $this->written = [];
       $this->history = [];
+      $this->fieldChecks = [];
     }
   }
 
@@ -829,6 +838,7 @@ final class TimeRecords {
    * Saves one new revision and its minimized required evidence atomically.
    */
   private function save(TimeRecord $record, TimeActor $actor, string $operation): array {
+    $this->assertTimeFieldChanges($record, $actor);
     $record->setNewRevision(TRUE);
     $record->setRevisionUserId($actor->uid);
     $record->setRevisionCreationTime($this->clock->getCurrentTime());

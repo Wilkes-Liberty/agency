@@ -81,6 +81,15 @@ Results expose IDs, UUIDs and revision IDs; required evidence adds only the
 operation, entity type and accountable account ID. Private prose, seconds and
 billing values are excluded. Local persistence is not signed delivery evidence.
 
+Configured field policy remains additional to native operation/assignment
+permissions. A complete private projection refuses when any required field is
+not viewable; it does not return a partial body with ambiguous omissions.
+Mutations check edit access on changed business fields, leaving unchanged private
+fields alone. Field decisions are rechecked before final retained-row checks and
+commit. Native system identity and revision bookkeeping are not caller-editable
+fields. Authorized prose projections include `authored_hashes` calculated from
+complete stored field values, so hosts need not guess historical source hashes.
+
 The ontology declares every stored property marking. The generic entity access
 handler denies all audiences; narrowly projected command reads enforce tenant
 and assignment checks. Installations must qualify their identity and evidence

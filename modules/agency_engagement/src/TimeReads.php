@@ -46,7 +46,7 @@ trait TimeReads {
   public function readEngagement(int $id, ?int $revision = NULL, string $scope = 'coordinate'): array {
     return $this->timeRead($this->readPermission($scope), function (TimeActor $actor) use ($id, $revision, $scope): array {
       $current = $this->workForRead($id, $actor, $scope);
-      return $this->timeProjection($this->readRevision($current, $revision));
+      return $this->timeProjection($this->readRevision($current, $revision), $actor);
     });
   }
 
@@ -65,7 +65,7 @@ trait TimeReads {
       }
       $result = [];
       foreach ($this->pageIds($query, 'w', $after, $limit) as $id) {
-        $result[] = $this->timeProjection($this->workForRead($id, $actor, $scope));
+        $result[] = $this->timeProjection($this->workForRead($id, $actor, $scope), $actor);
       }
       return $result;
     });
@@ -77,7 +77,7 @@ trait TimeReads {
   public function readAssignment(int $id, ?int $revision = NULL, string $scope = 'coordinate'): array {
     return $this->timeRead($this->readPermission($scope), function (TimeActor $actor) use ($id, $revision, $scope): array {
       $current = $this->assignmentForRead($id, $actor, $scope);
-      return $this->timeProjection($this->readRevision($current, $revision));
+      return $this->timeProjection($this->readRevision($current, $revision), $actor);
     });
   }
 
@@ -106,7 +106,7 @@ trait TimeReads {
       }
       $result = [];
       foreach ($this->pageIds($query, 'a', $after, $limit) as $id) {
-        $result[] = $this->timeProjection($this->assignmentForRead($id, $actor, $scope));
+        $result[] = $this->timeProjection($this->assignmentForRead($id, $actor, $scope), $actor);
       }
       return $result;
     });
@@ -138,7 +138,8 @@ trait TimeReads {
         }
         $record = $this->assignmentForRead($id, $actor, $scope);
         $work = $this->workForAssignment($record, $actor);
-        $result[] = $this->timeProjection($record) + [
+        $this->assertTimeFields($work, ['id', 'uuid', 'revision_id', 'title'], $actor);
+        $result[] = $this->timeProjection($record, $actor) + [
           'engagement' => $this->receipt($work) + ['title' => $work->get('title')->value],
         ];
       }
@@ -319,7 +320,11 @@ trait TimeReads {
    * Checks every retained member pin before disclosing submission lineage.
    */
   private function submissionProjection(TimeRecord $submission, TimeActor $actor, bool $includeMembers = FALSE): array {
-    $result = $this->timeProjection($submission);
+    $result = $this->timeProjection($submission, $actor);
+    $assignment = $this->byUuid('agency_assignment', $submission->get('assignment_uuid')->value, $actor);
+    $work = $this->byUuid('agency_engagement', $assignment->get('engagement_uuid')->value, $actor);
+    $this->assertTimeFields($work, ['id'], $actor);
+    $result['engagement'] = (int) $work->id();
     $pins = $result['entry_revisions'];
     if ($includeMembers) {
       $result['entries'] = [];
@@ -343,7 +348,7 @@ trait TimeReads {
         throw new ConflictHttpException('Submission member identity changed.');
       }
       if ($includeMembers) {
-        $result['entries'][] = $this->timeProjection($entry);
+        $result['entries'][] = $this->timeProjection($entry, $actor);
       }
     }
     return $result;
@@ -376,7 +381,8 @@ trait TimeReads {
   /**
    * Projects declared scalar fields without entity or account expansion.
    */
-  private function timeProjection(TimeRecord $record): array {
+  private function timeProjection(TimeRecord $record, TimeActor $actor): array {
+    $this->assertTimeFields($record, array_merge(['id', 'uuid', 'revision_id'], self::READ_FIELDS[$record->getEntityTypeId()]), $actor);
     $result = $this->receipt($record);
     foreach (self::READ_FIELDS[$record->getEntityTypeId()] as $name) {
       $field = $record->get($name);
@@ -388,6 +394,16 @@ trait TimeReads {
         $field->getFieldDefinition()->getType() === 'boolean' => (bool) $value,
         default => (string) $value,
       };
+    }
+    $authored = match ($record->getEntityTypeId()) {
+      'agency_engagement' => ['title'],
+      'agency_time_entry' => ['note', 'public_summary', 'task_label'],
+      'agency_time_submission' => ['return_reason'],
+      default => [],
+    };
+    $result['authored_hashes'] = [];
+    foreach ($authored as $name) {
+      $result['authored_hashes'][$name] = hash('sha256', json_encode($record->get($name)->getValue(), JSON_THROW_ON_ERROR));
     }
     return $result;
   }
@@ -407,9 +423,10 @@ trait TimeReads {
    * Reports retained clock anomalies without fabricating corrected time.
    */
   private function timerProjection(TimeRecord $record, TimeActor $actor): array {
-    $result = $this->timeProjection($record);
+    $result = $this->timeProjection($record, $actor);
     $assignment = $this->byUuid('agency_assignment', $result['assignment_uuid'], $actor);
     $work = $this->byUuid('agency_engagement', $assignment->get('engagement_uuid')->value, $actor);
+    $this->assertTimeFields($work, ['id'], $actor);
     $result['engagement'] = (int) $work->id();
     $result['entry'] = NULL;
     if ($result['entry_uuid'] !== NULL && $result['entry_uuid'] !== '') {
@@ -420,6 +437,7 @@ trait TimeReads {
       if ($result['entry_revision'] !== NULL) {
         $this->readRevision($entry, $result['entry_revision']);
       }
+      $this->assertTimeFields($entry, ['id'], $actor);
       $result['entry'] = (int) $entry->id();
     }
     $seconds = $result['ended_at'] === NULL ? NULL : $result['ended_at'] - $result['started_at'];
