@@ -119,6 +119,23 @@ final class TimeRecords {
   }
 
   /**
+   * Renews a withdrawn capability as an offer, never implicit acceptance.
+   */
+  public function reofferAssignment(string $key, int $assignment, int $revision): array {
+    return $this->command('assignment_reoffered', $key, [$assignment, $revision], 'coordinate',
+      function (TimeActor $actor) use ($assignment): void {
+        $record = $this->load('agency_assignment', $assignment, $actor);
+        $this->workForAssignment($record, $actor);
+        $this->environment->person($actor->tenant, $record->get('person_uuid')->value, $record->get('capability')->value);
+      }, function (TimeActor $actor) use ($assignment, $revision): array {
+        $record = $this->load('agency_assignment', $assignment, $actor);
+        $this->expected($record, $revision, 'revoked');
+        $record->set('status', 'offered');
+        return $this->save($record, $actor, 'assignment_reoffered');
+      });
+  }
+
+  /**
    * Records the intended person's explicit acceptance of the current offer.
    */
   public function acceptAssignment(string $key, int $assignment, int $revision): array {

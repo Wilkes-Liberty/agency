@@ -29,7 +29,10 @@ order through the owned root transaction.
 - A coordinator may revoke an offered or accepted assignment at its inspected
   revision. Its open timers become retained stopped revisions with a revocation reason in the same transaction,
   without creating time. Current contributor/reviewer access stops immediately.
-  Re-offering or reactivating withdrawn assignments is not implicit.
+  `reofferAssignment` requires a coordinator, current Person validation and the
+  inspected revoked revision. It retains assignment identity and history while
+  returning to `offered`; only fresh explicit participant acceptance restores
+  capability. Required-evidence failure rolls back that renewal.
 - Recording, corrections, current/historical reads and bounded listings require
   the current contributor's accepted assignment and active engagement. Generic
   entity create, read, update, deletion and revision deletion grant no access.
@@ -93,6 +96,11 @@ replace permissions, commit the transaction or introduce a legacy fallback.
 Environments without this optional requirement retain their existing behavior.
 
 ## Bounded native reads
+
+`listOwnAssignmentOffers(after, limit, capability)` uses participant permission
+and bounded ID cursors to discover only current own offers in the same tenant.
+It returns the assignment projection and a minimal engagement identity/title.
+It grants no recording, review or broader engagement access.
 
 `readEngagement` and `readAssignment` accept an optional retained revision and
 an explicit `coordinate`, `contributor` or `reviewer` scope. Their list methods
