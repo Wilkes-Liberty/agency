@@ -6,6 +6,44 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha26] - 2026-12-10
+
+### Added
+- Renew withdrawn assignments as revision-checked offers requiring fresh participant acceptance, preserving identity and history with atomic required evidence.
+- Add bounded discovery of the current participant's own assignment offers without granting recording or review access.
+- Allow explicit historical own timer reads for stable retry context, retaining current owner and immutable lineage checks.
+- Add explicit civil-week submission, private return reasons and same-identity resubmission with retained membership history and atomic correction release.
+- Preserve existing instant-period semantics during schema upgrade without guessing historical civil weeks.
+- Add native private-time copy, split, move and compensating undo with revisioned edit history, current assignment checks and atomic evidence rollback. Install empty edit storage without adopting pre-existing tables; retain populated history during uninstall.
+- Acquire installation authority before the native writer mutex, preserving a consistent lock order through command and read transactions.
+- Add bounded native engagement, assignment, submission and timer reads with explicit coordinator/contributor/reviewer scopes. Retained revisions require current assignment access and unchanged identity; submission reads validate exact member pins before projection.
+- Expose declared entry provenance to its authorized owner without expanding linked private entities or enabling legacy fallback.
+- Allow installations to validate required supplemental command context before commit, including exact retries, with rollback on refusal and current authority rechecks.
+- Keep supplemental authored-prose work inside current native source authority and its owned transaction, with closed field projection and retained field-access restrictions.
+- Expose explicitly resolved timer route identifiers and authorized immutable submission member projections without generic entity access.
+- Retain proposed corrections to accepted time for separate review, preserving prior entry and document history with exact revision checks, private reasons and atomic required evidence.
+- Add guarded empty amendment storage and retention protections without inferring legacy histories.
+- Enforce configured field restrictions on complete private projections and changed business fields, including private amendment reasons and proposal content.
+- Preserve explicitly proven imported assignment authority separately from voluntary acceptance. Retained grants require immutable generation-bound custody, remain limited to their original work and capability, and are rechecked through commit. Explicit acceptance and revocation retain history; ordinary offers cannot mint imported authority.
+- Add nullable authority provenance with an ownership-checked upgrade that does not infer historical consent.
+- Require purpose-specific custody for original imported submission member and amendment source revisions, without inventing past approval events or relaxing current mutation states.
+- Add bounded current approved time projections for statement publication and invoice preparation. Require the explicit commercial permission and current non-self reviewer assignment, apply field policy, and expose only public line fields and their exact prose hashes.
+- Allow an installation to freeze document presentation from authorized immutable public source descriptors inside the native command transaction. Capture runs once on the initial statement mutation; required retained presentation is verified on retries without recomputing it. Source language and field hashes remain explicit, and callback failure or source drift rolls back the operation.
+- Expose verified native engagement IDs on assignment reads without inferring cross-store identity.
+- Retain immutable hourly invoice drafts with exact approved entry revisions, exclusive claims, complete supersession, and current reviewer authorization. Required document presentation commits in the same transaction; retries retain the original presentation.
+- Add bounded unbilled-entry, invoice-list, and revision-preview reads with field-policy checks. Invoice drafts have no payment or paid transition.
+- Install empty invoice and claim stores during upgrade, refusing pre-existing storage without qualified ownership and preserving existing time history.
+- List issued statements through a bounded engagement index, requiring current authority for every grouped engagement and exact retained membership. Required callbacks cannot replace inspected or newly issued membership.
+- Derive the new index only from validated existing native statements during upgrade, without rewriting snapshots or importing legacy documents. Expose the guarded creation timestamp on staff statement and invoice reads.
+- Require Field Guard 1.3.12 so actual base-field entity context is used for configured field policy.
+- Discover bounded pending amendments under a current engagement reviewer assignment, excluding self-review and applying field policy to the returned identities and pending-state predicate. Private proposal details remain behind the existing authorized amendment read.
+- Add atomic timer stop, switch and separately authorized draft recovery with explicit timezone provenance, immutable materialization pins and exact retries. Retain anomalous raw intervals without creating time.
+- Preserve revocation-stopped timing separately from explicit discard; current owners can inspect their raw sessions after assignment loss while materialization still requires an accepted assignment.
+- Add timer provenance fields without guessing missing historical entry pins; preserve prior UTC timer semantics during upgrade.
+
+### Fixed
+- Preserve private invitation SMTP qualification across supported SMTP configuration layouts, refusing debug logging and advanced transport overrides.
+
 ## [1.0.0-alpha25] - 2026-12-07
 
 ### Added
