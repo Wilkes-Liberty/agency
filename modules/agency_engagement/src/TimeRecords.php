@@ -10,7 +10,6 @@ use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Component\Uuid\Uuid;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
-use Drupal\Core\Entity\RevisionableStorageInterface;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
@@ -20,6 +19,7 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 final class TimeRecords {
 
   use TimeDraftEdits;
+  use TimeReads;
 
   public const TYPES = [
     'agency_engagement', 'agency_assignment', 'agency_time_entry',
@@ -558,25 +558,8 @@ final class TimeRecords {
       $actor = $this->environment->actor('record');
       $this->serialize();
       $current = $this->ownEntry($id, $actor);
-      $record = $current;
-      if ($revision !== NULL) {
-        $storage = $this->entities->getStorage('agency_time_entry');
-        if (!$storage instanceof RevisionableStorageInterface) {
-          throw new \LogicException('Private time revision storage is unavailable.');
-        }
-        $record = $storage->loadRevision($revision);
-        if (!$record instanceof TimeRecord || (int) $record->id() !== $id) {
-          throw new AccessDeniedHttpException();
-        }
-        $this->written['history:' . $id . ':' . $revision] = [
-          'agency_time_entry', $id, $revision, $this->stored('agency_time_entry', $id, $revision),
-        ];
-      }
-      $result = $this->receipt($record) + [
-        'seconds' => (int) $record->get('seconds')->value,
-        'billable' => (bool) $record->get('billable')->value,
-        'note' => $record->get('note')->value,
-      ];
+      $record = $this->readRevision($current, $revision);
+      $result = $this->timeProjection($record);
       $this->sameActor($actor, 'record');
       $this->ownEntry($id, $actor);
       $this->sameActor($actor, 'record');
@@ -602,11 +585,7 @@ final class TimeRecords {
       $result = [];
       foreach ($ids as $id) {
         $record = $this->ownEntry((int) $id, $actor);
-        $result[] = $this->receipt($record) + [
-          'seconds' => (int) $record->get('seconds')->value,
-          'billable' => (bool) $record->get('billable')->value,
-          'note' => $record->get('note')->value,
-        ];
+        $result[] = $this->timeProjection($record);
       }
       $this->assignment($assignment, $actor, 'contributor');
       $this->sameActor($actor, 'record');

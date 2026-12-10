@@ -73,6 +73,35 @@ handler denies all audiences; narrowly projected command reads enforce tenant
 and assignment checks. Installations must qualify their identity and evidence
 adapters before use, including independent signed-evidence delivery.
 
+## Bounded native reads
+
+`readEngagement` and `readAssignment` accept an optional retained revision and
+an explicit `coordinate`, `contributor` or `reviewer` scope. Their list methods
+use ID cursors and a limit of 1–50. Assigned engagement listings require a current
+accepted capability. Own assignment reads may expose an offer to its intended
+Person, but never grant recording or review permission. Coordinators can inspect
+same-tenant assignments, including retained revoked versions.
+
+`readSubmission(id, revision, review)` and
+`listSubmissions(engagement, review, after, limit)` distinguish own contributor
+history from assigned reviewer history. A historical request rechecks current
+access and exact tenant, UUID, Person and assignment identity. Every retained
+entry pin must contain exactly its ID, UUID and submitted revision, match that
+assignment and Person, and resolve to retained history. Private linked records
+are not expanded. Submission return reasons are not yet a stored native field.
+
+`readOwnTimer()` selects the current open timer; supplying its ID reads retained
+closed or void state under current assignment access. `listOwnTimers` is bounded
+and ordered by ID. These reads do not implement timer recovery or switching.
+Entry reads expose declared date, timezone, interval, status and private context
+fields only to the currently authorized owner. Host adapters own presentation,
+label resolution and external tracker transport.
+
+Every read owns its root transaction. Dispatchers may use a routing hint, but
+must not wrap native commands in an outer transaction or fall back to legacy
+storage after a native authority refusal. The configured environment locks and
+rechecks actual authority inside the native-owned transaction.
+
 ## Installation and retention
 
 Update 11002 preflights the five initial native record types and command tables
