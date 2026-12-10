@@ -232,6 +232,10 @@ reviewer and the exact pending and source revisions. Approval appends a new
 accepted entry revision; returning retains the proposal and a required reason
 without changing the entry. Prior submission membership and issued document
 snapshots remain immutable. The native accepted entry head advances separately.
+`listPendingAmendments(engagement, after, limit)` discovers only pending non-self
+proposal identities under current reviewer authority. It filters before bounded
+pagination and applies current field policy; proposal details still require an
+independent authorized read.
 `readAmendment` selects current owner or reviewer authority before projecting the
 retained source and proposal. Stored proposals are revalidated against the
 closed input schema before application; identity or state injection refuses.
