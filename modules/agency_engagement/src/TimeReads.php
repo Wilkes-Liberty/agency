@@ -32,6 +32,7 @@ trait TimeReads {
     'agency_time_submission' => [
       'assignment_uuid', 'person_uuid', 'status', 'period_start', 'period_end',
       'entry_revisions', 'reviewer_uuid', 'reviewed_at',
+      'period_basis', 'week_start', 'return_reason',
     ],
     'agency_time_session' => [
       'assignment_uuid', 'person_uuid', 'status', 'started_at', 'ended_at',
@@ -112,6 +113,40 @@ trait TimeReads {
   }
 
   /**
+   * Discovers only the intended participant's current offers across work.
+   */
+  public function listOwnAssignmentOffers(int $after = 0, int $limit = 50, ?string $capability = NULL): array {
+    $this->readPage($after, $limit);
+    if ($capability !== NULL && !in_array($capability, ['contributor', 'reviewer'], TRUE)) {
+      throw new \InvalidArgumentException('Unknown assignment capability.');
+    }
+    return $this->timeRead('participate', function (TimeActor $actor) use ($after, $limit, $capability): array {
+      $query = $this->database->select('agency_assignment', 'a')->fields('a', ['id'])
+        ->condition('a.tenant_uuid', $actor->tenant)->condition('a.person_uuid', $actor->person)
+        ->condition('a.status', 'offered');
+      $query->innerJoin('agency_engagement', 'w', 'w.uuid = a.engagement_uuid AND w.tenant_uuid = a.tenant_uuid');
+      $query->condition('w.status', 'active');
+      if ($capability !== NULL) {
+        $query->condition('a.capability', $capability);
+      }
+      $result = [];
+      foreach ($this->pageIds($query, 'a', $after, $limit) as $id) {
+        $record = $this->load('agency_assignment', $id, $actor);
+        $scope = $record->get('capability')->value;
+        if (!in_array($scope, ['contributor', 'reviewer'], TRUE) || $record->get('status')->value !== 'offered') {
+          throw new ConflictHttpException('Assignment offer changed.');
+        }
+        $record = $this->assignmentForRead($id, $actor, $scope);
+        $work = $this->workForAssignment($record, $actor);
+        $result[] = $this->timeProjection($record) + [
+          'engagement' => $this->receipt($work) + ['title' => $work->get('title')->value],
+        ];
+      }
+      return $result;
+    });
+  }
+
+  /**
    * Historical submission pins retain current own or assigned-reviewer access.
    */
   public function readSubmission(int $id, ?int $revision = NULL, bool $review = FALSE): array {
@@ -155,8 +190,11 @@ trait TimeReads {
   /**
    * Returns the own open timer, or an explicit retained timer when selected.
    */
-  public function readOwnTimer(?int $id = NULL): ?array {
-    $result = $this->timeRead('record', function (TimeActor $actor) use ($id): array {
+  public function readOwnTimer(?int $id = NULL, ?int $revision = NULL): ?array {
+    if ($revision !== NULL && $id === NULL) {
+      throw new \InvalidArgumentException('A retained timer revision requires its explicit ID.');
+    }
+    $result = $this->timeRead('record', function (TimeActor $actor) use ($id, $revision): array {
       if ($id === NULL) {
         $ids = $this->ownTimerQuery($actor)->condition('s.status', 'open')->range(0, 2)->execute()->fetchCol();
         if (count($ids) > 1) {
@@ -167,7 +205,7 @@ trait TimeReads {
         }
         $id = (int) reset($ids);
       }
-      return [$this->timerProjection($this->timerOwner($id, $actor))];
+      return [$this->timerProjection($this->readRevision($this->timerOwner($id, $actor), $revision))];
     });
     return $result[0] ?? NULL;
   }

@@ -660,6 +660,92 @@ final class TimeProviderTest extends KernelTestBase {
     self::assertSame('revoked', $retainedTimer['stop_reason']);
     self::assertSame(30, $retainedTimer['ended_at'] - $retainedTimer['started_at']);
     $this->refuses(fn() => $commands->recoverTimerDraft('revoked-recover', $retainedTimer['id'], $retainedTimer['revision']), AccessDeniedHttpException::class);
+    self::assertSame([], $commands->listOwnAssignmentOffers());
+    $environment->uid = (int) $people['manager']->id();
+    $withdrawn = $commands->readAssignment($timerOffer['id']);
+    $this->refuses(fn() => $commands->reofferAssignment('reoffer-stale01', $withdrawn['id'], $timerAssignment['revision']), ConflictHttpException::class);
+    $environment->failEvidence = TRUE;
+    $environment->failOperation = 'assignment_reoffered';
+    $this->refuses(fn() => $commands->reofferAssignment('reoffer-key-001', $withdrawn['id'], $withdrawn['revision']), TimeProviderEvidenceFailure::class);
+    $environment->failEvidence = FALSE;
+    $environment->failOperation = '';
+    self::assertSame($withdrawn, $commands->readAssignment($withdrawn['id']));
+    $renewed = $commands->reofferAssignment('reoffer-key-001', $withdrawn['id'], $withdrawn['revision']);
+    self::assertSame($renewed, $commands->reofferAssignment('reoffer-key-001', $withdrawn['id'], $withdrawn['revision']));
+    self::assertSame($withdrawn['uuid'], $renewed['uuid']);
+    $environment->uid = (int) $people['foreign']->id();
+    self::assertSame([], $commands->listOwnAssignmentOffers());
+    $this->refuses(fn() => $commands->acceptAssignment('reoffer-foreign', $renewed['id'], $renewed['revision']), AccessDeniedHttpException::class);
+    $environment->uid = (int) $people['other']->id();
+    $offers = $commands->listOwnAssignmentOffers(0, 1, 'contributor');
+    self::assertCount(1, $offers);
+    self::assertSame($renewed['id'], $offers[0]['id']);
+    self::assertSame('Destination work', $offers[0]['engagement']['title']);
+    self::assertSame([], $commands->listOwnAssignmentOffers($renewed['id']));
+    $this->refuses(fn() => $commands->recoverTimerDraft('revoked-recover', $retainedTimer['id'], $retainedTimer['revision']), AccessDeniedHttpException::class);
+    $commands->acceptAssignment('reoffer-accept1', $renewed['id'], $renewed['revision']);
+    self::assertSame([], $commands->listOwnAssignmentOffers());
+    $renewedDraft = $commands->recoverTimerDraft('revoked-recover', $retainedTimer['id'], $retainedTimer['revision']);
+    self::assertSame(30, $commands->readEntry($renewedDraft['entry']['id'])['seconds']);
+    self::assertSame('stopped', $commands->readOwnTimer($retainedTimer['id'], $retainedTimer['revision'])['status']);
+    self::assertSame('closed', $commands->readOwnTimer($retainedTimer['id'])['status']);
+    $this->refuses(fn() => $commands->readOwnTimer(NULL, $retainedTimer['revision']), \InvalidArgumentException::class);
+    $this->refuses(fn() => $commands->readOwnTimer($retainedTimer['id'], $sourceTimer['revision']), AccessDeniedHttpException::class);
+    // A civil week follows recorded dates, including DST and mixed zones.
+    $environment->uid = (int) $people['manager']->id();
+    $weekWork = $commands->createEngagement('civil-work-0001', 'Civil work');
+    $weekOffer = $commands->offerAssignment('civil-offer-001', $weekWork['id'], $people['other']->uuid(), 'contributor');
+    $weekReviewer = $commands->offerAssignment('civil-review-01', $weekWork['id'], $people['reviewer']->uuid(), 'reviewer');
+    $environment->uid = (int) $people['reviewer']->id();
+    $commands->acceptAssignment('civil-review-02', $weekReviewer['id'], $weekReviewer['revision']);
+    $environment->uid = (int) $people['other']->id();
+    $commands->acceptAssignment('civil-accept-01', $weekOffer['id'], $weekOffer['revision']);
+    $civilEntry = $commands->createEntry('civil-entry-001', $weekOffer['id'], [
+      'mode' => 'interval',
+      'date' => '2026-11-01',
+      'timezone' => 'America/Los_Angeles',
+      'start' => '2026-11-02T06:00:00Z',
+      'end' => '2026-11-02T07:00:00Z',
+    ]);
+    $civilPins = [['id' => $civilEntry['id'], 'revision' => $civilEntry['revision']]];
+    $this->refuses(fn() => $commands->submitWeek('civil-bad-monday', $weekOffer['id'], '2026-10-27', $civilPins), \InvalidArgumentException::class);
+    $this->refuses(fn() => $commands->submitWeek('civil-wrong-week', $weekOffer['id'], '2026-11-02', $civilPins), ConflictHttpException::class);
+    $civil = $commands->submitWeek('civil-submit-01', $weekOffer['id'], '2026-10-26', $civilPins);
+    self::assertSame($civil, $commands->submitWeek('civil-submit-01', $weekOffer['id'], '2026-10-26', $civilPins));
+    self::assertSame('civil_week', $commands->readSubmission($civil['id'])['period_basis']);
+    $environment->uid = (int) $people['reviewer']->id();
+    $this->refuses(fn() => $commands->returnSubmission('civil-return-01', $civil['id'], $civil['revision'], ''), \InvalidArgumentException::class);
+    $environment->failEvidence = TRUE;
+    $environment->failOperation = 'week_returned';
+    $this->refuses(fn() => $commands->returnSubmission('civil-return-01', $civil['id'], $civil['revision'], 'Clarify private work'), TimeProviderEvidenceFailure::class);
+    $environment->failEvidence = FALSE;
+    $environment->failOperation = '';
+    self::assertSame('submitted', $commands->readSubmission($civil['id'], NULL, TRUE)['status']);
+    $returned = $commands->returnSubmission('civil-return-01', $civil['id'], $civil['revision'], 'Clarify private work');
+    self::assertSame($returned, $commands->returnSubmission('civil-return-01', $civil['id'], $civil['revision'], 'Clarify private work'));
+    $this->refuses(fn() => $commands->reviewSubmission('civil-bad-approve', $civil['id'], $returned['revision'], TRUE), ConflictHttpException::class);
+    $environment->uid = (int) $people['other']->id();
+    $released = $commands->readEntry($civilEntry['id']);
+    self::assertSame('drafted', $released['status']);
+    $corrected = $commands->correctEntry('civil-correct01', $released['id'], $released['revision'], array_replace($input, ['date' => '2026-10-27']));
+    $newMember = $commands->createEntry('civil-new-member', $weekOffer['id'], array_replace($input, [
+      'date' => '2026-10-26',
+      'timezone' => 'Asia/Tokyo',
+    ]));
+    $resubmitPins = [
+      ['id' => $corrected['id'], 'revision' => $corrected['revision']],
+      ['id' => $newMember['id'], 'revision' => $newMember['revision']],
+    ];
+    $this->refuses(fn() => $commands->resubmitWeek('civil-stale-retry', $civil['id'], $civil['revision'], $resubmitPins), ConflictHttpException::class);
+    $resubmitted = $commands->resubmitWeek('civil-resubmit1', $civil['id'], $returned['revision'], $resubmitPins);
+    self::assertCount(2, $commands->readSubmission($civil['id'])['entry_revisions']);
+    self::assertCount(1, $commands->readSubmission($civil['id'], $returned['revision'])['entry_revisions']);
+    self::assertSame($civil['uuid'], $resubmitted['uuid']);
+    self::assertSame('Clarify private work', $commands->readSubmission($civil['id'], $returned['revision'])['return_reason']);
+    self::assertNull($commands->readSubmission($civil['id'])['return_reason']);
+    $environment->uid = (int) $people['reviewer']->id();
+    $commands->reviewSubmission('civil-approve01', $civil['id'], $resubmitted['revision'], TRUE);
+    $environment->uid = (int) $people['other']->id();
     $environment->permissions[$environment->uid] = [];
     $this->refuses(fn() => $commands->undoEdit('draft-undo-move1', $moved['id'], $moved['revision'], $moved['entries']), AccessDeniedHttpException::class);
   }

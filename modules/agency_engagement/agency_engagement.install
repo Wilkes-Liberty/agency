@@ -292,3 +292,41 @@ function agency_engagement_update_11006(): void {
     $manager->installFieldStorageDefinition($name, 'agency_time_session', 'agency_engagement', $definition);
   }
 }
+
+/**
+ * Adds civil-week metadata without reinterpreting historical instant periods.
+ */
+function agency_engagement_update_11007(): void {
+  $manager = \Drupal::entityDefinitionUpdateManager();
+  $fields = \Drupal::service('entity_field.manager')->getFieldStorageDefinitions('agency_time_submission');
+  $entity = \Drupal::entityTypeManager()->getDefinition('agency_time_submission');
+  $schema = \Drupal::database()->schema();
+  $pending = [];
+  foreach (['period_basis', 'week_start', 'return_reason'] as $name) {
+    $installed = $manager->getFieldStorageDefinition($name, 'agency_time_submission');
+    $expected = $fields[$name];
+    foreach ([$entity->getBaseTable(), $entity->getRevisionTable()] as $table) {
+      if (!$schema->tableExists($table) || $schema->fieldExists($table, $name) !== ($installed !== NULL)) {
+        throw new UpdateException('Submission period storage is partial or unregistered; verify ownership before retrying.');
+      }
+    }
+    if ($installed !== NULL) {
+      if (!$installed instanceof FieldDefinitionInterface
+        || !$expected instanceof FieldDefinitionInterface
+        || $installed->getType() !== $expected->getType()
+        || $installed->getCardinality() !== $expected->getCardinality()
+        || $installed->isRevisionable() !== $expected->isRevisionable()
+        || $installed->isRequired() !== $expected->isRequired()
+        || $installed->getProvider() !== $expected->getProvider()
+        || $installed->getSetting('max_length') !== $expected->getSetting('max_length')) {
+        throw new UpdateException('Submission period field definition differs; qualify the existing storage before retrying.');
+      }
+    }
+    else {
+      $pending[$name] = $expected;
+    }
+  }
+  foreach ($pending as $name => $definition) {
+    $manager->installFieldStorageDefinition($name, 'agency_time_submission', 'agency_engagement', $definition);
+  }
+}
