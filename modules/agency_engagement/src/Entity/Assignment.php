@@ -55,6 +55,7 @@ final class Assignment extends TimeRecord {
     'person_uuid' => ['uuid', TRUE, NULL],
     'capability' => ['string', TRUE, 32],
     'status' => ['string', TRUE, 32],
+    'authority_provenance' => ['string_long', FALSE, NULL],
   ];
 
 }

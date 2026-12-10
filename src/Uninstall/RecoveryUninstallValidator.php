@@ -70,6 +70,12 @@ final class RecoveryUninstallValidator implements ModuleUninstallValidatorInterf
       'agency_statement_revision',
       'agency_time_edit',
       'agency_time_edit_revision',
+      'agency_time_amendment',
+      'agency_time_amendment_revision',
+      'agency_time_invoice',
+      'agency_time_invoice_revision',
+      'agency_time_invoice_claim',
+      'agency_time_statement_work',
     ],
     'agency_commercial_contacts' => [
       'agency_commercial_contact',

@@ -81,6 +81,9 @@ trait TimeTimers {
       throw new AccessDeniedHttpException();
     }
     $assignment = $this->byUuid('agency_assignment', $record->get('assignment_uuid')->value, $actor);
+    if ($assignment->get('status')->value === 'retained_active') {
+      $this->assertRetainedAssignment($assignment, $actor);
+    }
     if ($assignment->get('person_uuid')->value !== $actor->person || $assignment->get('capability')->value !== 'contributor') {
       throw new AccessDeniedHttpException();
     }

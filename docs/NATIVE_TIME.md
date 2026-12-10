@@ -81,6 +81,22 @@ Results expose IDs, UUIDs and revision IDs; required evidence adds only the
 operation, entity type and accountable account ID. Private prose, seconds and
 billing values are excluded. Local persistence is not signed delivery evidence.
 
+Configured field policy remains additional to native operation/assignment
+permissions. A complete private projection refuses when any required field is
+not viewable; it does not return a partial body with ambiguous omissions.
+Mutations check edit access on changed business fields, leaving unchanged private
+fields alone. Field decisions are rechecked before final retained-row checks and
+commit. Native system identity and revision bookkeeping are not caller-editable
+fields. An exact retry remains a no-write identity receipt: it repeats current
+actor, operation and assignment authorization, but does not require an edit grant
+for fields it no longer changes. It never replays stored private projections.
+Every returned identity and nested version pin still requires current field view
+access, on initial execution and retry. An unreadable receipt rolls back a new
+mutation and its evidence. Reading the resulting record separately requires
+current field view access for that projection.
+Authorized prose projections include `authored_hashes` calculated from
+complete stored field values, so hosts need not guess historical source hashes.
+
 The ontology declares every stored property marking. The generic entity access
 handler denies all audiences; narrowly projected command reads enforce tenant
 and assignment checks. Installations must qualify their identity and evidence
@@ -94,6 +110,22 @@ so native rows, host context, audit and receipt effects roll back together.
 Current actor and command guards are rechecked afterward. This callback cannot
 replace permissions, commit the transaction or introduce a legacy fallback.
 Environments without this optional requirement retain their existing behavior.
+
+## Supplemental authored prose
+
+`withAuthoredSource(type, id, callback)` owns the native root transaction and
+current source locks while the host reads or appends supplemental prose and
+required audit. The closed policy uses coordinator permission for engagement
+title, current own contributor access for entry note/public summary/task label,
+and current reviewer access for submission return reason. Each field also needs
+view and edit field access for the actual actor. The callback receives a scalar
+current identity/revision plus allowed `value` and `source_hash` fields and the
+same database connection. Hashes use SHA-256 over JSON of the complete Drupal
+field value list, without normalization. The host checks expected UUID, revision,
+hash and prose version inside the callback. Native entity writes, outer root
+transactions, transaction replacement and external effects are forbidden.
+Current actor, source authorization and field projection are rechecked before
+commit; native source/history drift and host callback failures roll back.
 
 ## Civil-week review
 
@@ -134,11 +166,14 @@ same-tenant assignments, including retained revoked versions.
 
 `readSubmission(id, revision, review)` and
 `listSubmissions(engagement, review, after, limit)` distinguish own contributor
-history from assigned reviewer history. A historical request rechecks current
+history from assigned reviewer history. An explicit null review mode first
+resolves the participating actor, selects owner or reviewer by the current
+same-tenant owner binding, then requires the corresponding record or review
+permission and assignment. It never retries a denied scope as another role. A historical request rechecks current
 access and exact tenant, UUID, Person and assignment identity. Every retained
 entry pin must contain exactly its ID, UUID and submitted revision, match that
-assignment and Person, and resolve to retained history. Private linked records
-are not expanded. Civil-week return reasons are private authored prose exposed only in these
+assignment and Person, and resolve to retained history. Explicit submission reads also include the inspected immutable entry
+projections for the authorized owner or reviewer; list pages retain pins only. Civil-week return reasons are private authored prose exposed only in these
 currently authorized own/reviewer projections.
 
 `readOwnTimer()` selects the current open timer; supplying its ID reads retained
@@ -147,7 +182,10 @@ select immutable history under the current owner checks, so host retry context
 can use the originally inspected state. `listOwnTimers` is bounded
 and ordered by ID. Raw owner-only timer reads and stopping do not require a
 still-accepted assignment, so assignment loss cannot hide elapsed evidence.
-They confer no engagement, entry or materialization permission.
+They expose only explicitly resolved engagement and optional entry IDs for
+routing, never linked bodies or materialization authority. IDs come from
+same-tenant UUID bindings and retained entry pins; missing historical pins are
+not guessed.
 Entry reads expose declared date, timezone, interval, status and private context
 fields only to the currently authorized owner. Host adapters own presentation,
 label resolution and external tracker transport.
@@ -184,6 +222,30 @@ route, statement/PDF renderer, settlement adapter or host cutover is introduced.
 The older synthetic read/review ports keep their refusal contract; applications
 use the explicit native service only after configuring its environment.
 
+## Reviewed amendments
+
+`proposeAmendment` requires a current own accepted entry at its inspected
+revision, normalized replacement values and a bounded private reason. One
+pending proposal per entry is allowed. Proposal creation leaves the accepted
+entry unchanged. `reviewAmendment` requires a separate currently assigned
+reviewer and the exact pending and source revisions. Approval appends a new
+accepted entry revision; returning retains the proposal and a required reason
+without changing the entry. Prior submission membership and issued document
+snapshots remain immutable. The native accepted entry head advances separately.
+`listPendingAmendments(engagement, after, limit)` discovers only pending non-self
+proposal identities under current reviewer authority. It filters before bounded
+pagination and applies current field policy; proposal details still require an
+independent authorized read.
+`readAmendment` selects current owner or reviewer authority before projecting the
+retained source and proposal. Stored proposals are revalidated against the
+closed input schema before application; identity or state injection refuses.
+All records, receipts and required evidence share one owned root transaction.
+
+Update 11008 installs empty revisioned amendment storage only after both names
+are clear. It does not reconstruct legacy proposal history or approval heads.
+Populated or unverifiable amendment storage blocks routine uninstall; source
+mapping and inverse proof remain separate release prerequisites.
+
 ## Issued statements
 
 `issueStatement` pins up to 100 inspected accepted entry revisions, public prose,
@@ -205,3 +267,74 @@ of the separately qualified source contract; native issuance is not a copier.
 Generic save/delete/revision restoration refuses. Populated statements block
 routine uninstall. Retry and evidence use the same root transaction, current
 identity fingerprint and retained-history checks as the private time commands.
+
+Imported assignments may carry `retained_active` authority with consent explicitly
+unknown. Ordinary commands cannot create this state. A configured
+`TimeRetainedAuthorityInterface` must prove the exact imported assignment, work,
+capability, historical identity and generation-bound immutable crosswalk on the
+same connection. A stored digest alone grants nothing. Missing, malformed or
+stale custody refuses access; required custody is checked again before commit.
+The retained grant preserves only the original capability scope. Explicit
+participant acceptance appends an accepted revision; revocation withdraws the
+grant, and a later reoffer still requires fresh acceptance. Update 11009 adds
+nullable provenance without inferring consent or changing historical grants.
+
+Imported original entry revisions use `retained_source` rather than fabricated
+submission or approval events. Current writable states require separately
+labeled cutover materialization. Historical submission members and amendment
+sources require `TimeRetainedHistoryInterface` proofs of their exact original
+source relationship and both revision crosswalks, on the same locked generation.
+Missing proof refuses the complete read. This does not relax current submission,
+review or amendment mutation states. The host verifier must retain original
+revision custody across an authorized later acceptance or revocation revision;
+current identity, capability and authority generation must still match.
+
+`listApprovedPublicEntries(engagement, after, limit, scope)` supplies bounded
+current approved document inputs for explicit `publish` or `invoice` permission,
+always under a current reviewer assignment and excluding the actor's own work.
+It returns native identity, Person UUID, recorded date, seconds, billable flag,
+task label and public summary, plus hashes for only those two public prose fields.
+It never returns private notes or tracker metadata. Work reads accept the same
+commercial scopes. This page is not an unbilled filter: durable invoice membership
+and supersession must be checked separately when the draft is created.
+
+An installation may implement `TimeDocumentPresentationInterface::captureDocument`
+to freeze presentation alongside a new native statement or invoice draft. The callback receives
+the actor, document kind and receipt, immutable snapshot, and authorized public
+source descriptors with actual language and exact field hashes. It uses the same
+connection and owned root; it may not change native prices, body or source rows,
+commit or replace the transaction, or perform external effects. An unavailable
+required adapter throws. A host requiring presentation must also use command
+completion to verify matching retained presentation on both new commands and
+retries. Exact retries never recapture labels, prose or recipient preferences.
+Source language may be `und`; it is never replaced by recipient locale.
+
+
+## Invoice drafts and document navigation
+
+`draftInvoice` requires invoice permission, current assigned non-self reviewer
+access, an inspected hourly engagement, exact approved entry revisions and
+validated currency/rate terms. The immutable draft retains its engagement
+revision and every entry pin. Exclusive entry claims prevent concurrent or
+repeated billing under a new key. A superseding draft must retain the complete
+old membership and current ownership of every claim; prior bodies stay unchanged.
+Rounding remains nearest minor unit, half up per line, from exact seconds.
+There is no paid state or payment command.
+
+`listUnbilledApprovedEntries` filters claims before bounded pagination.
+`previewInvoiceRevision` refuses superseded claims and returns currently approved
+public source lines. `readInvoice` retains the frozen body under current reviewer
+and organization authority; `listInvoices` returns bounded newest-first identities.
+Invoice and statement reads expose their guarded saved creation timestamp.
+Native statement and invoice IDs belong to distinct entity namespaces. Hosts
+must use explicit type/UUID mappings for routes and any shared legacy document
+namespace, never assume numeric identity across stores.
+
+`listStatements` uses an exact engagement membership index before pagination.
+Every grouped engagement must still authorize, even when only one was selected.
+Index and snapshot disagreement refuses the read, and required callbacks cannot
+replace inspected or newly written membership. Update 11010 creates empty
+invoice and claim stores, refusing pre-existing stores without qualified custody.
+Update 11011 indexes only validated existing native statements without rewriting
+snapshots; neither update imports legacy documents. Source migration and inverse
+qualification remain separate prerequisites.

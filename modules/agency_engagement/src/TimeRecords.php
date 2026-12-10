@@ -18,15 +18,23 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
  */
 final class TimeRecords {
 
+  use TimeAmendments;
+  use TimeAuthoredSource;
   use TimeDraftEdits;
+  use TimeDocumentReads;
+  use TimeDocumentCapture;
+  use TimeFieldPolicy;
   use TimeReads;
+  use TimeRetainedAuthority;
   use TimeTimers;
   use TimeWeeks;
+  use TimeInvoices;
+  use TimeStatementReads;
 
   public const TYPES = [
     'agency_engagement', 'agency_assignment', 'agency_time_entry',
     'agency_time_session', 'agency_time_submission', 'agency_statement',
-    'agency_time_edit',
+    'agency_time_edit', 'agency_time_amendment', 'agency_time_invoice',
   ];
 
   /**
@@ -150,7 +158,13 @@ final class TimeRecords {
         $this->environment->person($actor->tenant, $actor->person, $record->get('capability')->value);
       }, function (TimeActor $actor) use ($assignment, $revision): array {
         $record = $this->load('agency_assignment', $assignment, $actor);
-        $this->expected($record, $revision, 'offered');
+        if ($record->get('status')->value === 'retained_active') {
+          $this->assertRetainedAssignment($record, $actor);
+          $this->expected($record, $revision, 'retained_active');
+        }
+        else {
+          $this->expected($record, $revision, 'offered');
+        }
         $record->set('status', 'accepted');
         return $this->save($record, $actor, 'assignment_accepted');
       });
@@ -165,8 +179,11 @@ final class TimeRecords {
       function (TimeActor $actor) use ($assignment, $revision): array {
         $record = $this->load('agency_assignment', $assignment, $actor);
         if ($revision < 1 || (int) $record->getRevisionId() !== $revision
-          || !in_array($record->get('status')->value, ['offered', 'accepted'], TRUE)) {
+          || !in_array($record->get('status')->value, ['offered', 'accepted', 'retained_active'], TRUE)) {
           throw new ConflictHttpException('Assignment changed. Reload its current version.');
+        }
+        if ($record->get('status')->value === 'retained_active') {
+          $this->assertRetainedAssignment($record, $actor);
         }
         // Withdrawal must also release this assignment's open timer fence.
         $ids = $this->entities->getStorage('agency_time_session')->getQuery()->accessCheck(FALSE)
@@ -441,16 +458,21 @@ final class TimeRecords {
         }
       }, function (TimeActor $actor) use ($versions, $includedSeconds, $budgetReference): array {
         $lines = $pins = $works = [];
+        $workSources = $entrySources = [];
         $organization = NULL;
         foreach ($versions as $version) {
           [$entry, $work] = $this->statementEntry($version['id'], $actor);
           $this->expected($entry, $version['revision'], 'accepted');
+          $this->assertTimeFields($entry, ['public_summary', 'seconds', 'entry_date'], $actor);
+          $this->assertTimeFields($work, ['title', 'organization_uuid'], $actor);
           $current = $work->get('organization_uuid')->value;
           if ($organization !== NULL && $organization !== $current) {
             throw new ConflictHttpException('A statement must have one verified organization.');
           }
           $organization = $current;
           $works[$work->uuid()] = $work->uuid();
+          $workSources[$work->uuid()] = $work;
+          $entrySources[] = $entry;
           $pins[] = $this->receipt($entry);
           $lines[] = $version + [
             'engagement' => (int) $work->id(),
@@ -461,13 +483,16 @@ final class TimeRecords {
           ];
         }
         $body = TimeStatementSnapshot::snapshot($lines, $includedSeconds, $budgetReference);
-        return $this->save($this->create('agency_statement', $actor, [
+        $receipt = $this->save($this->create('agency_statement', $actor, [
           'organization_uuid' => $organization,
           'status' => 'issued',
           'body' => json_encode($body, JSON_THROW_ON_ERROR),
           'entry_revisions' => json_encode($pins, JSON_THROW_ON_ERROR),
           'engagement_uuids' => json_encode(array_values($works), JSON_THROW_ON_ERROR),
         ]), $actor, 'statement_issued');
+        $this->indexStatement($this->load('agency_statement', $receipt['id'], $actor));
+        $this->captureDocument($actor, 'statement', $receipt, $body, $organization, array_values($workSources), $entrySources);
+        return $receipt;
       });
   }
 
@@ -480,7 +505,11 @@ final class TimeRecords {
       $this->serialize();
       $record = $this->load('agency_statement', $id, $actor);
       $this->statementAuthority($record, $actor);
-      $result = $this->receipt($record) + ['body' => json_decode($record->get('body')->value, TRUE, 32, JSON_THROW_ON_ERROR)];
+      $this->assertTimeFields($record, ['id', 'uuid', 'revision_id', 'body', 'created'], $actor);
+      $result = $this->receipt($record) + [
+        'created' => (int) $record->get('created')->value,
+        'body' => json_decode($record->get('body')->value, TRUE, 32, JSON_THROW_ON_ERROR),
+      ];
       $this->statementAuthority($record, $actor);
       $this->sameActor($actor, 'publish');
       return $result;
@@ -514,6 +543,7 @@ final class TimeRecords {
    * A stored snapshot is not a grant to any current engagement or client.
    */
   private function statementAuthority(TimeRecord $record, TimeActor $actor): void {
+    $this->checkStatementMembership($record);
     $organization = $record->get('organization_uuid')->value;
     $this->environment->organization($actor->tenant, $organization);
     $works = json_decode($record->get('engagement_uuids')->value, TRUE, 8, JSON_THROW_ON_ERROR);
@@ -542,7 +572,7 @@ final class TimeRecords {
       $this->serialize();
       $current = $this->ownEntry($id, $actor);
       $record = $this->readRevision($current, $revision);
-      $result = $this->timeProjection($record);
+      $result = $this->timeProjection($record, $actor);
       $this->sameActor($actor, 'record');
       $this->ownEntry($id, $actor);
       $this->sameActor($actor, 'record');
@@ -568,7 +598,7 @@ final class TimeRecords {
       $result = [];
       foreach ($ids as $id) {
         $record = $this->ownEntry((int) $id, $actor);
-        $result[] = $this->timeProjection($record);
+        $result[] = $this->timeProjection($record, $actor);
       }
       $this->assignment($assignment, $actor, 'contributor');
       $this->sameActor($actor, 'record');
@@ -608,6 +638,7 @@ final class TimeRecords {
           $this->sameActor($actor, $permission);
           return $result;
         });
+      $this->assertCommandReceipt($operation, $receipt, $actor);
       if ($this->environment instanceof TimeCommandCompletionInterface) {
         $readReceipt = fn() => $this->database->select('agency_time_command', 'c')->fields('c')
           ->condition('actor', $actor->uid)->condition('operation', $operation)->condition('retry_key', $key)
@@ -634,9 +665,27 @@ final class TimeRecords {
     }
     $this->written = [];
     $this->history = [];
+    $this->fieldChecks = [];
+    $this->retainedChecks = [];
+    $this->retainedActors = [];
+    $this->invoiceClaimChecks = [];
+    $this->statementMembershipChecks = [];
     try {
       return CurrentReadScope::run($this->database, function () use ($operation): array {
         $result = $operation();
+        foreach ($this->retainedChecks as $check) {
+          $check();
+        }
+        foreach ($this->retainedActors as [$actor, $permission]) {
+          if ($this->environment->actor($permission) != $actor) {
+            throw new AccessDeniedHttpException();
+          }
+        }
+        foreach ($this->fieldChecks as [$record, $names, $actor, $operation]) {
+          $this->assertTimeFields($record, $names, $actor, $operation, FALSE);
+        }
+        $this->assertInvoiceClaimChecks();
+        $this->assertStatementMembershipChecks();
         foreach ($this->written as [$type, $id, $revision, $snapshot]) {
           if ($this->stored($type, $id, $revision) !== $snapshot) {
             throw new ConflictHttpException('Time records changed during required evidence.');
@@ -657,6 +706,11 @@ final class TimeRecords {
     finally {
       $this->written = [];
       $this->history = [];
+      $this->fieldChecks = [];
+      $this->retainedChecks = [];
+      $this->retainedActors = [];
+      $this->invoiceClaimChecks = [];
+      $this->statementMembershipChecks = [];
     }
   }
 
@@ -737,9 +791,10 @@ final class TimeRecords {
   private function assignment(int $id, TimeActor $actor, string $capability): TimeRecord {
     $record = $this->load('agency_assignment', $id, $actor);
     if ($record->get('person_uuid')->value !== $actor->person
-      || $record->get('status')->value !== 'accepted' || $record->get('capability')->value !== $capability) {
+      || $record->get('capability')->value !== $capability) {
       throw new AccessDeniedHttpException();
     }
+    $this->assertAssignmentAuthority($record, $actor);
     $this->workForAssignment($record, $actor);
     $this->environment->person($actor->tenant, $actor->person, $capability);
     return $record;
@@ -796,7 +851,7 @@ final class TimeRecords {
     $ids = $this->entities->getStorage('agency_assignment')->getQuery()->accessCheck(FALSE)
       ->condition('tenant_uuid', $actor->tenant)->condition('engagement_uuid', $work->uuid())
       ->condition('person_uuid', $actor->person)->condition('capability', 'reviewer')
-      ->condition('status', 'accepted')->range(0, 2)->execute();
+      ->condition('status', ['accepted', 'retained_active'], 'IN')->range(0, 2)->execute();
     if (count($ids) !== 1) {
       throw new AccessDeniedHttpException();
     }
@@ -827,6 +882,7 @@ final class TimeRecords {
    * Saves one new revision and its minimized required evidence atomically.
    */
   private function save(TimeRecord $record, TimeActor $actor, string $operation): array {
+    $this->assertTimeFieldChanges($record, $actor);
     $record->setNewRevision(TRUE);
     $record->setRevisionUserId($actor->uid);
     $record->setRevisionCreationTime($this->clock->getCurrentTime());
@@ -891,6 +947,9 @@ final class TimeRecords {
    * Effects cannot commit after the current authenticated identity changes.
    */
   private function sameActor(TimeActor $actor, string $permission): void {
+    if ($this->retainedChecks) {
+      $this->retainedActors[$actor->uid . ':' . $permission] = [$actor, $permission];
+    }
     if ($this->environment->actor($permission) != $actor) {
       throw new AccessDeniedHttpException();
     }

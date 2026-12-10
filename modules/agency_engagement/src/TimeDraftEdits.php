@@ -173,6 +173,10 @@ trait TimeDraftEdits {
       $actor = $this->environment->actor('record');
       $this->serialize();
       $edit = $this->ownEdit($id, $actor);
+      $this->assertTimeFields($edit, [
+        'id', 'uuid', 'revision_id', 'operation', 'status',
+        'before_versions', 'after_versions', 'undo_versions',
+      ], $actor);
       $versions = $this->editPins(json_decode($edit->get('after_versions')->value, TRUE, 16, JSON_THROW_ON_ERROR));
       $canUndo = $edit->get('status')->value === 'applied';
       foreach ($versions as $version) {
@@ -189,6 +193,17 @@ trait TimeDraftEdits {
         'undo' => json_decode($edit->get('undo_versions')->value ?: '[]', TRUE, 16, JSON_THROW_ON_ERROR),
         'can_undo' => $canUndo,
       ];
+      foreach (array_merge($result['entries'], $result['undo']) as $pin) {
+        $this->assertReceiptIdentity('agency_time_entry', $pin, $actor, FALSE);
+      }
+      foreach ($result['before'] as $entryId => $revision) {
+        $record = $this->ownEntry((int) $entryId, $actor);
+        if ($record->get('assignment_uuid')->value !== $edit->get('assignment_uuid')->value) {
+          throw new ConflictHttpException('Draft edit source assignment changed.');
+        }
+        $record = $this->readRevision($record, $revision);
+        $this->assertTimeFields($record, $revision === NULL ? ['id'] : ['id', 'revision_id'], $actor);
+      }
       $this->sameActor($actor, 'record');
       $this->ownEdit($id, $actor);
       $this->sameActor($actor, 'record');

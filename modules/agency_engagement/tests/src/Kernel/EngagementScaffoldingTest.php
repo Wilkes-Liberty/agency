@@ -60,6 +60,8 @@ final class EngagementScaffoldingTest extends KernelTestBase {
     'agency_time_submission',
     'agency_statement',
     'agency_time_edit',
+    'agency_time_amendment',
+    'agency_time_invoice',
   ];
 
   /**

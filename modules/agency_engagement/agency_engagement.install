@@ -7,6 +7,7 @@
 
 use Drupal\agency_engagement\Entity\Engagement;
 use Drupal\agency_engagement\TimeRecords;
+use Drupal\agency_engagement\TimeStatementMembership;
 use Drupal\Core\Utility\UpdateException;
 use Drupal\Core\Field\FieldDefinitionInterface;
 
@@ -157,6 +158,26 @@ function agency_engagement_schema(): array {
     'fields' => ['id' => $integer],
     'primary key' => ['id'],
   ];
+  $schema['agency_time_statement_work'] = [
+    'fields' => [
+      'tenant_uuid' => $id,
+      'statement_uuid' => $id,
+      'engagement_uuid' => $id,
+    ],
+    'primary key' => ['tenant_uuid', 'statement_uuid', 'engagement_uuid'],
+    'indexes' => ['work' => ['tenant_uuid', 'engagement_uuid']],
+  ];
+  $schema['agency_time_invoice_claim'] = [
+    'fields' => [
+      'tenant_uuid' => $id,
+      'entry_uuid' => $id,
+      'entry_id' => $integer,
+      'entry_revision' => $integer,
+      'invoice_uuid' => $id,
+    ],
+    'primary key' => ['tenant_uuid', 'entry_uuid'],
+    'indexes' => ['invoice' => ['tenant_uuid', 'invoice_uuid']],
+  ];
   return $schema;
 }
 
@@ -193,7 +214,9 @@ function agency_engagement_update_11002(): void {
   $schema = \Drupal::database()->schema();
   $manager = \Drupal::entityTypeManager();
   $tables = ['agency_time_command', 'agency_time_mutex'];
-  foreach (array_diff(TimeRecords::TYPES, ['agency_statement', 'agency_time_edit']) as $type) {
+  foreach (array_diff(TimeRecords::TYPES, [
+    'agency_statement', 'agency_time_edit', 'agency_time_amendment', 'agency_time_invoice',
+  ]) as $type) {
     $definition = $manager->getDefinition($type);
     $tables[] = $definition->getBaseTable();
     $tables[] = $definition->getRevisionTable();
@@ -203,7 +226,9 @@ function agency_engagement_update_11002(): void {
       throw new UpdateException('Agency time storage already exists; verify ownership and recover the interrupted update before retrying.');
     }
   }
-  foreach (array_diff(TimeRecords::TYPES, ['agency_statement', 'agency_time_edit']) as $type) {
+  foreach (array_diff(TimeRecords::TYPES, [
+    'agency_statement', 'agency_time_edit', 'agency_time_amendment', 'agency_time_invoice',
+  ]) as $type) {
     \Drupal::entityDefinitionUpdateManager()->installEntityType($manager->getDefinition($type));
   }
   $definitions = agency_engagement_schema();
@@ -329,4 +354,78 @@ function agency_engagement_update_11007(): void {
   foreach ($pending as $name => $definition) {
     $manager->installFieldStorageDefinition($name, 'agency_time_submission', 'agency_engagement', $definition);
   }
+}
+
+/**
+ * Installs empty retained amendments without adopting unqualified history.
+ */
+function agency_engagement_update_11008(): void {
+  $schema = \Drupal::database()->schema();
+  $definition = \Drupal::entityTypeManager()->getDefinition('agency_time_amendment');
+  foreach ([$definition->getBaseTable(), $definition->getRevisionTable()] as $table) {
+    if ($schema->tableExists($table)) {
+      throw new UpdateException('Agency amendment storage already exists; verify ownership before retrying.');
+    }
+  }
+  \Drupal::entityDefinitionUpdateManager()->installEntityType($definition);
+}
+
+/**
+ * Adds nullable retained authority provenance without inferring old consent.
+ */
+function agency_engagement_update_11009(): void {
+  $manager = \Drupal::entityDefinitionUpdateManager();
+  $fields = \Drupal::service('entity_field.manager')->getFieldStorageDefinitions('agency_assignment');
+  $entity = \Drupal::entityTypeManager()->getDefinition('agency_assignment');
+  $schema = \Drupal::database()->schema();
+  $pending = [];
+  foreach (['authority_provenance'] as $name) {
+    $installed = $manager->getFieldStorageDefinition($name, 'agency_assignment');
+    $expected = $fields[$name];
+    foreach ([$entity->getBaseTable(), $entity->getRevisionTable()] as $table) {
+      if (!$schema->tableExists($table) || $schema->fieldExists($table, $name) !== ($installed !== NULL)) {
+        throw new UpdateException('Assignment authority storage is partial or unregistered; verify ownership before retrying.');
+      }
+    }
+    if ($installed !== NULL) {
+      if (!$installed instanceof FieldDefinitionInterface
+        || !$expected instanceof FieldDefinitionInterface
+        || $installed->getType() !== $expected->getType()
+        || $installed->getCardinality() !== $expected->getCardinality()
+        || $installed->isRevisionable() !== $expected->isRevisionable()
+        || $installed->isRequired() !== $expected->isRequired()
+        || $installed->getProvider() !== $expected->getProvider()
+        || $installed->getSetting('max_length') !== $expected->getSetting('max_length')) {
+        throw new UpdateException('Assignment authority field definition differs; qualify the existing storage before retrying.');
+      }
+    }
+    else {
+      $pending[$name] = $expected;
+    }
+  }
+  foreach ($pending as $name => $definition) {
+    $manager->installFieldStorageDefinition($name, 'agency_assignment', 'agency_engagement', $definition);
+  }
+}
+
+/**
+ * Installs empty invoice custody without adopting existing drafts or claims.
+ */
+function agency_engagement_update_11010(): void {
+  $schema = \Drupal::database()->schema();
+  $definition = \Drupal::entityTypeManager()->getDefinition('agency_time_invoice');
+  foreach ([$definition->getBaseTable(), $definition->getRevisionTable(), 'agency_time_invoice_claim'] as $table) {
+    if ($schema->tableExists($table)) {
+      throw new UpdateException('Agency invoice storage already exists; verify ownership before retrying.');
+    }
+  }
+  \Drupal::entityDefinitionUpdateManager()->installEntityType($definition);
+  $schema->createTable('agency_time_invoice_claim', agency_engagement_schema()['agency_time_invoice_claim']);
+}
+
+/**
+ * Indexes only exact existing native statement membership.
+ */
+function agency_engagement_update_11011(): void {
+  TimeStatementMembership::installIndex(\Drupal::database(), agency_engagement_schema()['agency_time_statement_work']);
 }
