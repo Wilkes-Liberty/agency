@@ -60,6 +60,9 @@ trait TimeAuthoredSource {
    * Field Guard and other field restrictions may narrow the closed allowlist.
    */
   private function authoredSourceProjection(TimeRecord $record, TimeActor $actor): array {
+    $this->assertTimeFields($record, [
+      'id', 'uuid', 'revision_id',
+    ], $actor);
     $account = $this->fieldAccount($actor);
     $names = match ($record->getEntityTypeId()) {
       'agency_engagement' => ['title'],
