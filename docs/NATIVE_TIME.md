@@ -1,7 +1,7 @@
 # Native private time
 
 `agency_engagement.time` provides native engagement, assignment, entry, timer and
-submission and issued-statement commands over Agency-owned revisioned entities. Enabling the module
+submission, draft-edit and issued-statement commands over Agency-owned revisioned entities. Enabling the module
 installs empty stores. The default `TimeEnvironmentInterface` implementation
 refuses every operation. Installation does not create identity, assignment,
 permission, client membership, evidence delivery or source authority.
@@ -11,6 +11,9 @@ explicit operation permissions, current Person/capability and Organization
 validation, and required minimized evidence on the same database connection.
 Identity and organization links confer no permission. No payment engine is
 called. The adapter must not commit, replace or escape the owned transaction.
+Its `actor()` resolves and retains current authority/generation locks on the same
+connection before the native writer mutex is acquired. Rechecks retain this lock
+order through the owned root transaction.
 
 ## Command contract
 
@@ -33,6 +36,17 @@ called. The adapter must not commit, replace or escape the owned transaction.
 - Duration input keeps exact integer seconds. Interval input keeps exact UTC
   start/end and display timezone. Corrections require the current draft revision;
   prior values, UUID and history remain retained.
+- `copyEntry`, `splitEntry` and `moveEntry` require the inspected own draft
+  revision. Copy confirms exact duration and timezone without inventing an
+  interval. Split conserves exact seconds; moving interval time requires new
+  explicit endpoints with unchanged duration. New draft creation also requires
+  an engagement open to new time.
+- Each transformation returns a revisioned edit receipt and ordered entry pins.
+  `readEdit` returns retained before/after/undo pins and current undo eligibility.
+  `undoEdit` requires the exact edit revision and all after pins, then creates
+  compensating revisions and voids only newly created entries. Stale, submitted
+  or foreign entries refuse; evidence failure rolls back the whole operation.
+  Exact retries still require current identity and accepted assignment access.
 - A person may have one open timer across assignments. Closing records its exact
   elapsed seconds and entry in the same transaction. Voiding retains the timer.
 - Submission pins exact current own draft revisions within a bounded half-open
@@ -67,7 +81,8 @@ empty statement storage. A
 collision or partial update refuses for reviewed recovery; it never adopts a
 same-named table as proof of ownership. Update 11001 remains scoped to client
 journals. Update 11004 adds commercial terms and keeps existing and historical
-engagements internal, open and non-billable by default. Populated base/revision
+engagements internal, open and non-billable by default. Update 11005 separately
+preflights and installs empty revisioned draft edit storage. Populated base/revision
 tables and command receipts block routine
 uninstall, as does unverifiable recovery storage. The singleton lock row is not
 business data and does not prevent removing an otherwise empty module.

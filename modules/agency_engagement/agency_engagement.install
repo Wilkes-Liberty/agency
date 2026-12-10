@@ -192,7 +192,7 @@ function agency_engagement_update_11002(): void {
   $schema = \Drupal::database()->schema();
   $manager = \Drupal::entityTypeManager();
   $tables = ['agency_time_command', 'agency_time_mutex'];
-  foreach (array_diff(TimeRecords::TYPES, ['agency_statement']) as $type) {
+  foreach (array_diff(TimeRecords::TYPES, ['agency_statement', 'agency_time_edit']) as $type) {
     $definition = $manager->getDefinition($type);
     $tables[] = $definition->getBaseTable();
     $tables[] = $definition->getRevisionTable();
@@ -202,7 +202,7 @@ function agency_engagement_update_11002(): void {
       throw new UpdateException('Agency time storage already exists; verify ownership and recover the interrupted update before retrying.');
     }
   }
-  foreach (array_diff(TimeRecords::TYPES, ['agency_statement']) as $type) {
+  foreach (array_diff(TimeRecords::TYPES, ['agency_statement', 'agency_time_edit']) as $type) {
     \Drupal::entityDefinitionUpdateManager()->installEntityType($manager->getDefinition($type));
   }
   $definitions = agency_engagement_schema();
@@ -238,4 +238,18 @@ function agency_engagement_update_11004(): void {
       $manager->installFieldStorageDefinition($name, 'agency_engagement', 'agency_engagement', $definitions[$name]);
     }
   }
+}
+
+/**
+ * Installs empty draft edit history without adopting pre-existing tables.
+ */
+function agency_engagement_update_11005(): void {
+  $schema = \Drupal::database()->schema();
+  $definition = \Drupal::entityTypeManager()->getDefinition('agency_time_edit');
+  foreach ([$definition->getBaseTable(), $definition->getRevisionTable()] as $table) {
+    if ($schema->tableExists($table)) {
+      throw new UpdateException('Agency draft edit storage already exists; verify ownership before retrying.');
+    }
+  }
+  \Drupal::entityDefinitionUpdateManager()->installEntityType($definition);
 }

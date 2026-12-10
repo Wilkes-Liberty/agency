@@ -19,9 +19,12 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
  */
 final class TimeRecords {
 
+  use TimeDraftEdits;
+
   public const TYPES = [
     'agency_engagement', 'agency_assignment', 'agency_time_entry',
     'agency_time_session', 'agency_time_submission', 'agency_statement',
+    'agency_time_edit',
   ];
 
   /**
@@ -490,8 +493,8 @@ final class TimeRecords {
    */
   public function readStatement(int $id): array {
     return $this->scope(function () use ($id): array {
-      $this->serialize();
       $actor = $this->environment->actor('publish');
+      $this->serialize();
       $record = $this->load('agency_statement', $id, $actor);
       $this->statementAuthority($record, $actor);
       $result = $this->receipt($record) + ['body' => json_decode($record->get('body')->value, TRUE, 32, JSON_THROW_ON_ERROR)];
@@ -552,8 +555,8 @@ final class TimeRecords {
    */
   public function readEntry(int $id, ?int $revision = NULL): array {
     return $this->scope(function () use ($id, $revision): array {
-      $this->serialize();
       $actor = $this->environment->actor('record');
+      $this->serialize();
       $current = $this->ownEntry($id, $actor);
       $record = $current;
       if ($revision !== NULL) {
@@ -589,8 +592,8 @@ final class TimeRecords {
       throw new \InvalidArgumentException('Use a bounded private time page.');
     }
     return $this->scope(function () use ($assignment, $after, $limit): array {
-      $this->serialize();
       $actor = $this->environment->actor('record');
+      $this->serialize();
       $work = $this->assignment($assignment, $actor, 'contributor');
       $ids = $this->entities->getStorage('agency_time_entry')->getQuery()->accessCheck(FALSE)
         ->condition('tenant_uuid', $actor->tenant)->condition('person_uuid', $actor->person)
@@ -625,8 +628,8 @@ final class TimeRecords {
    */
   private function command(string $operation, string $key, array $input, string $permission, \Closure $guard, \Closure $mutation): array {
     return $this->scope(function () use ($operation, $key, $input, $permission, $guard, $mutation): array {
-      $this->serialize();
       $actor = $this->environment->actor($permission);
+      $this->serialize();
       $session = new TimeCommandSession($this->database, 'agency_time_command',
         fn() => $this->serialize(), fn() => $this->resetCaches());
       return $session->run($operation, $key, ['tenant' => $actor->tenant, 'person' => $actor->person, 'input' => $input],
