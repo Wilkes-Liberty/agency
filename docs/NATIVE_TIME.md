@@ -284,3 +284,12 @@ Missing proof refuses the complete read. This does not relax current submission,
 review or amendment mutation states. The host verifier must retain original
 revision custody across an authorized later acceptance or revocation revision;
 current identity, capability and authority generation must still match.
+
+`listApprovedPublicEntries(engagement, after, limit, scope)` supplies bounded
+current approved document inputs for explicit `publish` or `invoice` permission,
+always under a current reviewer assignment and excluding the actor's own work.
+It returns native identity, Person UUID, recorded date, seconds, billable flag,
+task label and public summary, plus hashes for only those two public prose fields.
+It never returns private notes or tracker metadata. Work reads accept the same
+commercial scopes. This page is not an unbilled filter: durable invoice membership
+and supersession must be checked separately when the draft is created.

@@ -1,0 +1,1 @@
+Add bounded current approved time projections for statement publication and invoice preparation. Require the explicit commercial permission and current non-self reviewer assignment, apply field policy, and expose only public line fields and their exact prose hashes.

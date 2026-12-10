@@ -21,6 +21,7 @@ final class TimeRecords {
   use TimeAmendments;
   use TimeAuthoredSource;
   use TimeDraftEdits;
+  use TimeDocumentReads;
   use TimeFieldPolicy;
   use TimeReads;
   use TimeRetainedAuthority;

@@ -60,7 +60,7 @@ trait TimeReads {
         ->condition('w.tenant_uuid', $actor->tenant);
       if ($scope !== 'coordinate') {
         $query->innerJoin('agency_assignment', 'a', 'a.engagement_uuid = w.uuid AND a.tenant_uuid = w.tenant_uuid');
-        $query->condition('a.person_uuid', $actor->person)->condition('a.capability', $scope)
+        $query->condition('a.person_uuid', $actor->person)->condition('a.capability', $this->readCapability($scope))
           ->condition('a.status', ['accepted', 'retained_active'], 'IN')->condition('w.status', 'active')->distinct();
       }
       $result = [];
@@ -97,7 +97,7 @@ trait TimeReads {
         $query->condition('a.capability', $capability);
       }
       if ($scope !== 'coordinate') {
-        $query->condition('a.person_uuid', $actor->person)->condition('a.capability', $scope)
+        $query->condition('a.person_uuid', $actor->person)->condition('a.capability', $this->readCapability($scope))
           ->condition('a.status', ['offered', 'accepted', 'retained_active'], 'IN');
         $admission = clone $query;
         if (!(int) $admission->countQuery()->execute()->fetchField()) {
@@ -262,8 +262,16 @@ trait TimeReads {
       'coordinate' => 'coordinate',
       'contributor' => 'record',
       'reviewer' => 'review',
+      'publish', 'invoice' => $scope,
       default => throw new \InvalidArgumentException('Unknown time read scope.'),
     };
+  }
+
+  /**
+   * Commercial read permissions still require the existing reviewer assignment.
+   */
+  private function readCapability(string $scope): string {
+    return in_array($scope, ['publish', 'invoice'], TRUE) ? 'reviewer' : $scope;
   }
 
   /**
@@ -274,12 +282,12 @@ trait TimeReads {
     if ($scope !== 'coordinate') {
       $ids = $this->entities->getStorage('agency_assignment')->getQuery()->accessCheck(FALSE)
         ->condition('tenant_uuid', $actor->tenant)->condition('engagement_uuid', $work->uuid())
-        ->condition('person_uuid', $actor->person)->condition('capability', $scope)
+        ->condition('person_uuid', $actor->person)->condition('capability', $this->readCapability($scope))
         ->condition('status', ['accepted', 'retained_active'], 'IN')->range(0, 2)->execute();
       if (count($ids) !== 1) {
         throw new AccessDeniedHttpException();
       }
-      $this->assignment((int) reset($ids), $actor, $scope);
+      $this->assignment((int) reset($ids), $actor, $this->readCapability($scope));
     }
     return $work;
   }
@@ -294,11 +302,11 @@ trait TimeReads {
       $this->assertRetainedAssignment($assignment, $actor);
     }
     if ($scope !== 'coordinate') {
-      if ($assignment->get('person_uuid')->value !== $actor->person || $assignment->get('capability')->value !== $scope
+      if ($assignment->get('person_uuid')->value !== $actor->person || $assignment->get('capability')->value !== $this->readCapability($scope)
         || !in_array($assignment->get('status')->value, ['offered', 'accepted', 'retained_active'], TRUE)) {
         throw new AccessDeniedHttpException();
       }
-      $this->environment->person($actor->tenant, $actor->person, $scope);
+      $this->environment->person($actor->tenant, $actor->person, $this->readCapability($scope));
     }
     return $assignment;
   }
