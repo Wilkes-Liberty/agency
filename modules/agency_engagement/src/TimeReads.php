@@ -33,7 +33,10 @@ trait TimeReads {
       'assignment_uuid', 'person_uuid', 'status', 'period_start', 'period_end',
       'entry_revisions', 'reviewer_uuid', 'reviewed_at',
     ],
-    'agency_time_session' => ['assignment_uuid', 'person_uuid', 'status', 'started_at', 'ended_at', 'entry_uuid'],
+    'agency_time_session' => [
+      'assignment_uuid', 'person_uuid', 'status', 'started_at', 'ended_at',
+      'entry_uuid', 'entry_revision', 'timezone', 'stop_reason',
+    ],
   ];
 
   /**
@@ -164,20 +167,20 @@ trait TimeReads {
         }
         $id = (int) reset($ids);
       }
-      return [$this->timeProjection($this->ownTimer($id, $actor))];
+      return [$this->timerProjection($this->timerOwner($id, $actor))];
     });
     return $result[0] ?? NULL;
   }
 
   /**
-   * Retained closed and void timers remain bounded and assignment-protected.
+   * Retained sessions remain bounded and owner-protected after assignment loss.
    */
   public function listOwnTimers(int $after = 0, int $limit = 50): array {
     $this->readPage($after, $limit);
     return $this->timeRead('record', function (TimeActor $actor) use ($after, $limit): array {
       $result = [];
       foreach ($this->pageIds($this->ownTimerQuery($actor), 's', $after, $limit) as $id) {
-        $result[] = $this->timeProjection($this->ownTimer($id, $actor));
+        $result[] = $this->timerProjection($this->timerOwner($id, $actor));
       }
       return $result;
     });
@@ -330,14 +333,24 @@ trait TimeReads {
   }
 
   /**
-   * Filters timers through current same-tenant contributor assignments.
+   * Filters timers through retained same-tenant contributor identity.
    */
   private function ownTimerQuery(TimeActor $actor): SelectInterface {
     $query = $this->database->select('agency_time_session', 's')->fields('s', ['id'])
       ->condition('s.tenant_uuid', $actor->tenant)->condition('s.person_uuid', $actor->person);
     $query->innerJoin('agency_assignment', 'a', 'a.uuid = s.assignment_uuid AND a.tenant_uuid = s.tenant_uuid AND a.person_uuid = s.person_uuid');
     $query->innerJoin('agency_engagement', 'w', 'w.uuid = a.engagement_uuid AND w.tenant_uuid = a.tenant_uuid');
-    return $query->condition('a.capability', 'contributor')->condition('a.status', 'accepted')->condition('w.status', 'active');
+    return $query->condition('a.capability', 'contributor');
+  }
+
+  /**
+   * Reports retained clock anomalies without fabricating corrected time.
+   */
+  private function timerProjection(TimeRecord $record): array {
+    $result = $this->timeProjection($record);
+    $seconds = $result['ended_at'] === NULL ? NULL : $result['ended_at'] - $result['started_at'];
+    $result['anomaly'] = $seconds === NULL ? NULL : ($seconds <= 0 ? 'non_positive_interval' : ($seconds > 604800 ? 'interval_exceeds_input_bound' : NULL));
+    return $result;
   }
 
   /**

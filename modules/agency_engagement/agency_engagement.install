@@ -253,3 +253,41 @@ function agency_engagement_update_11005(): void {
   }
   \Drupal::entityDefinitionUpdateManager()->installEntityType($definition);
 }
+
+/**
+ * Adds timer provenance without inventing missing historical entry pins.
+ */
+function agency_engagement_update_11006(): void {
+  $manager = \Drupal::entityDefinitionUpdateManager();
+  $fields = \Drupal::service('entity_field.manager')->getFieldStorageDefinitions('agency_time_session');
+  $entity = \Drupal::entityTypeManager()->getDefinition('agency_time_session');
+  $schema = \Drupal::database()->schema();
+  $pending = [];
+  foreach (['timezone', 'stop_reason', 'entry_revision'] as $name) {
+    $installed = $manager->getFieldStorageDefinition($name, 'agency_time_session');
+    $expected = $fields[$name];
+    foreach ([$entity->getBaseTable(), $entity->getRevisionTable()] as $table) {
+      if (!$schema->tableExists($table) || $schema->fieldExists($table, $name) !== ($installed !== NULL)) {
+        throw new UpdateException('Timer provenance storage is partial or unregistered; verify ownership before retrying.');
+      }
+    }
+    if ($installed !== NULL) {
+      if (!$installed instanceof \Drupal\Core\Field\FieldDefinitionInterface
+        || !$expected instanceof \Drupal\Core\Field\FieldDefinitionInterface
+        || $installed->getType() !== $expected->getType()
+        || $installed->getCardinality() !== $expected->getCardinality()
+        || $installed->isRevisionable() !== $expected->isRevisionable()
+        || $installed->isRequired() !== $expected->isRequired()
+        || $installed->getProvider() !== $expected->getProvider()
+        || $installed->getSetting('max_length') !== $expected->getSetting('max_length')) {
+        throw new UpdateException('Timer provenance field definition differs; qualify the existing storage before retrying.');
+      }
+    }
+    else {
+      $pending[$name] = $expected;
+    }
+  }
+  foreach ($pending as $name => $definition) {
+    $manager->installFieldStorageDefinition($name, 'agency_time_session', 'agency_engagement', $definition);
+  }
+}

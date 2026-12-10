@@ -20,6 +20,7 @@ final class TimeRecords {
 
   use TimeDraftEdits;
   use TimeReads;
+  use TimeTimers;
 
   public const TYPES = [
     'agency_engagement', 'agency_assignment', 'agency_time_entry',
@@ -156,12 +157,10 @@ final class TimeRecords {
         foreach ($ids as $id) {
           $timer = $this->load('agency_time_session', (int) $id, $actor);
           $now = $this->clock->getCurrentTime();
-          if ($timer->get('person_uuid')->value !== $record->get('person_uuid')->value
-            || $now < (int) $timer->get('started_at')->value) {
+          if ($timer->get('person_uuid')->value !== $record->get('person_uuid')->value) {
             throw new ConflictHttpException('Open timer context changed.');
           }
-          $timer->set('status', 'void')->set('ended_at', $now);
-          $this->save($timer, $actor, 'timer_voided');
+          $this->stopTimerRecord($timer, $actor, $now, 'revoked');
         }
         $record->set('status', 'revoked');
         return $this->save($record, $actor, 'assignment_revoked');
@@ -208,28 +207,13 @@ final class TimeRecords {
   /**
    * Opens at most one timer per person, including across assignments.
    */
-  public function openTimer(string $key, int $assignment): array {
-    return $this->command('timer_opened', $key, [$assignment], 'record',
+  public function openTimer(string $key, int $assignment, string $timezone = 'UTC'): array {
+    $this->timerTimezone($timezone);
+    // Preserve the existing UTC command fingerprint for previously issued keys.
+    $input = $timezone === 'UTC' ? [$assignment] : [$assignment, $timezone];
+    return $this->command('timer_opened', $key, $input, 'record',
       fn(TimeActor $actor) => $this->assignment($assignment, $actor, 'contributor'),
-      function (TimeActor $actor) use ($assignment): array {
-        $active = $this->database->select('agency_time_session', 's')->condition('tenant_uuid', $actor->tenant)
-          ->condition('person_uuid', $actor->person)->condition('status', 'open')->countQuery()->execute()->fetchField();
-        if ($active) {
-          throw new ConflictHttpException('Close or void the current timer before opening another.');
-        }
-        $record = $this->assignment($assignment, $actor, 'contributor');
-        $this->assertOpenForNewTime($this->workForAssignment($record, $actor));
-        $now = $this->clock->getCurrentTime();
-        if ($now <= 0) {
-          throw new \LogicException('Time is unavailable.');
-        }
-        return $this->save($this->create('agency_time_session', $actor, [
-          'assignment_uuid' => $record->uuid(),
-          'person_uuid' => $actor->person,
-          'status' => 'open',
-          'started_at' => $now,
-        ]), $actor, 'timer_opened');
-      });
+      fn(TimeActor $actor) => $this->startTimerRecord($assignment, $timezone, $this->clock->getCurrentTime(), $actor));
   }
 
   /**
@@ -241,26 +225,7 @@ final class TimeRecords {
       function (TimeActor $actor) use ($timer, $revision): array {
         $record = $this->ownTimer($timer, $actor);
         $this->expected($record, $revision, 'open');
-        $assignment = $this->byUuid('agency_assignment', $record->get('assignment_uuid')->value, $actor);
-        $work = $this->workForAssignment($assignment, $actor);
-        $started = (int) $record->get('started_at')->value;
-        $now = $this->clock->getCurrentTime();
-        $values = TimeInput::normalize([
-          'mode' => 'interval',
-          'date' => gmdate('Y-m-d', $started),
-          'timezone' => 'UTC',
-          'start' => gmdate('Y-m-d\\TH:i:s\\Z', $started),
-          'end' => gmdate('Y-m-d\\TH:i:s\\Z', $now),
-        ]);
-        $entry = $this->save($this->create('agency_time_entry', $actor, $values + [
-          'assignment_uuid' => $record->get('assignment_uuid')->value,
-          'person_uuid' => $actor->person,
-          'status' => 'drafted',
-          'billable' => (bool) $work->get('default_billable')->value,
-        ]), $actor, 'entry_created');
-        $record->set('status', 'closed')->set('ended_at', $now)->set('entry_uuid', $entry['uuid']);
-        $closed = $this->save($record, $actor, 'timer_closed');
-        return $closed + ['entry' => $entry];
+        return $this->materializeTimerRecord($record, $actor, $this->clock->getCurrentTime());
       });
   }
 
@@ -277,7 +242,7 @@ final class TimeRecords {
         if ($now < (int) $record->get('started_at')->value) {
           throw new ConflictHttpException('Time moved before the timer start.');
         }
-        $record->set('status', 'void')->set('ended_at', $now);
+        $record->set('status', 'void')->set('ended_at', $now)->set('stop_reason', 'discarded');
         return $this->save($record, $actor, 'timer_voided');
       });
   }
