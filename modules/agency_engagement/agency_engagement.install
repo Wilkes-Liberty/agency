@@ -344,3 +344,41 @@ function agency_engagement_update_11008(): void {
   }
   \Drupal::entityDefinitionUpdateManager()->installEntityType($definition);
 }
+
+/**
+ * Adds nullable retained authority provenance without inferring old consent.
+ */
+function agency_engagement_update_11009(): void {
+  $manager = \Drupal::entityDefinitionUpdateManager();
+  $fields = \Drupal::service('entity_field.manager')->getFieldStorageDefinitions('agency_assignment');
+  $entity = \Drupal::entityTypeManager()->getDefinition('agency_assignment');
+  $schema = \Drupal::database()->schema();
+  $pending = [];
+  foreach (['authority_provenance'] as $name) {
+    $installed = $manager->getFieldStorageDefinition($name, 'agency_assignment');
+    $expected = $fields[$name];
+    foreach ([$entity->getBaseTable(), $entity->getRevisionTable()] as $table) {
+      if (!$schema->tableExists($table) || $schema->fieldExists($table, $name) !== ($installed !== NULL)) {
+        throw new UpdateException('Assignment authority storage is partial or unregistered; verify ownership before retrying.');
+      }
+    }
+    if ($installed !== NULL) {
+      if (!$installed instanceof FieldDefinitionInterface
+        || !$expected instanceof FieldDefinitionInterface
+        || $installed->getType() !== $expected->getType()
+        || $installed->getCardinality() !== $expected->getCardinality()
+        || $installed->isRevisionable() !== $expected->isRevisionable()
+        || $installed->isRequired() !== $expected->isRequired()
+        || $installed->getProvider() !== $expected->getProvider()
+        || $installed->getSetting('max_length') !== $expected->getSetting('max_length')) {
+        throw new UpdateException('Assignment authority field definition differs; qualify the existing storage before retrying.');
+      }
+    }
+    else {
+      $pending[$name] = $expected;
+    }
+  }
+  foreach ($pending as $name => $definition) {
+    $manager->installFieldStorageDefinition($name, 'agency_assignment', 'agency_engagement', $definition);
+  }
+}

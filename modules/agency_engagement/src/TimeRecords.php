@@ -23,6 +23,7 @@ final class TimeRecords {
   use TimeDraftEdits;
   use TimeFieldPolicy;
   use TimeReads;
+  use TimeRetainedAuthority;
   use TimeTimers;
   use TimeWeeks;
 
@@ -153,7 +154,13 @@ final class TimeRecords {
         $this->environment->person($actor->tenant, $actor->person, $record->get('capability')->value);
       }, function (TimeActor $actor) use ($assignment, $revision): array {
         $record = $this->load('agency_assignment', $assignment, $actor);
-        $this->expected($record, $revision, 'offered');
+        if ($record->get('status')->value === 'retained_active') {
+          $this->assertRetainedAssignment($record, $actor);
+          $this->expected($record, $revision, 'retained_active');
+        }
+        else {
+          $this->expected($record, $revision, 'offered');
+        }
         $record->set('status', 'accepted');
         return $this->save($record, $actor, 'assignment_accepted');
       });
@@ -168,8 +175,11 @@ final class TimeRecords {
       function (TimeActor $actor) use ($assignment, $revision): array {
         $record = $this->load('agency_assignment', $assignment, $actor);
         if ($revision < 1 || (int) $record->getRevisionId() !== $revision
-          || !in_array($record->get('status')->value, ['offered', 'accepted'], TRUE)) {
+          || !in_array($record->get('status')->value, ['offered', 'accepted', 'retained_active'], TRUE)) {
           throw new ConflictHttpException('Assignment changed. Reload its current version.');
+        }
+        if ($record->get('status')->value === 'retained_active') {
+          $this->assertRetainedAssignment($record, $actor);
         }
         // Withdrawal must also release this assignment's open timer fence.
         $ids = $this->entities->getStorage('agency_time_session')->getQuery()->accessCheck(FALSE)
@@ -642,9 +652,19 @@ final class TimeRecords {
     $this->written = [];
     $this->history = [];
     $this->fieldChecks = [];
+    $this->retainedChecks = [];
+    $this->retainedActors = [];
     try {
       return CurrentReadScope::run($this->database, function () use ($operation): array {
         $result = $operation();
+        foreach ($this->retainedChecks as $check) {
+          $check();
+        }
+        foreach ($this->retainedActors as [$actor, $permission]) {
+          if ($this->environment->actor($permission) != $actor) {
+            throw new AccessDeniedHttpException();
+          }
+        }
         foreach ($this->fieldChecks as [$record, $names, $actor, $operation]) {
           $this->assertTimeFields($record, $names, $actor, $operation, FALSE);
         }
@@ -669,6 +689,8 @@ final class TimeRecords {
       $this->written = [];
       $this->history = [];
       $this->fieldChecks = [];
+      $this->retainedChecks = [];
+      $this->retainedActors = [];
     }
   }
 
@@ -749,9 +771,10 @@ final class TimeRecords {
   private function assignment(int $id, TimeActor $actor, string $capability): TimeRecord {
     $record = $this->load('agency_assignment', $id, $actor);
     if ($record->get('person_uuid')->value !== $actor->person
-      || $record->get('status')->value !== 'accepted' || $record->get('capability')->value !== $capability) {
+      || $record->get('capability')->value !== $capability) {
       throw new AccessDeniedHttpException();
     }
+    $this->assertAssignmentAuthority($record, $actor);
     $this->workForAssignment($record, $actor);
     $this->environment->person($actor->tenant, $actor->person, $capability);
     return $record;
@@ -808,7 +831,7 @@ final class TimeRecords {
     $ids = $this->entities->getStorage('agency_assignment')->getQuery()->accessCheck(FALSE)
       ->condition('tenant_uuid', $actor->tenant)->condition('engagement_uuid', $work->uuid())
       ->condition('person_uuid', $actor->person)->condition('capability', 'reviewer')
-      ->condition('status', 'accepted')->range(0, 2)->execute();
+      ->condition('status', ['accepted', 'retained_active'], 'IN')->range(0, 2)->execute();
     if (count($ids) !== 1) {
       throw new AccessDeniedHttpException();
     }
@@ -904,6 +927,9 @@ final class TimeRecords {
    * Effects cannot commit after the current authenticated identity changes.
    */
   private function sameActor(TimeActor $actor, string $permission): void {
+    if ($this->retainedChecks) {
+      $this->retainedActors[$actor->uid . ':' . $permission] = [$actor, $permission];
+    }
     if ($this->environment->actor($permission) != $actor) {
       throw new AccessDeniedHttpException();
     }

@@ -61,7 +61,7 @@ trait TimeReads {
       if ($scope !== 'coordinate') {
         $query->innerJoin('agency_assignment', 'a', 'a.engagement_uuid = w.uuid AND a.tenant_uuid = w.tenant_uuid');
         $query->condition('a.person_uuid', $actor->person)->condition('a.capability', $scope)
-          ->condition('a.status', 'accepted')->condition('w.status', 'active')->distinct();
+          ->condition('a.status', ['accepted', 'retained_active'], 'IN')->condition('w.status', 'active')->distinct();
       }
       $result = [];
       foreach ($this->pageIds($query, 'w', $after, $limit) as $id) {
@@ -98,7 +98,7 @@ trait TimeReads {
       }
       if ($scope !== 'coordinate') {
         $query->condition('a.person_uuid', $actor->person)->condition('a.capability', $scope)
-          ->condition('a.status', ['offered', 'accepted'], 'IN');
+          ->condition('a.status', ['offered', 'accepted', 'retained_active'], 'IN');
         $admission = clone $query;
         if (!(int) $admission->countQuery()->execute()->fetchField()) {
           throw new AccessDeniedHttpException();
@@ -191,10 +191,10 @@ trait TimeReads {
       if ($review) {
         $query->innerJoin('agency_assignment', 'r', 'r.engagement_uuid = w.uuid AND r.tenant_uuid = w.tenant_uuid');
         $query->condition('r.person_uuid', $actor->person)->condition('r.capability', 'reviewer')
-          ->condition('r.status', 'accepted')->condition('s.person_uuid', $actor->person, '<>')->distinct();
+          ->condition('r.status', ['accepted', 'retained_active'], 'IN')->condition('s.person_uuid', $actor->person, '<>')->distinct();
       }
       else {
-        $query->condition('s.person_uuid', $actor->person)->condition('a.status', 'accepted');
+        $query->condition('s.person_uuid', $actor->person)->condition('a.status', ['accepted', 'retained_active'], 'IN');
       }
       $result = [];
       foreach ($this->pageIds($query, 's', $after, $limit) as $id) {
@@ -275,7 +275,7 @@ trait TimeReads {
       $ids = $this->entities->getStorage('agency_assignment')->getQuery()->accessCheck(FALSE)
         ->condition('tenant_uuid', $actor->tenant)->condition('engagement_uuid', $work->uuid())
         ->condition('person_uuid', $actor->person)->condition('capability', $scope)
-        ->condition('status', 'accepted')->range(0, 2)->execute();
+        ->condition('status', ['accepted', 'retained_active'], 'IN')->range(0, 2)->execute();
       if (count($ids) !== 1) {
         throw new AccessDeniedHttpException();
       }
@@ -290,9 +290,12 @@ trait TimeReads {
   private function assignmentForRead(int $id, TimeActor $actor, string $scope): TimeRecord {
     $assignment = $this->load('agency_assignment', $id, $actor);
     $this->workForAssignment($assignment, $actor);
+    if ($assignment->get('status')->value === 'retained_active') {
+      $this->assertRetainedAssignment($assignment, $actor);
+    }
     if ($scope !== 'coordinate') {
       if ($assignment->get('person_uuid')->value !== $actor->person || $assignment->get('capability')->value !== $scope
-        || !in_array($assignment->get('status')->value, ['offered', 'accepted'], TRUE)) {
+        || !in_array($assignment->get('status')->value, ['offered', 'accepted', 'retained_active'], TRUE)) {
         throw new AccessDeniedHttpException();
       }
       $this->environment->person($actor->tenant, $actor->person, $scope);
@@ -383,6 +386,9 @@ trait TimeReads {
    * Projects declared scalar fields without entity or account expansion.
    */
   private function timeProjection(TimeRecord $record, TimeActor $actor): array {
+    if ($record->getEntityTypeId() === 'agency_assignment' && $record->get('status')->value === 'retained_active') {
+      $this->assertRetainedAssignment($record, $actor);
+    }
     $this->assertTimeFields($record, array_merge(['id', 'uuid', 'revision_id'], self::READ_FIELDS[$record->getEntityTypeId()]), $actor);
     $result = $this->receipt($record);
     foreach (self::READ_FIELDS[$record->getEntityTypeId()] as $name) {

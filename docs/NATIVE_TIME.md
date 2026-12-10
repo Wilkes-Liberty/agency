@@ -263,3 +263,14 @@ of the separately qualified source contract; native issuance is not a copier.
 Generic save/delete/revision restoration refuses. Populated statements block
 routine uninstall. Retry and evidence use the same root transaction, current
 identity fingerprint and retained-history checks as the private time commands.
+
+Imported assignments may carry `retained_active` authority with consent explicitly
+unknown. Ordinary commands cannot create this state. A configured
+`TimeRetainedAuthorityInterface` must prove the exact imported assignment, work,
+capability, historical identity and generation-bound immutable crosswalk on the
+same connection. A stored digest alone grants nothing. Missing, malformed or
+stale custody refuses access; required custody is checked again before commit.
+The retained grant preserves only the original capability scope. Explicit
+participant acceptance appends an accepted revision; revocation withdraws the
+grant, and a later reoffer still requires fresh acceptance. Update 11009 adds
+nullable provenance without inferring consent or changing historical grants.

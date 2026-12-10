@@ -12,6 +12,7 @@ use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Database\Connection;
 use Drupal\agency_engagement\TimeEnvironmentInterface;
 use Drupal\agency_engagement\TimeCommandCompletionInterface;
+use Drupal\agency_engagement\TimeRetainedAuthorityInterface;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Drupal\agency_engagement\TimeActor;
@@ -847,6 +848,48 @@ final class TimeProviderTest extends KernelTestBase {
     self::assertSame('Please retain the approved duration', $commands->readAmendment($returnedProposal['id'])['review_reason']);
     $environment->uid = (int) $people['other']->id();
     self::assertSame($nextEntry, $commands->readEntry($approvedEntry['id']));
+    // A retained grant needs explicit custody; it does not imply consent.
+    $retainedAssignment = $commands->readAssignment($weekOffer['id'], NULL, 'contributor');
+    $provenance = [
+      'source_type' => 'retained_assignment',
+      'source_uuid' => $retainedAssignment['uuid'],
+      'source_revision' => 3,
+      'crosswalk_digest' => str_repeat('a', 64),
+    ];
+    foreach (['agency_assignment', 'agency_assignment_revision'] as $table) {
+      $db->update($table)->fields([
+        'status' => 'retained_active',
+        'authority_provenance' => json_encode($provenance, JSON_THROW_ON_ERROR),
+      ])->condition('revision_id', $retainedAssignment['revision'])->execute();
+    }
+    $this->refuses(fn() => $commands->readEntry($approvedEntry['id']), AccessDeniedHttpException::class);
+    $environment->retainedAuthority[$retainedAssignment['uuid']] = [
+      [
+        'id' => $retainedAssignment['id'],
+        'uuid' => $retainedAssignment['uuid'],
+        'revision' => $retainedAssignment['revision'],
+        'tenant' => $environment->identities[$environment->uid]->tenant,
+        'person' => $retainedAssignment['person_uuid'],
+        'engagement_uuid' => $retainedAssignment['engagement_uuid'],
+        'capability' => 'contributor',
+      ],
+      $provenance,
+    ];
+    self::assertSame($nextEntry, $commands->readEntry($approvedEntry['id']));
+    $admission = $environment->retainedAuthority;
+    $environment->dropRetainedProof = TRUE;
+    $beforeRetainedWrite = (int) $db->select('agency_time_entry', 'e')->countQuery()->execute()->fetchField();
+    $this->refuses(fn() => $commands->createEntry('retained-drift01', $weekOffer['id'], $input), AccessDeniedHttpException::class);
+    self::assertSame($beforeRetainedWrite, (int) $db->select('agency_time_entry', 'e')->countQuery()->execute()->fetchField());
+    $environment->dropRetainedProof = FALSE;
+    $environment->retainedAuthority = $admission;
+    $retainedEntry = $commands->createEntry('retained-drift01', $weekOffer['id'], $input);
+    self::assertSame($input['seconds'], $commands->readEntry($retainedEntry['id'])['seconds']);
+    self::assertSame('retained_active', $commands->readAssignment($weekOffer['id'], NULL, 'contributor')['status']);
+    $acceptedRetained = $commands->acceptAssignment('retained-accept1', $weekOffer['id'], $retainedAssignment['revision']);
+    self::assertNotSame($retainedAssignment['revision'], $acceptedRetained['revision']);
+    self::assertSame('accepted', $commands->readAssignment($weekOffer['id'], NULL, 'contributor')['status']);
+    self::assertSame('retained_active', $commands->readAssignment($weekOffer['id'], $retainedAssignment['revision'], 'contributor')['status']);
     $environment->permissions[$environment->uid] = [];
     $this->refuses(fn() => $commands->undoEdit('draft-undo-move1', $moved['id'], $moved['revision'], $moved['entries']), AccessDeniedHttpException::class);
   }
@@ -871,7 +914,27 @@ final class TimeProviderTest extends KernelTestBase {
 /**
  * Real current user checks and SQL evidence for disposable provider proof.
  */
-final class TimeProviderEnvironment implements TimeEnvironmentInterface, TimeCommandCompletionInterface {
+final class TimeProviderEnvironment implements TimeEnvironmentInterface, TimeCommandCompletionInterface, TimeRetainedAuthorityInterface {
+
+  /**
+   * Explicit synthetic custody admission, never inferred from an existing row.
+   */
+  public array $retainedAuthority = [];
+
+  /**
+   * Simulates lost custody during required evidence.
+   */
+  public bool $dropRetainedProof = FALSE;
+
+  /**
+   * {@inheritdoc}
+   */
+  public function retainedAssignment(TimeActor $actor, array $assignment, array $provenance): void {
+    if (!$this->database->inTransaction()
+      || ($this->retainedAuthority[$assignment['uuid']] ?? NULL) !== [$assignment, $provenance]) {
+      throw new AccessDeniedHttpException('Retained custody is unavailable.');
+    }
+  }
 
   /**
    * Required supplemental completion failure, including exact retries.
@@ -1010,6 +1073,9 @@ final class TimeProviderEnvironment implements TimeEnvironmentInterface, TimeCom
    * {@inheritdoc}
    */
   public function evidence(string $operation, array $metadata): void {
+    if ($this->dropRetainedProof) {
+      $this->retainedAuthority = [];
+    }
     $this->database->insert('time_proof_evidence')->fields([
       'operation' => $operation,
       'metadata' => json_encode($metadata, JSON_THROW_ON_ERROR),

@@ -1487,6 +1487,8 @@ objects:
       states:
         - id: offered
           terminal: false
+        - id: retained_active
+          terminal: false
         - id: accepted
           terminal: false
         - id: declined
@@ -1496,6 +1498,12 @@ objects:
         - id: revoked
           terminal: true
       transitions:
+        - from: retained_active
+          to: accepted
+          action: acceptAssignment
+        - from: retained_active
+          to: revoked
+          action: revokeAssignment
         - from: none
           to: offered
           action: offerAssignment
@@ -1509,6 +1517,9 @@ objects:
           to: revoked
           action: revokeAssignment
     properties:
+      - name: authority_provenance
+        type: json
+        marking: confidential
       - name: id
         type: integer
         marking: internal
