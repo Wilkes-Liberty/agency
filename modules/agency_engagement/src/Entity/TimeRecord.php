@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Drupal\agency_engagement\Entity;
 
+use Drupal\agency_engagement\Migration\TimeHistoryImporter;
+use Drupal\agency_engagement\Storage\TimeStorage;
 use Drupal\Core\Entity\EntityStorageInterface;
 use Drupal\Core\Entity\EntityTypeInterface;
 use Drupal\Core\Entity\RevisionableContentEntityBase;
@@ -48,7 +50,9 @@ abstract class TimeRecord extends RevisionableContentEntityBase {
    */
   public function preSave(EntityStorageInterface $storage): void {
     parent::preSave($storage);
-    \Drupal::service('agency_engagement.time')->assertWriting($this);
+    if (!$storage instanceof TimeStorage || !TimeHistoryImporter::permits($storage->importConnection(), $this)) {
+      \Drupal::service('agency_engagement.time')->assertWriting($this);
+    }
   }
 
   /**
