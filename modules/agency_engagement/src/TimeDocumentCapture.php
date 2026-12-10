@@ -24,7 +24,14 @@ trait TimeDocumentCapture {
       default => throw new \LogicException('Unknown document presentation kind.'),
     };
     $this->assertReceiptIdentity($type, $receipt, $actor);
-    $sources = ['organization_uuid' => $organization, 'engagements' => [], 'entries' => []];
+    $document = $this->readRevision($this->load($type, $receipt['id'], $actor), $receipt['revision']);
+    $this->assertTimeFields($document, ['created'], $actor);
+    $sources = [
+      'document_created' => (int) $document->get('created')->value,
+      'organization_uuid' => $organization,
+      'engagements' => [],
+      'entries' => [],
+    ];
     foreach ($works as $work) {
       $sources['engagements'][] = $this->documentSource($work, $actor, $kind);
     }

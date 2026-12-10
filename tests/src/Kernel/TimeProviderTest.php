@@ -472,6 +472,7 @@ final class TimeProviderTest extends KernelTestBase {
     self::assertSame($captures, $environment->captures);
     $presentation = $db->select('time_proof_presentation', 'p')->fields('p')->condition('uuid', $statement['uuid'])->execute()->fetchAssoc();
     $captured = json_decode($presentation['payload'], TRUE, 32, JSON_THROW_ON_ERROR);
+    self::assertSame((int) $db->select('agency_statement', 's')->fields('s', ['created'])->condition('id', $statement['id'])->execute()->fetchField(), $captured[3]['document_created']);
     self::assertSame($approvedEntry->language()->getId(), $captured[3]['entries'][0]['langcode']);
     self::assertSame(['public_summary'], array_keys($captured[3]['entries'][0]['fields']));
     self::assertStringNotContainsString('Private source prose', $presentation['payload']);
