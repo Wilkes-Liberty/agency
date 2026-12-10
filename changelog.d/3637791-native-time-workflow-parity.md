@@ -1,0 +1,20 @@
+---
+section: Added
+---
+- Keep supplemental authored-prose work inside current native source authority and its owned transaction, with closed field projection and retained field-access restrictions.
+- Expose explicitly resolved timer route identifiers and authorized immutable submission member projections without generic entity access.
+- Retain proposed corrections to accepted time for separate review, preserving prior entry and document history with exact revision checks, private reasons and atomic required evidence.
+- Add guarded empty amendment storage and retention protections without inferring legacy histories.
+- Enforce configured field restrictions on complete private projections and changed business fields, including private amendment reasons and proposal content.
+- Preserve explicitly proven imported assignment authority separately from voluntary acceptance. Retained grants require immutable generation-bound custody, remain limited to their original work and capability, and are rechecked through commit. Explicit acceptance and revocation retain history; ordinary offers cannot mint imported authority.
+- Add nullable authority provenance with an ownership-checked upgrade that does not infer historical consent.
+- Require purpose-specific custody for original imported submission member and amendment source revisions, without inventing past approval events or relaxing current mutation states.
+- Add bounded current approved time projections for statement publication and invoice preparation. Require the explicit commercial permission and current non-self reviewer assignment, apply field policy, and expose only public line fields and their exact prose hashes.
+- Allow an installation to freeze document presentation from authorized immutable public source descriptors inside the native command transaction. Capture runs once on the initial statement mutation; required retained presentation is verified on retries without recomputing it. Source language and field hashes remain explicit, and callback failure or source drift rolls back the operation.
+- Expose verified native engagement IDs on assignment reads without inferring cross-store identity.
+- Retain immutable hourly invoice drafts with exact approved entry revisions, exclusive claims, complete supersession, and current reviewer authorization. Required document presentation commits in the same transaction; retries retain the original presentation.
+- Add bounded unbilled-entry, invoice-list, and revision-preview reads with field-policy checks. Invoice drafts have no payment or paid transition.
+- Install empty invoice and claim stores during upgrade, refusing pre-existing storage without qualified ownership and preserving existing time history.
+- List issued statements through a bounded engagement index, requiring current authority for every grouped engagement and exact retained membership. Required callbacks cannot replace inspected or newly issued membership.
+- Derive the new index only from validated existing native statements during upgrade, without rewriting snapshots or importing legacy documents. Expose the guarded creation timestamp on staff statement and invoice reads.
+- Require Field Guard 1.3.12 so actual base-field entity context is used for configured field policy.
