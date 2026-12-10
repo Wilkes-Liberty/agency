@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Drupal\agency_engagement;
 
+use Drupal\agency\Storage\TransactionScope;
 use Drupal\Component\Uuid\Uuid;
 use Drupal\Core\Database\Connection;
+use Drupal\Core\Utility\UpdateException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 /**
@@ -59,6 +61,44 @@ final class TimeStatementMembership {
     }
     ksort($result);
     return array_values($result);
+  }
+
+  /**
+   * Installs an owned index from validated native history during update.
+   */
+  public static function installIndex(Connection $database, array $definition): void {
+    $schema = $database->schema();
+    $table = 'agency_time_statement_work';
+    if ($schema->tableExists($table)) {
+      throw new UpdateException('Statement membership storage already exists; verify ownership before retrying.');
+    }
+    // Validate before DDL. MySQL DDL commits implicitly, so do not put creation
+    // inside the writer transaction. Recheck all source rows after locking.
+    foreach ($database->select('agency_statement', 's')->fields('s')->execute()->fetchAll() as $record) {
+      self::rows($database, (array) $record);
+    }
+    $schema->createTable($table, $definition);
+    $transaction = $database->startTransaction();
+    try {
+      $mutex = $database->select('agency_time_mutex', 'm')->fields('m', ['id']);
+      $mutex->condition('id', 1);
+      $mutex->forUpdate();
+      if ((int) $mutex->execute()->fetchField() !== 1) {
+        throw new UpdateException('Native statement writer boundary is unavailable.');
+      }
+      foreach ($database->select('agency_statement', 's')->fields('s')->execute()->fetchAll() as $record) {
+        foreach (self::rows($database, (array) $record) as $row) {
+          $database->insert($table)->fields($row)->execute();
+        }
+      }
+      TransactionScope::commit($transaction);
+    }
+    catch (\Throwable $error) {
+      TransactionScope::rollBack($database, $transaction);
+      // This invocation created the index; never remove a pre-existing store.
+      $schema->dropTable($table);
+      throw $error;
+    }
   }
 
 }

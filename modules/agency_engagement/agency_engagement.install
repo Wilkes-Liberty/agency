@@ -427,37 +427,5 @@ function agency_engagement_update_11010(): void {
  * Indexes only exact existing native statement membership.
  */
 function agency_engagement_update_11011(): void {
-  $database = \Drupal::database();
-  $schema = $database->schema();
-  $table = 'agency_time_statement_work';
-  if ($schema->tableExists($table)) {
-    throw new UpdateException('Statement membership storage already exists; verify ownership before retrying.');
-  }
-  // Validate before DDL. MySQL DDL commits implicitly, so do not put creation
-  // inside the writer transaction. Recheck all source rows after locking.
-  foreach ($database->select('agency_statement', 's')->fields('s')->execute()->fetchAll() as $record) {
-    TimeStatementMembership::rows($database, (array) $record);
-  }
-  $schema->createTable($table, agency_engagement_schema()[$table]);
-  $transaction = $database->startTransaction();
-  try {
-    $mutex = $database->select('agency_time_mutex', 'm')->fields('m', ['id']);
-    $mutex->condition('id', 1);
-    $mutex->forUpdate();
-    if ((int) $mutex->execute()->fetchField() !== 1) {
-      throw new UpdateException('Native statement writer boundary is unavailable.');
-    }
-    foreach ($database->select('agency_statement', 's')->fields('s')->execute()->fetchAll() as $record) {
-      foreach (TimeStatementMembership::rows($database, (array) $record) as $row) {
-        $database->insert($table)->fields($row)->execute();
-      }
-    }
-    $transaction->commitOrRelease();
-  }
-  catch (\Throwable $error) {
-    $transaction->rollBack();
-    // This invocation created the index; never remove a pre-existing store.
-    $schema->dropTable($table);
-    throw $error;
-  }
+  TimeStatementMembership::installIndex(\Drupal::database(), agency_engagement_schema()['agency_time_statement_work']);
 }

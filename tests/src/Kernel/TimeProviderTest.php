@@ -494,6 +494,10 @@ final class TimeProviderTest extends KernelTestBase {
     foreach ($members as $member) {
       $db->insert('agency_time_statement_work')->fields((array) $member)->execute();
     }
+    // Exercise the populated upgrade on every supported core transaction API.
+    $db->schema()->dropTable('agency_time_statement_work');
+    agency_engagement_update_11011();
+    self::assertSame([$statement['id']], array_column($commands->listStatements($clientWork['id']), 'id'));
     $oldOrganization = $db->select('agency_engagement', 'e')->fields('e', ['organization_uuid'])->condition('id', $clientWork['id'])->execute()->fetchField();
     // Revisionable field loads may use the current revision instead of base.
     // Keep the synthetic rebind consistent in both stores; old revisions stay.
@@ -503,7 +507,9 @@ final class TimeProviderTest extends KernelTestBase {
     }
     $workStorage = $this->container->get('entity_type.manager')->getStorage('agency_engagement');
     $workStorage->resetCache([$clientWork['id']]);
-    self::assertSame('99999999-9999-4999-8999-999999999999', $workStorage->load($clientWork['id'])->get('organization_uuid')->value);
+    $reboundWork = $workStorage->load($clientWork['id']);
+    self::assertInstanceOf(TimeRecord::class, $reboundWork);
+    self::assertSame('99999999-9999-4999-8999-999999999999', $reboundWork->get('organization_uuid')->value);
     $this->refuses(fn() => $commands->listStatements($clientWork['id']), AccessDeniedHttpException::class);
     foreach (['agency_engagement', 'agency_engagement_revision'] as $table) {
       $db->update($table)->fields(['organization_uuid' => $oldOrganization])
