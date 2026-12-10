@@ -772,6 +772,18 @@ final class TimeProviderTest extends KernelTestBase {
     self::assertSame($beforeGuardedWrite, (int) $db->select('agency_time_entry', 'e')->countQuery()->execute()->fetchField());
     $this->config('field_guard.settings')->set('protected.agency_time_entry.agency_time_entry.note.view', 'administer users')->save();
     $this->refuses(fn() => $commands->readEntry($corrected['id']), AccessDeniedHttpException::class);
+    self::assertSame($corrected, $commands->correctEntry('civil-correct01', $released['id'], $released['revision'], array_replace($input, ['date' => '2026-10-27'])));
+    self::assertSame(['id', 'uuid', 'revision'], array_keys($corrected));
+    $this->config('field_guard.settings')->set('protected.agency_time_entry.agency_time_entry.uuid.view', 'administer users')->save();
+    $this->refuses(fn() => $commands->correctEntry('civil-correct01', $released['id'], $released['revision'], array_replace($input, ['date' => '2026-10-27'])), AccessDeniedHttpException::class);
+    $this->refuses(fn() => $commands->recoverTimerDraft('revoked-recover', $retainedTimer['id'], $retainedTimer['revision']), AccessDeniedHttpException::class);
+    $this->config('field_guard.settings')->clear('protected.agency_time_entry.agency_time_entry.note')->save();
+    $receiptCount = (int) $db->select('agency_time_command', 'c')->countQuery()->execute()->fetchField();
+    $evidenceCount = (int) $db->select('time_proof_evidence', 'e')->countQuery()->execute()->fetchField();
+    $this->refuses(fn() => $commands->createEntry('guarded-identity-write', $weekOffer['id'], $input), AccessDeniedHttpException::class);
+    self::assertSame($receiptCount, (int) $db->select('agency_time_command', 'c')->countQuery()->execute()->fetchField());
+    self::assertSame($evidenceCount, (int) $db->select('time_proof_evidence', 'e')->countQuery()->execute()->fetchField());
+    self::assertSame($beforeGuardedWrite, (int) $db->select('agency_time_entry', 'e')->countQuery()->execute()->fetchField());
     $this->config('field_guard.settings')->set('protected', [])->save();
     $beforeProse = (int) $db->select('time_proof_evidence', 'e')->countQuery()->execute()->fetchField();
     $this->refuses(fn() => $commands->withAuthoredSource('agency_time_entry', $corrected['id'], static function (array $source, Connection $connection): void {

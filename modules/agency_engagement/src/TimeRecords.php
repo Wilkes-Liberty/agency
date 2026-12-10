@@ -614,6 +614,7 @@ final class TimeRecords {
           $this->sameActor($actor, $permission);
           return $result;
         });
+      $this->assertCommandReceipt($operation, $receipt, $actor);
       if ($this->environment instanceof TimeCommandCompletionInterface) {
         $readReceipt = fn() => $this->database->select('agency_time_command', 'c')->fields('c')
           ->condition('actor', $actor->uid)->condition('operation', $operation)->condition('retry_key', $key)

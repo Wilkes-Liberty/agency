@@ -87,7 +87,14 @@ not viewable; it does not return a partial body with ambiguous omissions.
 Mutations check edit access on changed business fields, leaving unchanged private
 fields alone. Field decisions are rechecked before final retained-row checks and
 commit. Native system identity and revision bookkeeping are not caller-editable
-fields. Authorized prose projections include `authored_hashes` calculated from
+fields. An exact retry remains a no-write identity receipt: it repeats current
+actor, operation and assignment authorization, but does not require an edit grant
+for fields it no longer changes. It never replays stored private projections.
+Every returned identity and nested version pin still requires current field view
+access, on initial execution and retry. An unreadable receipt rolls back a new
+mutation and its evidence. Reading the resulting record separately requires
+current field view access for that projection.
+Authorized prose projections include `authored_hashes` calculated from
 complete stored field values, so hosts need not guess historical source hashes.
 
 The ontology declares every stored property marking. The generic entity access

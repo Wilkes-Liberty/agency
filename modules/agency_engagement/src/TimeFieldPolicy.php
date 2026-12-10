@@ -74,4 +74,67 @@ trait TimeFieldPolicy {
     $this->assertTimeFields($record, $changed, $actor, 'edit');
   }
 
+  /**
+   * Every command and exact retry exposes only currently readable identities.
+   */
+  private function assertCommandReceipt(string $operation, array $receipt, TimeActor $actor): void {
+    if ($operation === 'submissions_reviewed') {
+      foreach ($receipt as $item) {
+        $this->assertReceiptIdentity('agency_time_submission', $item, $actor);
+      }
+      return;
+    }
+    if ($operation === 'timer_switched' || $operation === 'timer_recovered') {
+      $types = $operation === 'timer_switched'
+        ? ['stopped' => 'agency_time_session', 'started' => 'agency_time_session']
+        : ['session' => 'agency_time_session', 'entry' => 'agency_time_entry'];
+      if (array_diff(array_keys($receipt), array_keys($types)) || count($receipt) !== 2) {
+        throw new ConflictHttpException('Invalid retained command receipt.');
+      }
+      foreach ($types as $key => $type) {
+        $this->assertReceiptIdentity($type, $receipt[$key], $actor);
+      }
+      return;
+    }
+    $type = match ($operation) {
+      'engagement_created', 'engagement_configured' => 'agency_engagement',
+      'assignment_offered', 'assignment_reoffered', 'assignment_accepted', 'assignment_revoked' => 'agency_assignment',
+      'entry_created', 'entry_corrected' => 'agency_time_entry',
+      'timer_opened', 'timer_closed', 'timer_voided', 'timer_stopped' => 'agency_time_session',
+      'time_submitted', 'submission_reviewed', 'week_submitted', 'week_resubmitted', 'week_returned' => 'agency_time_submission',
+      'statement_issued' => 'agency_statement',
+      'amendment_proposed', 'amendment_reviewed' => 'agency_time_amendment',
+      'entry_copied', 'entry_split', 'entry_moved', 'edit_undone' => 'agency_time_edit',
+      default => throw new \LogicException('Unknown time command receipt shape.'),
+    };
+    if ($type === 'agency_time_edit') {
+      foreach ($receipt['entries'] as $pin) {
+        $this->assertReceiptIdentity('agency_time_entry', $pin, $actor, FALSE);
+      }
+      unset($receipt['entries']);
+    }
+    if ($operation === 'timer_closed') {
+      $this->assertReceiptIdentity('agency_time_entry', $receipt['entry'], $actor);
+      unset($receipt['entry']);
+    }
+    $this->assertReceiptIdentity($type, $receipt, $actor);
+  }
+
+  /**
+   * Binds a minimized receipt to its exact retained revision and field policy.
+   */
+  private function assertReceiptIdentity(string $type, array $receipt, TimeActor $actor, bool $uuid = TRUE): void {
+    $keys = $uuid ? ['id', 'uuid', 'revision'] : ['id', 'revision'];
+    if (count($receipt) !== count($keys) || array_diff(array_keys($receipt), $keys)
+      || !is_int($receipt['id'] ?? NULL) || !is_int($receipt['revision'] ?? NULL)) {
+      throw new ConflictHttpException('Invalid retained command identity.');
+    }
+    $record = $this->readRevision($this->load($type, $receipt['id'], $actor), $receipt['revision']);
+    if ($uuid && ($receipt['uuid'] ?? NULL) !== $record->uuid()) {
+      throw new ConflictHttpException('Retained command identity changed.');
+    }
+    $fields = $uuid ? ['id', 'uuid', 'revision_id'] : ['id', 'revision_id'];
+    $this->assertTimeFields($record, $fields, $actor);
+  }
+
 }

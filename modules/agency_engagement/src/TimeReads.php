@@ -347,6 +347,7 @@ trait TimeReads {
         || $entry->get('assignment_uuid')->value !== $submission->get('assignment_uuid')->value) {
         throw new ConflictHttpException('Submission member identity changed.');
       }
+      $this->assertTimeFields($entry, ['id', 'uuid', 'revision_id'], $actor);
       if ($includeMembers) {
         $result['entries'][] = $this->timeProjection($entry, $actor);
       }
