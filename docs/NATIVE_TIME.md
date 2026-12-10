@@ -95,6 +95,29 @@ Current actor and command guards are rechecked afterward. This callback cannot
 replace permissions, commit the transaction or introduce a legacy fallback.
 Environments without this optional requirement retain their existing behavior.
 
+## Civil-week review
+
+`submitWeek(key, assignment, monday, entries)` selects current own draft revisions
+by their recorded civil date through Sunday inclusive, independent of timezone
+and daylight-saving changes. `period_basis=civil_week` and `week_start` make this
+contract explicit; its UTC period labels are not interval membership bounds.
+Existing `submitTime` retains its instant-period contract.
+
+`returnSubmission` requires the inspected submitted revision, a current separate
+reviewer and a nonempty private reason of at most 2,000 characters. It retains
+the prior submitted member pins and creates draft entry revisions to release
+correction authority; it does not rewrite old entry history. `resubmitWeek`
+requires the inspected returned revision and current contributor authority,
+retains the submission UUID, accepts replacement current draft membership in the
+same week, and clears the current reason. Older reasons and member snapshots
+remain readable under current authorization. Required evidence failure rolls
+back every entry, submission and receipt. Existing terminal rejection remains
+unchanged; it is not the civil return path.
+
+Update 11007 gives historical submissions an explicit `instant` basis, leaving
+civil dates and reasons unknown. It refuses conflicting storage and does not
+infer civil-week semantics from historical timestamps.
+
 ## Bounded native reads
 
 `listOwnAssignmentOffers(after, limit, capability)` uses participant permission
@@ -115,7 +138,8 @@ history from assigned reviewer history. A historical request rechecks current
 access and exact tenant, UUID, Person and assignment identity. Every retained
 entry pin must contain exactly its ID, UUID and submitted revision, match that
 assignment and Person, and resolve to retained history. Private linked records
-are not expanded. Submission return reasons are not yet a stored native field.
+are not expanded. Civil-week return reasons are private authored prose exposed only in these
+currently authorized own/reviewer projections.
 
 `readOwnTimer()` selects the current open timer; supplying its ID reads retained
 closed, stopped or void state for the current owner. An explicit ID and revision

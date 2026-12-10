@@ -1763,6 +1763,8 @@ objects:
           terminal: true
         - id: rejected
           terminal: true
+        - id: returned
+          terminal: false
       transitions:
         - from: none
           to: submitted
@@ -1789,6 +1791,15 @@ objects:
       - name: status
         type: string
         marking: internal
+      - name: period_basis
+        type: string
+        marking: internal
+      - name: week_start
+        type: string
+        marking: internal
+      - name: return_reason
+        type: string_long
+        marking: confidential
       - name: period_start
         type: timestamp
         marking: internal

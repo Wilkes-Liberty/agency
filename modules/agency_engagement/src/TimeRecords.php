@@ -21,6 +21,7 @@ final class TimeRecords {
   use TimeDraftEdits;
   use TimeReads;
   use TimeTimers;
+  use TimeWeeks;
 
   public const TYPES = [
     'agency_engagement', 'agency_assignment', 'agency_time_entry',

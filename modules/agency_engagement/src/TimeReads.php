@@ -32,6 +32,7 @@ trait TimeReads {
     'agency_time_submission' => [
       'assignment_uuid', 'person_uuid', 'status', 'period_start', 'period_end',
       'entry_revisions', 'reviewer_uuid', 'reviewed_at',
+      'period_basis', 'week_start', 'return_reason',
     ],
     'agency_time_session' => [
       'assignment_uuid', 'person_uuid', 'status', 'started_at', 'ended_at',
