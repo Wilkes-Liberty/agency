@@ -64,6 +64,8 @@ final class TimeProviderTest extends KernelTestBase {
       'fields' => ['retained' => ['type' => 'int', 'not null' => TRUE]],
     ]);
     $this->refuses(static fn() => agency_engagement_update_11003(), UpdateException::class);
+    agency_engagement_update_11005();
+    $this->refuses(static fn() => agency_engagement_update_11005(), UpdateException::class);
     self::assertFalse($db->schema()->tableExists('agency_statement'));
     $db->schema()->dropTable('agency_statement_revision');
     agency_engagement_update_11003();
@@ -73,7 +75,7 @@ final class TimeProviderTest extends KernelTestBase {
     $entities = $this->container->get('entity_type.manager');
     foreach ([
       'agency_engagement', 'agency_assignment', 'agency_time_entry',
-      'agency_time_session', 'agency_time_submission', 'agency_statement',
+      'agency_time_session', 'agency_time_submission', 'agency_statement', 'agency_time_edit',
     ] as $type) {
       self::assertTrue($entities->hasDefinition($type), $type . ' must have an installed provider');
       $definition = $entities->getDefinition($type);
@@ -485,6 +487,71 @@ final class TimeProviderTest extends KernelTestBase {
     $updated = $commands->correctEntry('commercial-correction-01', $billable['id'], $billable['revision'], array_replace($input, ['seconds' => 88]));
     self::assertGreaterThan($billable['revision'], $updated['revision']);
     self::assertTrue($commands->readEntry($updated['id'])['billable']);
+
+    // Draft transformations must preserve history and compensate atomically.
+    $environment->uid = (int) $people['manager']->id();
+    $draftWork = $commands->createEngagement('draft-work-0001', 'Draft work');
+    $draftOffer = $commands->offerAssignment('draft-offer-001', $draftWork['id'], $people['other']->uuid(), 'contributor');
+    $environment->uid = (int) $people['other']->id();
+    $commands->acceptAssignment('draft-accept-01', $draftOffer['id'], $draftOffer['revision']);
+    $draft = $commands->createEntry('draft-entry-001', $draftOffer['id'], $input);
+    $copy = $commands->copyEntry('draft-copy-0001', $draft['id'], $draft['revision'], $input);
+    self::assertSame($copy, $commands->copyEntry('draft-copy-0001', $draft['id'], $draft['revision'], $input));
+    self::assertCount(2, $copy['entries']);
+    self::assertSame(3727, $commands->readEntry($copy['entries'][1]['id'])['seconds']);
+    $this->refuses(fn() => $commands->copyEntry('draft-copy-0001', $draft['id'], $draft['revision'], array_replace($input, ['seconds' => 10])), ConflictHttpException::class);
+    $undo = $commands->undoEdit('draft-undo-0001', $copy['id'], $copy['revision'], $copy['entries']);
+    self::assertSame($undo, $commands->undoEdit('draft-undo-0001', $copy['id'], $copy['revision'], $copy['entries']));
+    self::assertFalse($commands->readEdit($copy['id'])['can_undo']);
+    $this->refuses(fn() => $commands->correctEntry('void-correct-01', $copy['entries'][1]['id'], $undo['entries'][1]['revision'], $input), ConflictHttpException::class);
+    $split = $commands->splitEntry('draft-split-001', $draft['id'], $draft['revision'], ['seconds' => 1200]);
+    self::assertSame(3727, array_sum(array_map(fn(array $version): int => $commands->readEntry($version['id'])['seconds'], $split['entries'])));
+    self::assertSame(3727, $commands->readEntry($draft['id'], $draft['revision'])['seconds']);
+    $this->refuses(fn() => $commands->splitEntry('draft-stale-001', $draft['id'], $draft['revision'], ['seconds' => 1]), ConflictHttpException::class);
+    $moved = $commands->moveEntry('draft-move-0001', $draft['id'], $split['entries'][0]['revision'], ['date' => '2026-10-01']);
+    $this->refuses(fn() => $commands->undoEdit('draft-undo-stale', $split['id'], $split['revision'], $split['entries']), ConflictHttpException::class);
+    $environment->failEvidence = TRUE;
+    $environment->failOperation = 'edit_undone';
+    $beforeUndo = [];
+    foreach ([
+      'agency_time_entry', 'agency_time_entry_revision', 'agency_time_edit',
+      'agency_time_edit_revision', 'agency_time_command', 'time_proof_evidence',
+    ] as $table) {
+      $beforeUndo[$table] = $db->select($table, 'r')->fields('r')->execute()->fetchAll();
+    }
+    $this->refuses(fn() => $commands->undoEdit('draft-undo-move1', $moved['id'], $moved['revision'], $moved['entries']), TimeProviderEvidenceFailure::class);
+    $environment->failEvidence = FALSE;
+    $environment->failOperation = '';
+    foreach ($beforeUndo as $table => $rows) {
+      self::assertEquals($rows, $db->select($table, 'r')->fields('r')->execute()->fetchAll(), $table . ' survives failed compensation unchanged');
+    }
+    $environment->uid = (int) $people['foreign']->id();
+    $this->refuses(fn() => $commands->readEdit($moved['id']), AccessDeniedHttpException::class);
+    $this->refuses(fn() => $commands->undoEdit('foreign-undo-01', $moved['id'], $moved['revision'], $moved['entries']), AccessDeniedHttpException::class);
+    $environment->uid = (int) $people['other']->id();
+    $restored = $commands->undoEdit('draft-undo-move1', $moved['id'], $moved['revision'], $moved['entries']);
+    self::assertGreaterThan($moved['entries'][0]['revision'], $restored['entries'][0]['revision']);
+    $intervalInput = [
+      'mode' => 'interval',
+      'date' => '2026-10-02',
+      'timezone' => 'UTC',
+      'start' => '2026-10-02T10:00:00Z',
+      'end' => '2026-10-02T11:00:00Z',
+    ];
+    $interval = $commands->createEntry('interval-entry-01', $draftOffer['id'], $intervalInput);
+    $this->refuses(fn() => $commands->splitEntry('interval-invalid1', $interval['id'], $interval['revision'], ['at' => '2026-10-02T12:00:00Z']), \InvalidArgumentException::class);
+    $parts = $commands->splitEntry('interval-split-01', $interval['id'], $interval['revision'], ['at' => '2026-10-02T10:17:00Z']);
+    self::assertSame([1020, 2580], array_map(fn(array $version): int => $commands->readEntry($version['id'])['seconds'], $parts['entries']));
+    $this->refuses(fn() => $commands->moveEntry('interval-move-01', $interval['id'], $parts['entries'][0]['revision'], ['date' => '2026-10-03']), \InvalidArgumentException::class);
+    $this->refuses(fn() => $commands->moveEntry('interval-move-02', $interval['id'], $parts['entries'][0]['revision'], [
+      'date' => '2026-10-03',
+      'start' => '2026-10-03T10:00:00Z',
+      'end' => '2026-10-03T11:00:00Z',
+    ]), \InvalidArgumentException::class);
+    $commands->submitTime('interval-submit01', $draftOffer['id'], strtotime('2026-10-01T00:00:00Z'), strtotime('2026-10-08T00:00:00Z'), [$parts['entries'][0]]);
+    $this->refuses(fn() => $commands->undoEdit('submitted-undo1', $parts['id'], $parts['revision'], $parts['entries']), ConflictHttpException::class);
+    $environment->permissions[$environment->uid] = [];
+    $this->refuses(fn() => $commands->undoEdit('draft-undo-move1', $moved['id'], $moved['revision'], $moved['entries']), AccessDeniedHttpException::class);
   }
 
   /**

@@ -1818,6 +1818,82 @@ objects:
     legacy_sources:
       - wl_time_submission
     notes: Approval of a submission is not settlement. Native storage and explicit commands do not qualify source migration or protected host authority transfer.
+  - id: TimeEdit
+    machine_name: agency_time_edit
+    label: Time edit
+    status: implemented
+    slice: S4
+    owning_submodule:
+      name: agency_engagement
+      status: existing
+    identifiers:
+      integer_id: true
+      uuid: true
+      revision_id: true
+    revisionable: true
+    lifecycle:
+      states:
+        - id: applied
+          terminal: false
+        - id: undone
+          terminal: true
+      transitions: []
+    properties:
+      - name: id
+        type: integer
+        marking: internal
+      - name: uuid
+        type: uuid
+        marking: internal
+      - name: created
+        type: timestamp
+        marking: internal
+      - name: changed
+        type: timestamp
+        marking: internal
+      - name: revision_id
+        type: integer
+        marking: internal
+      - name: status
+        type: string
+        marking: internal
+      - name: tenant_uuid
+        type: uuid
+        marking: internal
+      - name: revision_user
+        type: entity_reference
+        marking: internal
+      - name: revision_created
+        type: timestamp
+        marking: internal
+      - name: revision_log_message
+        type: string_long
+        marking: confidential
+      - name: revision_default
+        type: boolean
+        marking: internal
+      - name: assignment_uuid
+        type: uuid
+        marking: internal
+      - name: person_uuid
+        type: uuid
+        marking: internal
+      - name: operation
+        type: string
+        marking: internal
+      - name: before_versions
+        type: string_long
+        marking: confidential
+      - name: after_versions
+        type: string_long
+        marking: confidential
+      - name: undo_versions
+        type: string_long
+        marking: confidential
+    tenant_scope: *tenant_scope
+    legacy_sources:
+      - wl_time_edit
+    notes: Native draft compensation retains version pins without private prose. Installing this provider does not copy historical edit journals or qualify authority transfer.
   - id: Statement
     machine_name: agency_statement
     label: Statement

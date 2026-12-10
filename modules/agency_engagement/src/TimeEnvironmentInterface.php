@@ -13,6 +13,11 @@ interface TimeEnvironmentInterface {
 
   /**
    * Resolves the current active account/person and checks explicit permission.
+   *
+   * Called inside the command's owned root transaction before its writer mutex.
+   * Implementations acquire and retain current authority/generation locks on
+   * that same connection before resolving identity. Repeated calls must verify
+   * the current binding; they must not release those locks or commit the scope.
    */
   public function actor(string $permission): TimeActor;
 
