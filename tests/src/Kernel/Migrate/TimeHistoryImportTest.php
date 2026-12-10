@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\agency\Kernel\Migrate;
 
+use Drupal\agency_engagement\Entity\TimeRecord;
 use Drupal\agency_engagement\Migration\TimeHistoryImporter;
+use Drupal\agency_engagement\Storage\TimeStorage;
 use Drupal\agency_migrate\RevisionHistorySnapshot;
 use Drupal\Core\Entity\EntityStorageException;
 use PHPUnit\Framework\Attributes\Group;
@@ -30,6 +32,7 @@ final class TimeHistoryImportTest extends MigrateKernelTestBase {
     $db = $this->container->get('database');
     $manager = $this->container->get('entity_type.manager');
     $storage = $manager->getStorage('agency_engagement');
+    $this->assertInstanceOf(TimeStorage::class, $storage);
     $values = [
       'id' => 61,
       'uuid' => '11111111-1111-4111-8111-111111111161',
@@ -45,6 +48,7 @@ final class TimeHistoryImportTest extends MigrateKernelTestBase {
       'revision_log_message' => 'Original retained revision',
     ];
     $old = $storage->create($values);
+    $this->assertInstanceOf(TimeRecord::class, $old);
     $old->enforceIsNew(FALSE);
     $old->isDefaultRevision(FALSE);
     $current = $storage->create(array_replace($values, [
@@ -54,6 +58,7 @@ final class TimeHistoryImportTest extends MigrateKernelTestBase {
       'revision_created' => 103,
       'revision_log_message' => 'Correction retained without command replay',
     ]));
+    $this->assertInstanceOf(TimeRecord::class, $current);
     $current->enforceIsNew(FALSE);
     $current->isDefaultRevision(TRUE);
     $snapshot = RevisionHistorySnapshot::capture($current, [$old, $current]);
@@ -72,8 +77,12 @@ final class TimeHistoryImportTest extends MigrateKernelTestBase {
       $this->assertSame(61, (int) $importer->import($snapshot, 3)->id());
       $this->assertSame(61, (int) $importer->import($snapshot, 3)->id());
     });
-    $this->assertSame($snapshot, $this->container->get('agency_migrate.identity_writer')->captureHistory($storage->load(61)));
-    $this->assertSame('Retained original', $storage->loadRevision(91)->get('title')->value);
+    $loaded = $storage->load(61);
+    $this->assertInstanceOf(TimeRecord::class, $loaded);
+    $this->assertSame($snapshot, $this->container->get('agency_migrate.identity_writer')->captureHistory($loaded));
+    $original = $storage->loadRevision(91);
+    $this->assertInstanceOf(TimeRecord::class, $original);
+    $this->assertSame('Retained original', $original->get('title')->value);
     $this->assertSame('shadow', $authority->get('engagement'));
     if ($db->driver() === 'pgsql') {
       foreach (['agency_engagement' => ['id', 61], 'agency_engagement_revision' => ['revision_id', 97]] as $table => [$column, $minimum]) {
@@ -101,9 +110,12 @@ final class TimeHistoryImportTest extends MigrateKernelTestBase {
         $this->assertNotSame('', $error->getMessage());
       }
       $storage->resetCache();
-      $this->assertSame($snapshot, $this->container->get('agency_migrate.identity_writer')->captureHistory($storage->load(61)));
+      $loaded = $storage->load(61);
+      $this->assertInstanceOf(TimeRecord::class, $loaded);
+      $this->assertSame($snapshot, $this->container->get('agency_migrate.identity_writer')->captureHistory($loaded));
     }
     $edited = $storage->load(61);
+    $this->assertInstanceOf(TimeRecord::class, $edited);
     $edited->set('title', 'Unpermitted ordinary save');
     $refused = FALSE;
     try {
@@ -114,14 +126,11 @@ final class TimeHistoryImportTest extends MigrateKernelTestBase {
     }
     $this->assertTrue($refused);
     $storage->resetCache();
-    $this->assertSame('Retained correction', $storage->load(61)->get('title')->value);
-    try {
-      $storage->restore($current);
-      $this->fail('Import must not leave an ordinary restore permit behind.');
-    }
-    catch (\LogicException $error) {
-      $this->assertNotSame('', $error->getMessage());
-    }
+    $loaded = $storage->load(61);
+    $this->assertInstanceOf(TimeRecord::class, $loaded);
+    $this->assertSame('Retained correction', $loaded->get('title')->value);
+    $this->expectException(\LogicException::class);
+    $storage->restore($current);
   }
 
 }
