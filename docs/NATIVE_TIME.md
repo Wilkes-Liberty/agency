@@ -118,7 +118,9 @@ assignment and Person, and resolve to retained history. Private linked records
 are not expanded. Submission return reasons are not yet a stored native field.
 
 `readOwnTimer()` selects the current open timer; supplying its ID reads retained
-closed, stopped or void state for the current owner. `listOwnTimers` is bounded
+closed, stopped or void state for the current owner. An explicit ID and revision
+select immutable history under the current owner checks, so host retry context
+can use the originally inspected state. `listOwnTimers` is bounded
 and ordered by ID. Raw owner-only timer reads and stopping do not require a
 still-accepted assignment, so assignment loss cannot hide elapsed evidence.
 They confer no engagement, entry or materialization permission.

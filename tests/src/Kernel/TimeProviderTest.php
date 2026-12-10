@@ -687,6 +687,10 @@ final class TimeProviderTest extends KernelTestBase {
     self::assertSame([], $commands->listOwnAssignmentOffers());
     $renewedDraft = $commands->recoverTimerDraft('revoked-recover', $retainedTimer['id'], $retainedTimer['revision']);
     self::assertSame(30, $commands->readEntry($renewedDraft['entry']['id'])['seconds']);
+    self::assertSame('stopped', $commands->readOwnTimer($retainedTimer['id'], $retainedTimer['revision'])['status']);
+    self::assertSame('closed', $commands->readOwnTimer($retainedTimer['id'])['status']);
+    $this->refuses(fn() => $commands->readOwnTimer(NULL, $retainedTimer['revision']), \InvalidArgumentException::class);
+    $this->refuses(fn() => $commands->readOwnTimer($retainedTimer['id'], $sourceTimer['revision']), AccessDeniedHttpException::class);
     $environment->permissions[$environment->uid] = [];
     $this->refuses(fn() => $commands->undoEdit('draft-undo-move1', $moved['id'], $moved['revision'], $moved['entries']), AccessDeniedHttpException::class);
   }

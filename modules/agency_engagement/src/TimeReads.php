@@ -189,8 +189,11 @@ trait TimeReads {
   /**
    * Returns the own open timer, or an explicit retained timer when selected.
    */
-  public function readOwnTimer(?int $id = NULL): ?array {
-    $result = $this->timeRead('record', function (TimeActor $actor) use ($id): array {
+  public function readOwnTimer(?int $id = NULL, ?int $revision = NULL): ?array {
+    if ($revision !== NULL && $id === NULL) {
+      throw new \InvalidArgumentException('A retained timer revision requires its explicit ID.');
+    }
+    $result = $this->timeRead('record', function (TimeActor $actor) use ($id, $revision): array {
       if ($id === NULL) {
         $ids = $this->ownTimerQuery($actor)->condition('s.status', 'open')->range(0, 2)->execute()->fetchCol();
         if (count($ids) > 1) {
@@ -201,7 +204,7 @@ trait TimeReads {
         }
         $id = (int) reset($ids);
       }
-      return [$this->timerProjection($this->timerOwner($id, $actor))];
+      return [$this->timerProjection($this->readRevision($this->timerOwner($id, $actor), $revision))];
     });
     return $result[0] ?? NULL;
   }
