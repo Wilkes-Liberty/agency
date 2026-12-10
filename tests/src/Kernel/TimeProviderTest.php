@@ -701,8 +701,11 @@ final class TimeProviderTest extends KernelTestBase {
     $environment->uid = (int) $people['other']->id();
     $commands->acceptAssignment('civil-accept-01', $weekOffer['id'], $weekOffer['revision']);
     $civilEntry = $commands->createEntry('civil-entry-001', $weekOffer['id'], [
-      'mode' => 'interval', 'date' => '2026-11-01', 'timezone' => 'America/Los_Angeles',
-      'start' => '2026-11-02T06:00:00Z', 'end' => '2026-11-02T07:00:00Z',
+      'mode' => 'interval',
+      'date' => '2026-11-01',
+      'timezone' => 'America/Los_Angeles',
+      'start' => '2026-11-02T06:00:00Z',
+      'end' => '2026-11-02T07:00:00Z',
     ]);
     $civilPins = [['id' => $civilEntry['id'], 'revision' => $civilEntry['revision']]];
     $this->refuses(fn() => $commands->submitWeek('civil-bad-monday', $weekOffer['id'], '2026-10-27', $civilPins), \InvalidArgumentException::class);
@@ -725,7 +728,10 @@ final class TimeProviderTest extends KernelTestBase {
     $released = $commands->readEntry($civilEntry['id']);
     self::assertSame('drafted', $released['status']);
     $corrected = $commands->correctEntry('civil-correct01', $released['id'], $released['revision'], array_replace($input, ['date' => '2026-10-27']));
-    $newMember = $commands->createEntry('civil-new-member', $weekOffer['id'], array_replace($input, ['date' => '2026-10-26', 'timezone' => 'Asia/Tokyo']));
+    $newMember = $commands->createEntry('civil-new-member', $weekOffer['id'], array_replace($input, [
+      'date' => '2026-10-26',
+      'timezone' => 'Asia/Tokyo',
+    ]));
     $resubmitPins = [
       ['id' => $corrected['id'], 'revision' => $corrected['revision']],
       ['id' => $newMember['id'], 'revision' => $newMember['revision']],
