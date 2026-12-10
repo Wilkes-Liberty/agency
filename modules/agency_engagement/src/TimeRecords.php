@@ -18,6 +18,7 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
  */
 final class TimeRecords {
 
+  use TimeAuthoredSource;
   use TimeDraftEdits;
   use TimeReads;
   use TimeTimers;

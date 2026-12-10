@@ -149,10 +149,26 @@ trait TimeReads {
   /**
    * Historical submission pins retain current own or assigned-reviewer access.
    */
-  public function readSubmission(int $id, ?int $revision = NULL, bool $review = FALSE): array {
+  public function readSubmission(int $id, ?int $revision = NULL, ?bool $review = FALSE): array {
+    if ($review === NULL) {
+      return $this->scope(function () use ($id, $revision): array {
+        $actor = $this->environment->actor('participate');
+        $this->serialize();
+        $record = $this->load('agency_time_submission', $id, $actor);
+        $review = $record->get('person_uuid')->value !== $actor->person;
+        $permission = $review ? 'review' : 'record';
+        $this->sameActor($actor, $permission);
+        $current = $this->submissionForRead($id, $actor, $review);
+        $result = $this->submissionProjection($this->readRevision($current, $revision), $actor, TRUE);
+        $this->sameActor($actor, $permission);
+        $this->submissionForRead($id, $actor, $review);
+        $this->sameActor($actor, 'participate');
+        return $result;
+      });
+    }
     return $this->timeRead($review ? 'review' : 'record', function (TimeActor $actor) use ($id, $revision, $review): array {
       $current = $this->submissionForRead($id, $actor, $review);
-      return $this->submissionProjection($this->readRevision($current, $revision), $actor);
+      return $this->submissionProjection($this->readRevision($current, $revision), $actor, TRUE);
     });
   }
 
@@ -205,7 +221,7 @@ trait TimeReads {
         }
         $id = (int) reset($ids);
       }
-      return [$this->timerProjection($this->readRevision($this->timerOwner($id, $actor), $revision))];
+      return [$this->timerProjection($this->readRevision($this->timerOwner($id, $actor), $revision), $actor)];
     });
     return $result[0] ?? NULL;
   }
@@ -218,7 +234,7 @@ trait TimeReads {
     return $this->timeRead('record', function (TimeActor $actor) use ($after, $limit): array {
       $result = [];
       foreach ($this->pageIds($this->ownTimerQuery($actor), 's', $after, $limit) as $id) {
-        $result[] = $this->timerProjection($this->timerOwner($id, $actor));
+        $result[] = $this->timerProjection($this->timerOwner($id, $actor), $actor);
       }
       return $result;
     });
@@ -302,9 +318,12 @@ trait TimeReads {
   /**
    * Checks every retained member pin before disclosing submission lineage.
    */
-  private function submissionProjection(TimeRecord $submission, TimeActor $actor): array {
+  private function submissionProjection(TimeRecord $submission, TimeActor $actor, bool $includeMembers = FALSE): array {
     $result = $this->timeProjection($submission);
     $pins = $result['entry_revisions'];
+    if ($includeMembers) {
+      $result['entries'] = [];
+    }
     if (!is_array($pins) || !array_is_list($pins) || !$pins || count($pins) > 100) {
       throw new ConflictHttpException('Invalid retained submission pins.');
     }
@@ -322,6 +341,9 @@ trait TimeReads {
         || $entry->get('person_uuid')->value !== $submission->get('person_uuid')->value
         || $entry->get('assignment_uuid')->value !== $submission->get('assignment_uuid')->value) {
         throw new ConflictHttpException('Submission member identity changed.');
+      }
+      if ($includeMembers) {
+        $result['entries'][] = $this->timeProjection($entry);
       }
     }
     return $result;
@@ -384,8 +406,22 @@ trait TimeReads {
   /**
    * Reports retained clock anomalies without fabricating corrected time.
    */
-  private function timerProjection(TimeRecord $record): array {
+  private function timerProjection(TimeRecord $record, TimeActor $actor): array {
     $result = $this->timeProjection($record);
+    $assignment = $this->byUuid('agency_assignment', $result['assignment_uuid'], $actor);
+    $work = $this->byUuid('agency_engagement', $assignment->get('engagement_uuid')->value, $actor);
+    $result['engagement'] = (int) $work->id();
+    $result['entry'] = NULL;
+    if ($result['entry_uuid'] !== NULL && $result['entry_uuid'] !== '') {
+      $entry = $this->byUuid('agency_time_entry', $result['entry_uuid'], $actor);
+      if ($entry->get('person_uuid')->value !== $actor->person || $entry->get('assignment_uuid')->value !== $assignment->uuid()) {
+        throw new AccessDeniedHttpException();
+      }
+      if ($result['entry_revision'] !== NULL) {
+        $this->readRevision($entry, $result['entry_revision']);
+      }
+      $result['entry'] = (int) $entry->id();
+    }
     $seconds = $result['ended_at'] === NULL ? NULL : $result['ended_at'] - $result['started_at'];
     $result['anomaly'] = $seconds === NULL ? NULL : ($seconds <= 0 ? 'non_positive_interval' : ($seconds > 604800 ? 'interval_exceeds_input_bound' : NULL));
     return $result;

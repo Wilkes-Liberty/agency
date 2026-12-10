@@ -95,6 +95,22 @@ Current actor and command guards are rechecked afterward. This callback cannot
 replace permissions, commit the transaction or introduce a legacy fallback.
 Environments without this optional requirement retain their existing behavior.
 
+## Supplemental authored prose
+
+`withAuthoredSource(type, id, callback)` owns the native root transaction and
+current source locks while the host reads or appends supplemental prose and
+required audit. The closed policy uses coordinator permission for engagement
+title, current own contributor access for entry note/public summary/task label,
+and current reviewer access for submission return reason. Each field also needs
+view and edit field access for the actual actor. The callback receives a scalar
+current identity/revision plus allowed `value` and `source_hash` fields and the
+same database connection. Hashes use SHA-256 over JSON of the complete Drupal
+field value list, without normalization. The host checks expected UUID, revision,
+hash and prose version inside the callback. Native entity writes, outer root
+transactions, transaction replacement and external effects are forbidden.
+Current actor, source authorization and field projection are rechecked before
+commit; native source/history drift and host callback failures roll back.
+
 ## Civil-week review
 
 `submitWeek(key, assignment, monday, entries)` selects current own draft revisions
@@ -134,11 +150,14 @@ same-tenant assignments, including retained revoked versions.
 
 `readSubmission(id, revision, review)` and
 `listSubmissions(engagement, review, after, limit)` distinguish own contributor
-history from assigned reviewer history. A historical request rechecks current
+history from assigned reviewer history. An explicit null review mode first
+resolves the participating actor, selects owner or reviewer by the current
+same-tenant owner binding, then requires the corresponding record or review
+permission and assignment. It never retries a denied scope as another role. A historical request rechecks current
 access and exact tenant, UUID, Person and assignment identity. Every retained
 entry pin must contain exactly its ID, UUID and submitted revision, match that
-assignment and Person, and resolve to retained history. Private linked records
-are not expanded. Civil-week return reasons are private authored prose exposed only in these
+assignment and Person, and resolve to retained history. Explicit submission reads also include the inspected immutable entry
+projections for the authorized owner or reviewer; list pages retain pins only. Civil-week return reasons are private authored prose exposed only in these
 currently authorized own/reviewer projections.
 
 `readOwnTimer()` selects the current open timer; supplying its ID reads retained
@@ -147,7 +166,10 @@ select immutable history under the current owner checks, so host retry context
 can use the originally inspected state. `listOwnTimers` is bounded
 and ordered by ID. Raw owner-only timer reads and stopping do not require a
 still-accepted assignment, so assignment loss cannot hide elapsed evidence.
-They confer no engagement, entry or materialization permission.
+They expose only explicitly resolved engagement and optional entry IDs for
+routing, never linked bodies or materialization authority. IDs come from
+same-tenant UUID bindings and retained entry pins; missing historical pins are
+not guessed.
 Entry reads expose declared date, timezone, interval, status and private context
 fields only to the currently authorized owner. Host adapters own presentation,
 label resolution and external tracker transport.
