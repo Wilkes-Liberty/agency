@@ -282,9 +282,16 @@ final class TimeProviderTest extends KernelTestBase {
     self::assertSame($start, $commands->readSubmission($submission['id'])['period_start']);
     $malformedPins = json_decode($pinned, TRUE, 16, JSON_THROW_ON_ERROR);
     $malformedPins[0]['unexpected_private_text'] = 'Must never be projected';
-    $db->update('agency_time_submission')->fields(['entry_revisions' => json_encode($malformedPins, JSON_THROW_ON_ERROR)])->condition('id', $submission['id'])->execute();
+    // Keep base and current revision consistent across Drupal storage loaders.
+    foreach (['agency_time_submission', 'agency_time_submission_revision'] as $table) {
+      $db->update($table)->fields(['entry_revisions' => json_encode($malformedPins, JSON_THROW_ON_ERROR)])
+        ->condition('id', $submission['id'])->condition('revision_id', $submission['revision'])->execute();
+    }
     $this->refuses(fn() => $commands->readSubmission($submission['id']), ConflictHttpException::class);
-    $db->update('agency_time_submission')->fields(['entry_revisions' => $pinned])->condition('id', $submission['id'])->execute();
+    foreach (['agency_time_submission', 'agency_time_submission_revision'] as $table) {
+      $db->update($table)->fields(['entry_revisions' => $pinned])
+        ->condition('id', $submission['id'])->condition('revision_id', $submission['revision'])->execute();
+    }
     self::assertCount(2, $commands->listSubmissions($work['id']));
     $this->refuses(fn() => $commands->readSubmission($submission['id'], $intervalSubmission['revision']), AccessDeniedHttpException::class);
     $this->refuses(fn() => $commands->correctEntry('submitted-key-01', $entry['id'], $correction['revision'], $input), ConflictHttpException::class);
