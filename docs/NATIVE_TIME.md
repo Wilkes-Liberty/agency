@@ -27,7 +27,7 @@ order through the owned root transaction.
   permits new entries or timers. Existing draft corrections and timer completion
   keep their usual authorization when the commercial state changes.
 - A coordinator may revoke an offered or accepted assignment at its inspected
-  revision. Its open timers become retained void revisions in the same transaction,
+  revision. Its open timers become retained stopped revisions with a revocation reason in the same transaction,
   without creating time. Current contributor/reviewer access stops immediately.
   Re-offering or reactivating withdrawn assignments is not implicit.
 - Recording, corrections, current/historical reads and bounded listings require
@@ -47,8 +47,18 @@ order through the owned root transaction.
   compensating revisions and voids only newly created entries. Stale, submitted
   or foreign entries refuse; evidence failure rolls back the whole operation.
   Exact retries still require current identity and accepted assignment access.
-- A person may have one open timer across assignments. Closing records its exact
-  elapsed seconds and entry in the same transaction. Voiding retains the timer.
+- A person may have one open timer across assignments. `closeTimer` retains its
+  existing immediate-entry behavior. `stopTimer` instead retains exact raw
+  instants without creating time; `switchTimer` stops and opens at one server
+  instant atomically. The explicit IANA timezone records presentation provenance.
+  Nonpositive or overlong intervals remain visible as anomalies rather than
+  being clamped; recovery refuses durations outside the accepted input bounds.
+- `recoverTimerDraft` requires the current accepted contributor assignment and
+  creates one draft plus its immutable entry-revision pin. Retried or already
+  materialized sessions return that same pin. Revocation stops raw timing with
+  reason `revoked`; it never restores recording authority. Explicit void remains
+  a discard and cannot be recovered through this command. Re-offer/reactivation
+  is not implicit.
 - Submission pins exact current own draft revisions within a bounded half-open
   period. Interval entries must fit by their actual UTC start/end; duration-only
   entries use their display work date. Review requires separate explicit permission and an accepted reviewer
@@ -100,8 +110,10 @@ assignment and Person, and resolve to retained history. Private linked records
 are not expanded. Submission return reasons are not yet a stored native field.
 
 `readOwnTimer()` selects the current open timer; supplying its ID reads retained
-closed or void state under current assignment access. `listOwnTimers` is bounded
-and ordered by ID. These reads do not implement timer recovery or switching.
+closed, stopped or void state for the current owner. `listOwnTimers` is bounded
+and ordered by ID. Raw owner-only timer reads and stopping do not require a
+still-accepted assignment, so assignment loss cannot hide elapsed evidence.
+They confer no engagement, entry or materialization permission.
 Entry reads expose declared date, timezone, interval, status and private context
 fields only to the currently authorized owner. Host adapters own presentation,
 label resolution and external tracker transport.
@@ -120,7 +132,12 @@ collision or partial update refuses for reviewed recovery; it never adopts a
 same-named table as proof of ownership. Update 11001 remains scoped to client
 journals. Update 11004 adds commercial terms and keeps existing and historical
 engagements internal, open and non-billable by default. Update 11005 separately
-preflights and installs empty revisioned draft edit storage. Populated base/revision
+preflights and installs empty revisioned draft edit storage. Update 11006 adds
+UTC provenance to existing native timers and nullable stop/entry-pin metadata.
+It does not guess missing historical entry revisions or reinterpret old voided
+sessions; legacy timer migration must supply reviewed lineage. Recovering an old
+closed session without a retained pin refuses pending that qualification.
+Populated base/revision
 tables and command receipts block routine
 uninstall, as does unverifiable recovery storage. The singleton lock row is not
 business data and does not prevent removing an otherwise empty module.

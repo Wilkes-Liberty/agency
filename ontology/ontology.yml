@@ -1673,6 +1673,8 @@ objects:
       states:
         - id: open
           terminal: false
+        - id: stopped
+          terminal: false
         - id: closed
           terminal: true
         - id: void
@@ -1726,6 +1728,15 @@ objects:
         marking: internal
       - name: entry_uuid
         type: uuid
+        marking: internal
+      - name: timezone
+        type: string
+        marking: internal
+      - name: stop_reason
+        type: string
+        marking: internal
+      - name: entry_revision
+        type: integer
         marking: internal
     tenant_scope: *tenant_scope
     legacy_sources:
