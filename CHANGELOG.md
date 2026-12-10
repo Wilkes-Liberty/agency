@@ -6,6 +6,49 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha25] - 2026-12-07
+
+### Added
+- Add a reviewed PostgreSQL operation that preserves qualified binding history
+  when retiring the former Discovery adapter's metadata-only schema slot.
+- Support stored inquiry drafts through native contact, opportunity and activity writers with fixed owner scope, typed references and verified receipts.
+- Preserve runtime identity enrollment when Drupal uses a previously installed storage schema.
+- Add explicitly guarded native contact claim append and bounded reads over retained custody, preserving source bytes and root identity. Refuse replaced transaction scopes before writes and unwind retained child scopes on rollback.
+- Compose stored-source claims with native exact matching, immutable retries and required evidence, rechecking eligibility and private comparison values before returning.
+- Add an explicitly composed native contact matcher over people and current private Organization commerce, preserving exact ambiguity, review hints, tenant boundaries and fresh restriction decisions.
+- Add an operator-confirmed merge for typed native contacts, with retained history, atomic reference updates and required evidence.
+- Add explicitly composed native opportunity conversion with controlled person and Organization client linkage, existing signed-document/account providers, exact retry and transactional rollback.
+- Retain account issuance proofs without repairing missing receipts or changing the original request, and verify current provider fields, selected history and signed-file bytes across conversion callbacks.
+- Let explicit client eligibility govern pending accounts independently of login activation, and support scalar or reference-backed profile bundle fields.
+- Let a generation-bound migration participant qualify and replay a complete split-layout domain. Require the expected generation for nonempty work and refuse overlaps with the standard entity journal.
+- During a projected reversal, accept a native activity owner only when it repeats the verified creator identity retained by the source activity.
+- Let a bound rollback participant prove an unchanged domain with split entity layouts. Require full baseline verification and refuse journaled changes without a qualified replay path.
+- Store revisioned engagement commercial terms and apply the billable default when recording time. Closing an engagement to new time refuses new entries and timers while allowing corrections and completion of open timers.
+- Preserve exact zero-second lines when qualifying frozen historical statements against their retained source revisions.
+
+### Changed
+- Signed billing evidence accepts explicit opportunity document-field mappings
+  and verifies native provider and client UUID bindings while preserving the
+  existing evidence digest and source-field defaults.
+- Account storage adapters can require current authority inside every issuance,
+  verification, registration and retirement transaction, including retries that
+  allocate no new account number.
+- Scope tool opportunity lists to the installed native tenant and owner field when explicitly composed, preserving queue and seat limits and rechecking scope after projection.
+- Expose the issuance-stable conversion subject proof so reviewed client and
+  signed-document predicates can remain verified across an enclosing command.
+
+### Fixed
+- The authority Drush command can use an explicitly selected active Drupal operator for permission checks and audit attribution.
+- Accept sparse contact addresses during native validation without weakening callback mutation guards.
+- Apply trusted installation scope to commercial review bounds, batches and queue counts so native tenant reviews exclude unrelated records. Keep existing unscoped mappings compatible and reject malformed scope configuration.
+- Use the missing-record response for private identity and contact refusals in
+  the Discovery JSON API. The coordinator's contact search shows the same
+  empty result for a refused or missing match.
+- Let explicitly enrolled native CRM writers keep their shared ID reservations after legacy removal.
+
+### Docs
+- Keep the Agency test coverage guide independent of a host project's tracking systems.
+
 ## [1.0.0-alpha24] - 2026-12-02
 
 ### Added
