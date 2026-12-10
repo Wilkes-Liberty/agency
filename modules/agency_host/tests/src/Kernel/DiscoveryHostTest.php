@@ -33,6 +33,7 @@ use Drupal\agency_host\Delivery\InvitationMail;
 use Drupal\agency_host\Delivery\PrivateSmtp;
 use Drupal\agency_host\Delivery\SmtpHandoffFactory;
 use Drupal\Core\Mail\MailManagerInterface;
+use Drupal\Core\Logger\RfcLogLevel;
 use Drupal\agency_host\Delivery\DeliveryConfiguration;
 use Drupal\agency_host\Delivery\InvitationDelivery;
 use Drupal\agency_host\Delivery\DeliveryLedger;
@@ -1843,7 +1844,18 @@ final class DiscoveryHostTest extends KernelTestBase {
       'smtp_debugging' => FALSE,
       'smtp_keepalive' => FALSE,
     ];
+    $log_level = $this->config('smtp.settings')->get('log_level');
+    if ($log_level !== NULL) {
+      unset($routing['smtp_debugging']);
+      $routing['log_level'] = RfcLogLevel::ERROR;
+    }
     $this->config('smtp.settings')->setData($routing + ['smtp_username' => '', 'smtp_password' => ''])->save();
+    // Absent legacy settings still contribute NULL to the routing fingerprint.
+    $routing += ['smtp_debugging' => NULL];
+    $advanced = $this->config('smtp.advanced');
+    if (!$advanced->isNew()) {
+      $routing['smtp_advanced_enabled'] = FALSE;
+    }
     $this->config('system.mail')->set('interface.agency_host', 'SMTPMailSystem')->save();
     $settings = Settings::get('agency_host_invitation_delivery');
     $settings['mode'] = 'smtp';
@@ -1880,7 +1892,7 @@ final class DiscoveryHostTest extends KernelTestBase {
     $this->assertSame($envelope['from_name'], $actual['name']);
     $this->assertSame($envelope['from'], $actual['sender']);
     $this->assertSame([['person-one@example.test', '']], $actual['to']);
-    $this->assertSame(['support@example.test' => ['support@example.test', '']], $actual['reply']);
+    $this->assertSame([['support@example.test', '']], array_values($actual['reply']));
     $this->assertSame([], $actual['cc']);
     $this->assertSame([], $actual['bcc']);
     $this->assertSame([], $actual['attachments']);
@@ -1889,6 +1901,49 @@ final class DiscoveryHostTest extends KernelTestBase {
     $this->assertSame('smtp.example.test;', $actual['host']);
     $this->assertSame('tls', $actual['secure']);
     $this->assertSame([], $actual['options'], 'Default PHPMailer certificate verification is retained.');
+    // Even a freshly selected fingerprint cannot authorize diagnostic output
+    // or advanced transport options for private invitation delivery.
+    $unsafe = [
+      [
+        'smtp.settings',
+        $log_level === NULL ? 'smtp_debugging' : 'log_level',
+        $log_level === NULL ? TRUE : RfcLogLevel::DEBUG,
+      ],
+    ];
+    if (!$advanced->isNew()) {
+      $unsafe[] = ['smtp.advanced', 'enabled', TRUE];
+    }
+    foreach ($unsafe as [$config_name, $key, $value]) {
+      $current = $this->config($config_name)->get($key);
+      $this->config($config_name)->set($key, $value)->save();
+      $unsafe_routing = $envelope['routing'];
+      $unsafe_routing[$config_name === 'smtp.advanced' ? 'smtp_advanced_enabled' : $key] = $value;
+      $unsafe_settings = $settings;
+      $unsafe_settings['smtp_qualification'] = DeliveryConfiguration::fingerprint($unsafe_routing);
+      new Settings(array_replace(Settings::getAll(), ['agency_host_invitation_delivery' => $unsafe_settings]));
+      try {
+        $adapter->send(array_replace($envelope, ['routing' => $unsafe_routing]));
+        $this->fail('Unsafe SMTP settings must refuse before handoff.');
+      }
+      catch (Refusal $error) {
+        $this->assertSame('delivery_transport_unavailable', $error->reason);
+      }
+      $this->assertCount(1, $smtp->captured);
+      $this->config($config_name)->set($key, $current)->save();
+    }
+    new Settings(array_replace(Settings::getAll(), ['agency_host_invitation_delivery' => $settings]));
+    if ($log_level !== NULL) {
+      $this->config('smtp.settings')->set('log_level', RfcLogLevel::WARNING)->save();
+      try {
+        $adapter->send($envelope);
+        $this->fail('A changed log policy requires transport requalification.');
+      }
+      catch (Refusal $error) {
+        $this->assertSame('delivery_transport_unavailable', $error->reason);
+      }
+      $this->assertCount(1, $smtp->captured);
+      $this->config('smtp.settings')->set('log_level', RfcLogLevel::ERROR)->save();
+    }
     // A provider can echo a bearer in ErrorInfo even when debugging is off.
     $logger = new class() extends AbstractLogger {
       /**

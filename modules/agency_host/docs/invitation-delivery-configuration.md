@@ -71,6 +71,11 @@ SMTP qualification covers the effective values of `smtp_on`, `smtp_host`,
 `smtp_allowhtml`, `smtp_reroute_address`, `smtp_debugging`, `smtp_keepalive` and
 `smtp_queue`. Use `DeliveryConfiguration::fingerprint()` on this exact associative
 projection, including `NULL` for an absent setting. Credentials are excluded.
+When installed, include `smtp.settings:log_level` as `log_level` and
+`smtp.advanced:enabled` as `smtp_advanced_enabled`. Older installations without
+these settings retain their existing projection. Requalify after upgrading SMTP
+or changing the logging policy. Debug logging and enabled advanced transport
+options are refused even with a matching fingerprint.
 Qualification does not approve credentials, provider routing or real delivery.
 
 The projection also contains `handoff_class` with the exact value
