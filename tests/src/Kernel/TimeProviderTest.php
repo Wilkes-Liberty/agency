@@ -14,6 +14,7 @@ use Drupal\agency_engagement\TimeEnvironmentInterface;
 use Drupal\agency_engagement\TimeCommandCompletionInterface;
 use Drupal\agency_engagement\TimeRetainedAuthorityInterface;
 use Drupal\agency_engagement\TimeRetainedHistoryInterface;
+use Drupal\agency_engagement\TimeDocumentPresentationInterface;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Drupal\agency_engagement\TimeActor;
@@ -130,6 +131,13 @@ final class TimeProviderTest extends KernelTestBase {
         'metadata' => ['type' => 'text', 'not null' => TRUE],
       ],
       'primary key' => ['id'],
+    ]);
+    $db->schema()->createTable('time_proof_presentation', [
+      'fields' => [
+        'uuid' => ['type' => 'varchar', 'length' => 36, 'not null' => TRUE],
+        'payload' => ['type' => 'text', 'not null' => TRUE],
+      ],
+      'primary key' => ['uuid'],
     ]);
     $people = [];
     foreach (['reserved', 'manager', 'contributor', 'reviewer', 'other', 'foreign'] as $name) {
@@ -448,8 +456,29 @@ final class TimeProviderTest extends KernelTestBase {
     $this->refuses(fn() => $commands->issueStatement('statement-key-001', $statementPins, 60, 'budget'), ConflictHttpException::class);
     $environment->mutateStatement = FALSE;
     self::assertSame(0, (int) $db->select('agency_statement', 's')->countQuery()->execute()->fetchField());
+    $environment->requirePresentation = TRUE;
+    $environment->failPresentation = TRUE;
+    $this->refuses(fn() => $commands->issueStatement('statement-key-001', $statementPins, 60, 'budget'), TimeProviderEvidenceFailure::class);
+    $environment->failPresentation = FALSE;
+    self::assertSame(0, (int) $db->select('agency_statement', 's')->countQuery()->execute()->fetchField());
+    self::assertSame(0, (int) $db->select('time_proof_presentation', 'p')->countQuery()->execute()->fetchField());
+    $environment->mutatePresentationSource = TRUE;
+    $this->refuses(fn() => $commands->issueStatement('statement-key-001', $statementPins, 60, 'budget'), ConflictHttpException::class);
+    $environment->mutatePresentationSource = FALSE;
+    self::assertSame(0, (int) $db->select('time_proof_presentation', 'p')->countQuery()->execute()->fetchField());
     $statement = $commands->issueStatement('statement-key-001', $statementPins, 60, 'budget');
+    $captures = $environment->captures;
     self::assertSame($statement, $commands->issueStatement('statement-key-001', $statementPins, 60, 'budget'));
+    self::assertSame($captures, $environment->captures);
+    $presentation = $db->select('time_proof_presentation', 'p')->fields('p')->condition('uuid', $statement['uuid'])->execute()->fetchAssoc();
+    $captured = json_decode($presentation['payload'], TRUE, 32, JSON_THROW_ON_ERROR);
+    self::assertSame($approvedEntry->language()->getId(), $captured[3]['entries'][0]['langcode']);
+    self::assertSame(['public_summary'], array_keys($captured[3]['entries'][0]['fields']));
+    self::assertStringNotContainsString('Private source prose', $presentation['payload']);
+    $db->delete('time_proof_presentation')->condition('uuid', $statement['uuid'])->execute();
+    $this->refuses(fn() => $commands->issueStatement('statement-key-001', $statementPins, 60, 'budget'), TimeProviderEvidenceFailure::class);
+    self::assertSame($captures, $environment->captures);
+    $db->insert('time_proof_presentation')->fields($presentation)->execute();
     $snapshot = $commands->readStatement($statement['id']);
     self::assertSame(61, $snapshot['body']['used_seconds']);
     self::assertSame(-1, $snapshot['body']['remaining_seconds']);
@@ -990,7 +1019,7 @@ final class TimeProviderTest extends KernelTestBase {
 /**
  * Real current user checks and SQL evidence for disposable provider proof.
  */
-final class TimeProviderEnvironment implements TimeEnvironmentInterface, TimeCommandCompletionInterface, TimeRetainedAuthorityInterface, TimeRetainedHistoryInterface {
+final class TimeProviderEnvironment implements TimeEnvironmentInterface, TimeCommandCompletionInterface, TimeRetainedAuthorityInterface, TimeRetainedHistoryInterface, TimeDocumentPresentationInterface {
 
   /**
    * Explicit synthetic custody admission, never inferred from an existing row.
@@ -1038,6 +1067,47 @@ final class TimeProviderEnvironment implements TimeEnvironmentInterface, TimeCom
   }
 
   /**
+   * Whether this fixture host requires a retained document presentation.
+   */
+  public bool $requirePresentation = FALSE;
+
+  /**
+   * Counts first-capture attempts independently of transaction rollback.
+   */
+  public int $captures = 0;
+
+  /**
+   * Simulates required presentation service failure.
+   */
+  public bool $failPresentation = FALSE;
+
+  /**
+   * Simulates a presentation callback rewriting an approved native source.
+   */
+  public bool $mutatePresentationSource = FALSE;
+
+  /**
+   * {@inheritdoc}
+   */
+  public function captureDocument(TimeActor $actor, string $kind, array $receipt, array $snapshot, array $sources): void {
+    if (!$this->database->inTransaction()) {
+      throw new \LogicException('Presentation escaped the owned transaction.');
+    }
+    $this->captures++;
+    $this->database->insert('time_proof_presentation')->fields([
+      'uuid' => $receipt['uuid'],
+      'payload' => json_encode([$kind, $receipt, $snapshot, $sources], JSON_THROW_ON_ERROR),
+    ])->execute();
+    if ($this->failPresentation) {
+      throw new TimeProviderEvidenceFailure('Required presentation is unavailable.');
+    }
+    if ($this->mutatePresentationSource) {
+      $this->database->update('agency_time_entry')->fields(['seconds' => 999])
+        ->condition('id', $sources['entries'][0]['id'])->execute();
+    }
+  }
+
+  /**
    * Required supplemental completion failure, including exact retries.
    */
   public bool $failCompletion = FALSE;
@@ -1060,6 +1130,10 @@ final class TimeProviderEnvironment implements TimeEnvironmentInterface, TimeCom
       throw new \LogicException('Completion escaped the owned transaction.');
     }
     $this->completions++;
+    if ($this->requirePresentation && $operation === 'statement_issued'
+      && !$this->database->select('time_proof_presentation', 'p')->fields('p', ['uuid'])->condition('uuid', $receipt['uuid'])->execute()->fetchField()) {
+      throw new TimeProviderEvidenceFailure('Required retained presentation is missing.');
+    }
     if ($this->mutateCompletionReceipt) {
       $this->database->update('agency_time_command')->fields(['result' => '{}'])
         ->condition('actor', $this->uid)->condition('operation', $operation)->condition('retry_key', $key)->execute();

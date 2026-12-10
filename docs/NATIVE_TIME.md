@@ -293,3 +293,14 @@ task label and public summary, plus hashes for only those two public prose field
 It never returns private notes or tracker metadata. Work reads accept the same
 commercial scopes. This page is not an unbilled filter: durable invoice membership
 and supersession must be checked separately when the draft is created.
+
+An installation may implement `TimeDocumentPresentationInterface::captureDocument`
+to freeze presentation alongside a new native statement. The callback receives
+the actor, document kind and receipt, immutable snapshot, and authorized public
+source descriptors with actual language and exact field hashes. It uses the same
+connection and owned root; it may not change native prices, body or source rows,
+commit or replace the transaction, or perform external effects. An unavailable
+required adapter throws. A host requiring presentation must also use command
+completion to verify matching retained presentation on both new commands and
+retries. Exact retries never recapture labels, prose or recipient preferences.
+Source language may be `und`; it is never replaced by recipient locale.

@@ -22,6 +22,7 @@ final class TimeRecords {
   use TimeAuthoredSource;
   use TimeDraftEdits;
   use TimeDocumentReads;
+  use TimeDocumentCapture;
   use TimeFieldPolicy;
   use TimeReads;
   use TimeRetainedAuthority;
@@ -455,6 +456,7 @@ final class TimeRecords {
         }
       }, function (TimeActor $actor) use ($versions, $includedSeconds, $budgetReference): array {
         $lines = $pins = $works = [];
+        $workSources = $entrySources = [];
         $organization = NULL;
         foreach ($versions as $version) {
           [$entry, $work] = $this->statementEntry($version['id'], $actor);
@@ -467,6 +469,8 @@ final class TimeRecords {
           }
           $organization = $current;
           $works[$work->uuid()] = $work->uuid();
+          $workSources[$work->uuid()] = $work;
+          $entrySources[] = $entry;
           $pins[] = $this->receipt($entry);
           $lines[] = $version + [
             'engagement' => (int) $work->id(),
@@ -477,13 +481,15 @@ final class TimeRecords {
           ];
         }
         $body = TimeStatementSnapshot::snapshot($lines, $includedSeconds, $budgetReference);
-        return $this->save($this->create('agency_statement', $actor, [
+        $receipt = $this->save($this->create('agency_statement', $actor, [
           'organization_uuid' => $organization,
           'status' => 'issued',
           'body' => json_encode($body, JSON_THROW_ON_ERROR),
           'entry_revisions' => json_encode($pins, JSON_THROW_ON_ERROR),
           'engagement_uuids' => json_encode(array_values($works), JSON_THROW_ON_ERROR),
         ]), $actor, 'statement_issued');
+        $this->captureDocument($actor, 'statement', $receipt, $body, $organization, array_values($workSources), $entrySources);
+        return $receipt;
       });
   }
 

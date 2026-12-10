@@ -77,7 +77,7 @@ trait TimeReads {
   public function readAssignment(int $id, ?int $revision = NULL, string $scope = 'coordinate'): array {
     return $this->timeRead($this->readPermission($scope), function (TimeActor $actor) use ($id, $revision, $scope): array {
       $current = $this->assignmentForRead($id, $actor, $scope);
-      return $this->timeProjection($this->readRevision($current, $revision), $actor);
+      return $this->assignmentProjection($this->readRevision($current, $revision), $actor);
     });
   }
 
@@ -106,7 +106,7 @@ trait TimeReads {
       }
       $result = [];
       foreach ($this->pageIds($query, 'a', $after, $limit) as $id) {
-        $result[] = $this->timeProjection($this->assignmentForRead($id, $actor, $scope), $actor);
+        $result[] = $this->assignmentProjection($this->assignmentForRead($id, $actor, $scope), $actor);
       }
       return $result;
     });
@@ -325,6 +325,16 @@ trait TimeReads {
     $assignment = $this->byUuid('agency_assignment', $submission->get('assignment_uuid')->value, $actor);
     $this->assignment((int) $assignment->id(), $actor, 'contributor');
     return $submission;
+  }
+
+  /**
+   * Assignment selectors use the verified native work ID, never ID equivalence.
+   */
+  private function assignmentProjection(TimeRecord $assignment, TimeActor $actor): array {
+    $result = $this->timeProjection($assignment, $actor);
+    $work = $this->byUuid('agency_engagement', $assignment->get('engagement_uuid')->value, $actor);
+    $this->assertTimeFields($work, ['id'], $actor);
+    return $result + ['engagement' => (int) $work->id()];
   }
 
   /**
