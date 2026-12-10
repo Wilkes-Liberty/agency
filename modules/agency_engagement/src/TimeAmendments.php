@@ -74,6 +74,33 @@ trait TimeAmendments {
   }
 
   /**
+   * Discovers pending non-self proposals under current reviewer authority.
+   */
+  public function listPendingAmendments(int $engagement, int $after = 0, int $limit = 25): array {
+    $this->readPage($after, $limit);
+    return $this->timeRead('review', function (TimeActor $actor) use ($engagement, $after, $limit): array {
+      $work = $this->workForRead($engagement, $actor, 'reviewer');
+      $query = $this->database->select('agency_time_amendment', 'm')->fields('m', ['id']);
+      $query->innerJoin('agency_assignment', 'a', 'a.uuid = m.assignment_uuid AND a.tenant_uuid = m.tenant_uuid AND a.person_uuid = m.person_uuid');
+      $query->condition('m.tenant_uuid', $actor->tenant)->condition('m.status', 'pending')
+        ->condition('m.person_uuid', $actor->person, '<>')->condition('a.capability', 'contributor')
+        ->condition('a.engagement_uuid', $work->uuid());
+      $result = [];
+      foreach ($this->pageIds($query, 'm', $after, $limit) as $id) {
+        $record = $this->amendmentForRead($id, $actor, TRUE);
+        $assignment = $this->byUuid('agency_assignment', $record->get('assignment_uuid')->value, $actor);
+        if ($record->get('status')->value !== 'pending' || $assignment->get('engagement_uuid')->value !== $work->uuid()) {
+          throw new ConflictHttpException('Pending amendment scope changed.');
+        }
+        $this->assertTimeFields($record, ['id', 'uuid', 'revision_id', 'status'], $actor);
+        $result[] = $this->receipt($record);
+      }
+      $this->workForRead($engagement, $actor, 'reviewer');
+      return $result;
+    });
+  }
+
+  /**
    * Current owner or assigned reviewer can inspect the private retained record.
    */
   public function readAmendment(int $id): array {

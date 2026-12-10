@@ -887,6 +887,14 @@ final class TimeProviderTest extends KernelTestBase {
     $this->refuses(fn() => $commands->proposeAmendment('amend-duplicate', $approvedEntry['id'], $approvedEntry['revision'], $input, 'Another correction'), ConflictHttpException::class);
     $environment->uid = (int) $people['reviewer']->id();
     $environment->failEvidence = TRUE;
+    self::assertSame([$amendment], $commands->listPendingAmendments($weekWork['id']));
+    self::assertSame([], $commands->listPendingAmendments($weekWork['id'], $amendment['id']));
+    $this->config('field_guard.settings')->set('protected.agency_time_amendment.agency_time_amendment.uuid.view', 'administer users')->save();
+    $this->refuses(fn() => $commands->listPendingAmendments($weekWork['id']), AccessDeniedHttpException::class);
+    $this->config('field_guard.settings')->set('protected', [])->save();
+    $environment->uid = (int) $people['foreign']->id();
+    $this->refuses(fn() => $commands->listPendingAmendments($weekWork['id']), AccessDeniedHttpException::class);
+    $environment->uid = (int) $people['reviewer']->id();
     $environment->failOperation = 'amendment_approved';
     $this->refuses(fn() => $commands->reviewAmendment('amend-review01', $amendment['id'], $amendment['revision'], TRUE), TimeProviderEvidenceFailure::class);
     $environment->failEvidence = FALSE;
@@ -895,6 +903,7 @@ final class TimeProviderTest extends KernelTestBase {
     // Unchanged note text does not need an unrelated edit grant.
     $this->config('field_guard.settings')->set('protected.agency_time_entry.agency_time_entry.note.edit', 'administer users')->save();
     $approvedAmendment = $commands->reviewAmendment('amend-review01', $amendment['id'], $amendment['revision'], TRUE);
+    self::assertSame([], $commands->listPendingAmendments($weekWork['id']));
     self::assertSame($approvedAmendment, $commands->reviewAmendment('amend-review01', $amendment['id'], $amendment['revision'], TRUE));
     $this->config('field_guard.settings')->set('protected', [])->save();
     self::assertSame($approvedEntry['revision'], $commands->readAmendment($amendment['id'])['before']['revision']);
