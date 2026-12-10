@@ -274,3 +274,13 @@ The retained grant preserves only the original capability scope. Explicit
 participant acceptance appends an accepted revision; revocation withdraws the
 grant, and a later reoffer still requires fresh acceptance. Update 11009 adds
 nullable provenance without inferring consent or changing historical grants.
+
+Imported original entry revisions use `retained_source` rather than fabricated
+submission or approval events. Current writable states require separately
+labeled cutover materialization. Historical submission members and amendment
+sources require `TimeRetainedHistoryInterface` proofs of their exact original
+source relationship and both revision crosswalks, on the same locked generation.
+Missing proof refuses the complete read. This does not relax current submission,
+review or amendment mutation states. The host verifier must retain original
+revision custody across an authorized later acceptance or revocation revision;
+current identity, capability and authority generation must still match.

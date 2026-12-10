@@ -1581,6 +1581,8 @@ objects:
     revisionable: true
     lifecycle:
       states:
+        - id: retained_source
+          terminal: true
         - id: drafted
           terminal: false
         - id: submitted

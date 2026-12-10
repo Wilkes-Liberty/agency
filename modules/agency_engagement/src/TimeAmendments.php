@@ -87,7 +87,10 @@ trait TimeAmendments {
       $record = $this->amendmentForRead($id, $actor, $review);
       $entry = $this->amendmentEntry($record, $actor);
       $before = $this->readRevision($entry, (int) $record->get('source_revision')->value);
-      if ($before->get('status')->value !== 'accepted') {
+      if ($before->get('status')->value === 'retained_source') {
+        $this->assertRetainedHistory('amendment', $record, $before, $actor);
+      }
+      elseif ($before->get('status')->value !== 'accepted') {
         throw new ConflictHttpException('Amendment source is not a retained accepted revision.');
       }
       $this->assertTimeFields($record, [

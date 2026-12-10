@@ -345,10 +345,16 @@ trait TimeReads {
       $seen[$pin['id']] = TRUE;
       $current = $this->load('agency_time_entry', $pin['id'], $actor);
       $entry = $this->readRevision($current, $pin['revision']);
-      if ($entry->uuid() !== $pin['uuid'] || $entry->get('status')->value !== 'submitted'
+      if ($entry->uuid() !== $pin['uuid']
         || $entry->get('person_uuid')->value !== $submission->get('person_uuid')->value
         || $entry->get('assignment_uuid')->value !== $submission->get('assignment_uuid')->value) {
         throw new ConflictHttpException('Submission member identity changed.');
+      }
+      if ($entry->get('status')->value === 'retained_source') {
+        $this->assertRetainedHistory('submission', $submission, $entry, $actor);
+      }
+      elseif ($entry->get('status')->value !== 'submitted') {
+        throw new ConflictHttpException('Submission member state changed.');
       }
       $this->assertTimeFields($entry, ['id', 'uuid', 'revision_id'], $actor);
       if ($includeMembers) {

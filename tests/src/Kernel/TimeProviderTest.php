@@ -13,6 +13,7 @@ use Drupal\Core\Database\Connection;
 use Drupal\agency_engagement\TimeEnvironmentInterface;
 use Drupal\agency_engagement\TimeCommandCompletionInterface;
 use Drupal\agency_engagement\TimeRetainedAuthorityInterface;
+use Drupal\agency_engagement\TimeRetainedHistoryInterface;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Drupal\agency_engagement\TimeActor;
@@ -890,6 +891,63 @@ final class TimeProviderTest extends KernelTestBase {
     self::assertNotSame($retainedAssignment['revision'], $acceptedRetained['revision']);
     self::assertSame('accepted', $commands->readAssignment($weekOffer['id'], NULL, 'contributor')['status']);
     self::assertSame('retained_active', $commands->readAssignment($weekOffer['id'], $retainedAssignment['revision'], 'contributor')['status']);
+    // Original revisions need specific custody rather than fabricated events.
+    $retainedSubmission = $commands->readSubmission($civil['id']);
+    $sourceMember = $retainedSubmission['entries'][0];
+    $db->update('agency_time_entry_revision')->fields(['status' => 'retained_source'])
+      ->condition('revision_id', $sourceMember['revision'])->execute();
+    $this->refuses(fn() => $commands->readSubmission($civil['id']), AccessDeniedHttpException::class);
+    $descriptor = static fn(array $record): array => [
+      'id' => $record['id'],
+      'uuid' => $record['uuid'],
+      'revision' => $record['revision'],
+      'tenant' => $environment->identities[$environment->uid]->tenant,
+      'person' => $record['person_uuid'],
+      'assignment_uuid' => $record['assignment_uuid'],
+    ];
+    $environment->retainedHistory['submission'] = [$descriptor($retainedSubmission), $descriptor($sourceMember)];
+    self::assertSame('retained_source', $commands->readSubmission($civil['id'])['entries'][0]['status']);
+    $retainedAmendment = $commands->readAmendment($amendment['id']);
+    $sourceBefore = $retainedAmendment['before'];
+    $db->update('agency_time_entry_revision')->fields(['status' => 'retained_source'])
+      ->condition('revision_id', $sourceBefore['revision'])->execute();
+    $this->refuses(fn() => $commands->readAmendment($amendment['id']), AccessDeniedHttpException::class);
+    $environment->retainedHistory['amendment'] = [
+      $descriptor($retainedAmendment + [
+        'person_uuid' => $sourceBefore['person_uuid'],
+        'assignment_uuid' => $sourceBefore['assignment_uuid'],
+      ]),
+      $descriptor($sourceBefore),
+    ];
+    self::assertSame('retained_source', $commands->readAmendment($amendment['id'])['before']['status']);
+    $environment->uid = (int) $people['manager']->id();
+    $retainedReviewer = $commands->readAssignment($weekReviewer['id']);
+    $reviewProvenance = array_replace($provenance, ['source_uuid' => $retainedReviewer['uuid']]);
+    foreach (['agency_assignment', 'agency_assignment_revision'] as $table) {
+      $db->update($table)->fields([
+        'status' => 'retained_active',
+        'authority_provenance' => json_encode($reviewProvenance, JSON_THROW_ON_ERROR),
+      ])->condition('revision_id', $retainedReviewer['revision'])->execute();
+    }
+    $environment->retainedAuthority[$retainedReviewer['uuid']] = [
+      [
+        'id' => $retainedReviewer['id'],
+        'uuid' => $retainedReviewer['uuid'],
+        'revision' => $retainedReviewer['revision'],
+        'tenant' => $environment->identities[$environment->uid]->tenant,
+        'person' => $retainedReviewer['person_uuid'],
+        'engagement_uuid' => $retainedReviewer['engagement_uuid'],
+        'capability' => 'reviewer',
+      ],
+      $reviewProvenance,
+    ];
+    $revokedRetained = $commands->revokeAssignment('retained-revoke1', $retainedReviewer['id'], $retainedReviewer['revision']);
+    self::assertSame('revoked', $commands->readAssignment($retainedReviewer['id'])['status']);
+    $reofferedRetained = $commands->reofferAssignment('retained-reoffer', $retainedReviewer['id'], $revokedRetained['revision']);
+    self::assertSame('offered', $commands->readAssignment($reofferedRetained['id'])['status']);
+    $environment->uid = (int) $people['reviewer']->id();
+    $this->refuses(fn() => $commands->readSubmission($civil['id'], NULL, TRUE), AccessDeniedHttpException::class);
+    $environment->uid = (int) $people['other']->id();
     $environment->permissions[$environment->uid] = [];
     $this->refuses(fn() => $commands->undoEdit('draft-undo-move1', $moved['id'], $moved['revision'], $moved['entries']), AccessDeniedHttpException::class);
   }
@@ -914,7 +972,7 @@ final class TimeProviderTest extends KernelTestBase {
 /**
  * Real current user checks and SQL evidence for disposable provider proof.
  */
-final class TimeProviderEnvironment implements TimeEnvironmentInterface, TimeCommandCompletionInterface, TimeRetainedAuthorityInterface {
+final class TimeProviderEnvironment implements TimeEnvironmentInterface, TimeCommandCompletionInterface, TimeRetainedAuthorityInterface, TimeRetainedHistoryInterface {
 
   /**
    * Explicit synthetic custody admission, never inferred from an existing row.
@@ -933,6 +991,31 @@ final class TimeProviderEnvironment implements TimeEnvironmentInterface, TimeCom
     if (!$this->database->inTransaction()
       || ($this->retainedAuthority[$assignment['uuid']] ?? NULL) !== [$assignment, $provenance]) {
       throw new AccessDeniedHttpException('Retained custody is unavailable.');
+    }
+  }
+
+  /**
+   * Exact source relationship admissions for this synthetic custody fixture.
+   */
+  public array $retainedHistory = [];
+
+  /**
+   * {@inheritdoc}
+   */
+  public function retainedSubmissionPin(TimeActor $actor, array $submission, array $entry): void {
+    if (!$this->database->inTransaction()
+      || ($this->retainedHistory['submission'] ?? NULL) !== [$submission, $entry]) {
+      throw new AccessDeniedHttpException('Retained submission relation is unavailable.');
+    }
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function retainedAmendmentSource(TimeActor $actor, array $amendment, array $entry): void {
+    if (!$this->database->inTransaction()
+      || ($this->retainedHistory['amendment'] ?? NULL) !== [$amendment, $entry]) {
+      throw new AccessDeniedHttpException('Retained amendment relation is unavailable.');
     }
   }
 

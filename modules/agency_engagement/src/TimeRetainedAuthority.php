@@ -72,4 +72,29 @@ trait TimeRetainedAuthority {
     $this->retainedChecks[] = $check;
   }
 
+  /**
+   * Original imported revisions require proof of their exact source relation.
+   */
+  private function assertRetainedHistory(string $purpose, TimeRecord $subject, TimeRecord $entry, TimeActor $actor): void {
+    if (!$this->environment instanceof TimeRetainedHistoryInterface) {
+      throw new AccessDeniedHttpException('Retained history custody is unavailable.');
+    }
+    $descriptor = function (TimeRecord $record): array {
+      return $this->receipt($record) + [
+        'tenant' => $record->get('tenant_uuid')->value,
+        'person' => $record->get('person_uuid')->value,
+        'assignment_uuid' => $record->get('assignment_uuid')->value,
+      ];
+    };
+    $left = $descriptor($subject);
+    $right = $descriptor($entry);
+    $check = match ($purpose) {
+      'submission' => fn() => $this->environment->retainedSubmissionPin($actor, $left, $right),
+      'amendment' => fn() => $this->environment->retainedAmendmentSource($actor, $left, $right),
+      default => throw new \LogicException('Unknown retained history relation.'),
+    };
+    $check();
+    $this->retainedChecks[] = $check;
+  }
+
 }

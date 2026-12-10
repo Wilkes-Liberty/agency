@@ -17,6 +17,10 @@ interface TimeRetainedAuthorityInterface {
    * reviewed historical Person/account ownership. A digest supplied by the
    * record is not proof. This callback is read-only and may not replace or
    * commit the transaction, mutate records, or perform external effects.
+   * The descriptor pins the original retained revision. A legitimate accept or
+   * revoke may append a new current revision before the final repeated check;
+   * verify immutable original custody and stable current identity/capability,
+   * not equality between the original revision and the current head.
    * Consent remains unknown: retained authority is not voluntary acceptance.
    *
    * @param \Drupal\agency_engagement\TimeActor $actor
