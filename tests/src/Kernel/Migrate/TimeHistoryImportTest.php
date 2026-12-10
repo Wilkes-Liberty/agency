@@ -85,7 +85,11 @@ final class TimeHistoryImportTest extends MigrateKernelTestBase {
     $this->assertSame('Retained original', $original->get('title')->value);
     $this->assertSame('shadow', $authority->get('engagement'));
     if ($db->driver() === 'pgsql') {
-      foreach (['agency_engagement' => ['id', 61], 'agency_engagement_revision' => ['revision_id', 97]] as $table => [$column, $minimum]) {
+      $sequences = [
+        'agency_engagement' => ['id', 61],
+        'agency_engagement_revision' => ['revision_id', 97],
+      ];
+      foreach ($sequences as $table => [$column, $minimum]) {
         $allocated = $db->query('SELECT pg_sequence_last_value(pg_get_serial_sequence(:table, :column)::regclass)', [
           ':table' => $db->getPrefix() . $table,
           ':column' => $column,
