@@ -295,7 +295,7 @@ commercial scopes. This page is not an unbilled filter: durable invoice membersh
 and supersession must be checked separately when the draft is created.
 
 An installation may implement `TimeDocumentPresentationInterface::captureDocument`
-to freeze presentation alongside a new native statement. The callback receives
+to freeze presentation alongside a new native statement or invoice draft. The callback receives
 the actor, document kind and receipt, immutable snapshot, and authorized public
 source descriptors with actual language and exact field hashes. It uses the same
 connection and owned root; it may not change native prices, body or source rows,
@@ -304,3 +304,33 @@ required adapter throws. A host requiring presentation must also use command
 completion to verify matching retained presentation on both new commands and
 retries. Exact retries never recapture labels, prose or recipient preferences.
 Source language may be `und`; it is never replaced by recipient locale.
+
+
+## Invoice drafts and document navigation
+
+`draftInvoice` requires invoice permission, current assigned non-self reviewer
+access, an inspected hourly engagement, exact approved entry revisions and
+validated currency/rate terms. The immutable draft retains its engagement
+revision and every entry pin. Exclusive entry claims prevent concurrent or
+repeated billing under a new key. A superseding draft must retain the complete
+old membership and current ownership of every claim; prior bodies stay unchanged.
+Rounding remains nearest minor unit, half up per line, from exact seconds.
+There is no paid state or payment command.
+
+`listUnbilledApprovedEntries` filters claims before bounded pagination.
+`previewInvoiceRevision` refuses superseded claims and returns currently approved
+public source lines. `readInvoice` retains the frozen body under current reviewer
+and organization authority; `listInvoices` returns bounded newest-first identities.
+Invoice and statement reads expose their guarded saved creation timestamp.
+Native statement and invoice IDs belong to distinct entity namespaces. Hosts
+must use explicit type/UUID mappings for routes and any shared legacy document
+namespace, never assume numeric identity across stores.
+
+`listStatements` uses an exact engagement membership index before pagination.
+Every grouped engagement must still authorize, even when only one was selected.
+Index and snapshot disagreement refuses the read, and required callbacks cannot
+replace inspected or newly written membership. Update 11010 creates empty
+invoice and claim stores, refusing pre-existing stores without qualified custody.
+Update 11011 indexes only validated existing native statements without rewriting
+snapshots; neither update imports legacy documents. Source migration and inverse
+qualification remain separate prerequisites.
