@@ -611,7 +611,8 @@ final class TimeRecords {
       $this->serialize();
       $session = new TimeCommandSession($this->database, 'agency_time_command',
         fn() => $this->serialize(), fn() => $this->resetCaches());
-      return $session->run($operation, $key, ['tenant' => $actor->tenant, 'person' => $actor->person, 'input' => $input],
+      $boundInput = ['tenant' => $actor->tenant, 'person' => $actor->person, 'input' => $input];
+      $receipt = $session->run($operation, $key, $boundInput,
         function () use ($permission, $guard, $actor): int {
           $this->sameActor($actor, $permission);
           $guard($actor);
@@ -624,6 +625,20 @@ final class TimeRecords {
           $this->sameActor($actor, $permission);
           return $result;
         });
+      if ($this->environment instanceof TimeCommandCompletionInterface) {
+        $readReceipt = fn() => $this->database->select('agency_time_command', 'c')->fields('c')
+          ->condition('actor', $actor->uid)->condition('operation', $operation)->condition('retry_key', $key)
+          ->execute()->fetchAssoc();
+        $retained = $readReceipt();
+        $this->environment->complete($operation, $key, $receipt);
+        $this->sameActor($actor, $permission);
+        $guard($actor);
+        $this->sameActor($actor, $permission);
+        if (!$retained || $readReceipt() !== $retained) {
+          throw new ConflictHttpException('Required completion changed the native retry receipt.');
+        }
+      }
+      return $receipt;
     });
   }
 

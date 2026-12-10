@@ -11,6 +11,7 @@ use Drupal\Core\Utility\UpdateException;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Database\Connection;
 use Drupal\agency_engagement\TimeEnvironmentInterface;
+use Drupal\agency_engagement\TimeCommandCompletionInterface;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Drupal\agency_engagement\TimeActor;
@@ -154,6 +155,18 @@ final class TimeProviderTest extends KernelTestBase {
     $environment->uid = (int) $people['manager']->id();
     $work = $commands->createEngagement('work-key-0001', 'Internal work');
     self::assertSame($work, $commands->createEngagement('work-key-0001', 'Internal work'));
+    $environment->failCompletion = TRUE;
+    $this->refuses(fn() => $commands->createEngagement('completion-fail1', 'Uncommitted work'), TimeProviderEvidenceFailure::class);
+    self::assertSame(1, (int) $db->select('agency_engagement', 'w')->countQuery()->execute()->fetchField());
+    self::assertSame(1, (int) $db->select('agency_time_command', 'c')->countQuery()->execute()->fetchField());
+    $this->refuses(fn() => $commands->createEngagement('work-key-0001', 'Internal work'), TimeProviderEvidenceFailure::class);
+    $environment->failCompletion = FALSE;
+    $environment->mutateCompletionReceipt = TRUE;
+    $this->refuses(fn() => $commands->createEngagement('work-key-0001', 'Internal work'), ConflictHttpException::class);
+    $environment->mutateCompletionReceipt = FALSE;
+    $beforeCompletion = $environment->completions;
+    self::assertSame($work, $commands->createEngagement('work-key-0001', 'Internal work'));
+    self::assertSame($beforeCompletion + 1, $environment->completions);
     $originalActor = $environment->identities[$environment->uid];
     foreach ([
       new TimeActor($originalActor->uid, '33333333-3333-4333-8333-333333333333', $originalActor->person),
@@ -610,7 +623,39 @@ final class TimeProviderTest extends KernelTestBase {
 /**
  * Real current user checks and SQL evidence for disposable provider proof.
  */
-final class TimeProviderEnvironment implements TimeEnvironmentInterface {
+final class TimeProviderEnvironment implements TimeEnvironmentInterface, TimeCommandCompletionInterface {
+
+  /**
+   * Required supplemental completion failure, including exact retries.
+   */
+  public bool $failCompletion = FALSE;
+
+  /**
+   * Simulates a faulty completion adapter rewriting the native retry receipt.
+   */
+  public bool $mutateCompletionReceipt = FALSE;
+
+  /**
+   * Counts calls independently of database rollback for the fixture.
+   */
+  public int $completions = 0;
+
+  /**
+   * {@inheritdoc}
+   */
+  public function complete(string $operation, string $key, array $receipt): void {
+    if (!$this->database->inTransaction()) {
+      throw new \LogicException('Completion escaped the owned transaction.');
+    }
+    $this->completions++;
+    if ($this->mutateCompletionReceipt) {
+      $this->database->update('agency_time_command')->fields(['result' => '{}'])
+        ->condition('actor', $this->uid)->condition('operation', $operation)->condition('retry_key', $key)->execute();
+    }
+    if ($this->failCompletion) {
+      throw new TimeProviderEvidenceFailure('Required completion is unavailable.');
+    }
+  }
 
   /**
    * Current fixture account.

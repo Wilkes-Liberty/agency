@@ -73,6 +73,15 @@ handler denies all audiences; narrowly projected command reads enforce tenant
 and assignment checks. Installations must qualify their identity and evidence
 adapters before use, including independent signed-evidence delivery.
 
+An installation requiring supplemental command context may implement
+`TimeCommandCompletionInterface::complete(operation, key, receipt)`. The service
+calls it for a successful mutation and an exact retry, inside the same owned
+root transaction and before commit. Missing required context must throw there,
+so native rows, host context, audit and receipt effects roll back together.
+Current actor and command guards are rechecked afterward. This callback cannot
+replace permissions, commit the transaction or introduce a legacy fallback.
+Environments without this optional requirement retain their existing behavior.
+
 ## Bounded native reads
 
 `readEngagement` and `readAssignment` accept an optional retained revision and
