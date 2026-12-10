@@ -71,6 +71,8 @@ final class TimeProviderTest extends KernelTestBase {
     agency_engagement_update_11005();
     agency_engagement_update_11006();
     agency_engagement_update_11006();
+    agency_engagement_update_11008();
+    $this->refuses(static fn() => agency_engagement_update_11008(), UpdateException::class);
     $this->refuses(static fn() => agency_engagement_update_11005(), UpdateException::class);
     self::assertFalse($db->schema()->tableExists('agency_statement'));
     $db->schema()->dropTable('agency_statement_revision');
@@ -81,7 +83,7 @@ final class TimeProviderTest extends KernelTestBase {
     $entities = $this->container->get('entity_type.manager');
     foreach ([
       'agency_engagement', 'agency_assignment', 'agency_time_entry',
-      'agency_time_session', 'agency_time_submission', 'agency_statement', 'agency_time_edit',
+      'agency_time_session', 'agency_time_submission', 'agency_statement', 'agency_time_edit', 'agency_time_amendment',
     ] as $type) {
       self::assertTrue($entities->hasDefinition($type), $type . ' must have an installed provider');
       $definition = $entities->getDefinition($type);
@@ -791,6 +793,37 @@ final class TimeProviderTest extends KernelTestBase {
     $environment->uid = (int) $people['foreign']->id();
     $this->refuses(fn() => $commands->withAuthoredSource('agency_time_entry', $corrected['id'], static fn(array $source): array => $source), AccessDeniedHttpException::class);
     $environment->uid = (int) $people['other']->id();
+    $approvedEntry = $commands->readEntry($corrected['id']);
+    $amendment = $commands->proposeAmendment('amend-propose01', $approvedEntry['id'], $approvedEntry['revision'], array_replace($input, ['seconds' => 888]), 'Correct recorded duration');
+    self::assertSame('accepted', $commands->readEntry($approvedEntry['id'])['status']);
+    self::assertSame($approvedEntry['revision'], $commands->readEntry($approvedEntry['id'])['revision']);
+    $this->refuses(fn() => $commands->proposeAmendment('amend-duplicate', $approvedEntry['id'], $approvedEntry['revision'], $input, 'Another correction'), ConflictHttpException::class);
+    $environment->uid = (int) $people['reviewer']->id();
+    $environment->failEvidence = TRUE;
+    $environment->failOperation = 'amendment_approved';
+    $this->refuses(fn() => $commands->reviewAmendment('amend-review01', $amendment['id'], $amendment['revision'], TRUE), TimeProviderEvidenceFailure::class);
+    $environment->failEvidence = FALSE;
+    $environment->failOperation = '';
+    self::assertSame('pending', $commands->readAmendment($amendment['id'])['status']);
+    $approvedAmendment = $commands->reviewAmendment('amend-review01', $amendment['id'], $amendment['revision'], TRUE);
+    self::assertSame($approvedAmendment, $commands->reviewAmendment('amend-review01', $amendment['id'], $amendment['revision'], TRUE));
+    self::assertSame($approvedEntry['revision'], $commands->readAmendment($amendment['id'])['before']['revision']);
+    $environment->uid = (int) $people['other']->id();
+    self::assertSame(888, $commands->readEntry($approvedEntry['id'])['seconds']);
+    self::assertSame($approvedEntry['seconds'], $commands->readEntry($approvedEntry['id'], $approvedEntry['revision'])['seconds']);
+    self::assertSame('accepted', $commands->readEntry($approvedEntry['id'])['status']);
+    $nextEntry = $commands->readEntry($approvedEntry['id']);
+    $returnedProposal = $commands->proposeAmendment('amend-return01', $nextEntry['id'], $nextEntry['revision'], $input, 'Review another correction');
+    $environment->permissions[$environment->uid][] = 'review';
+    $this->refuses(fn() => $commands->reviewAmendment('amend-self-001', $returnedProposal['id'], $returnedProposal['revision'], TRUE), AccessDeniedHttpException::class);
+    $environment->permissions[$environment->uid] = ['participate', 'record'];
+    $environment->uid = (int) $people['reviewer']->id();
+    $this->refuses(fn() => $commands->reviewAmendment('amend-return02', $returnedProposal['id'], $returnedProposal['revision'], FALSE), \InvalidArgumentException::class);
+    $commands->reviewAmendment('amend-return02', $returnedProposal['id'], $returnedProposal['revision'], FALSE, 'Please retain the approved duration');
+    self::assertSame('returned', $commands->readAmendment($returnedProposal['id'])['status']);
+    self::assertSame('Please retain the approved duration', $commands->readAmendment($returnedProposal['id'])['review_reason']);
+    $environment->uid = (int) $people['other']->id();
+    self::assertSame($nextEntry, $commands->readEntry($approvedEntry['id']));
     $environment->permissions[$environment->uid] = [];
     $this->refuses(fn() => $commands->undoEdit('draft-undo-move1', $moved['id'], $moved['revision'], $moved['entries']), AccessDeniedHttpException::class);
   }

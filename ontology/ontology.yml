@@ -1916,6 +1916,96 @@ objects:
     legacy_sources:
       - wl_time_edit
     notes: Native draft compensation retains version pins without private prose. Installing this provider does not copy historical edit journals or qualify authority transfer.
+  - id: TimeAmendment
+    machine_name: agency_time_amendment
+    label: Time amendment
+    status: implemented
+    slice: S4
+    owning_submodule:
+      name: agency_engagement
+      status: existing
+    identifiers:
+      integer_id: true
+      uuid: true
+      revision_id: true
+    revisionable: true
+    lifecycle:
+      states:
+        - id: pending
+          terminal: false
+        - id: approved
+          terminal: true
+        - id: returned
+          terminal: true
+      transitions: []
+    properties:
+      - name: id
+        type: integer
+        marking: internal
+      - name: uuid
+        type: uuid
+        marking: internal
+      - name: created
+        type: timestamp
+        marking: internal
+      - name: changed
+        type: timestamp
+        marking: internal
+      - name: revision_id
+        type: integer
+        marking: internal
+      - name: status
+        type: string
+        marking: internal
+      - name: tenant_uuid
+        type: uuid
+        marking: internal
+      - name: revision_user
+        type: entity_reference
+        marking: internal
+      - name: revision_created
+        type: timestamp
+        marking: internal
+      - name: revision_log_message
+        type: string_long
+        marking: confidential
+      - name: revision_default
+        type: boolean
+        marking: internal
+      - name: assignment_uuid
+        type: uuid
+        marking: internal
+      - name: person_uuid
+        type: uuid
+        marking: internal
+      - name: entry_uuid
+        type: uuid
+        marking: internal
+      - name: source_revision
+        type: integer
+        marking: internal
+      - name: proposed_values
+        type: string_long
+        marking: confidential
+      - name: reason
+        type: string_long
+        marking: confidential
+      - name: review_reason
+        type: string_long
+        marking: confidential
+      - name: reviewer_uuid
+        type: uuid
+        marking: internal
+      - name: reviewed_at
+        type: timestamp
+        marking: internal
+      - name: entry_revision
+        type: integer
+        marking: internal
+    tenant_scope: *tenant_scope
+    legacy_sources:
+      - wl_time_amendment
+    notes: Reviewed amendments preserve accepted history and prior document snapshots. Native storage does not qualify historical source mapping or authority transfer.
   - id: Statement
     machine_name: agency_statement
     label: Statement

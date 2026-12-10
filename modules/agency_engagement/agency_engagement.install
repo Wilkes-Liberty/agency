@@ -193,7 +193,7 @@ function agency_engagement_update_11002(): void {
   $schema = \Drupal::database()->schema();
   $manager = \Drupal::entityTypeManager();
   $tables = ['agency_time_command', 'agency_time_mutex'];
-  foreach (array_diff(TimeRecords::TYPES, ['agency_statement', 'agency_time_edit']) as $type) {
+  foreach (array_diff(TimeRecords::TYPES, ['agency_statement', 'agency_time_edit', 'agency_time_amendment']) as $type) {
     $definition = $manager->getDefinition($type);
     $tables[] = $definition->getBaseTable();
     $tables[] = $definition->getRevisionTable();
@@ -203,7 +203,7 @@ function agency_engagement_update_11002(): void {
       throw new UpdateException('Agency time storage already exists; verify ownership and recover the interrupted update before retrying.');
     }
   }
-  foreach (array_diff(TimeRecords::TYPES, ['agency_statement', 'agency_time_edit']) as $type) {
+  foreach (array_diff(TimeRecords::TYPES, ['agency_statement', 'agency_time_edit', 'agency_time_amendment']) as $type) {
     \Drupal::entityDefinitionUpdateManager()->installEntityType($manager->getDefinition($type));
   }
   $definitions = agency_engagement_schema();
@@ -329,4 +329,18 @@ function agency_engagement_update_11007(): void {
   foreach ($pending as $name => $definition) {
     $manager->installFieldStorageDefinition($name, 'agency_time_submission', 'agency_engagement', $definition);
   }
+}
+
+/**
+ * Installs empty retained amendments without adopting unqualified history.
+ */
+function agency_engagement_update_11008(): void {
+  $schema = \Drupal::database()->schema();
+  $definition = \Drupal::entityTypeManager()->getDefinition('agency_time_amendment');
+  foreach ([$definition->getBaseTable(), $definition->getRevisionTable()] as $table) {
+    if ($schema->tableExists($table)) {
+      throw new UpdateException('Agency amendment storage already exists; verify ownership before retrying.');
+    }
+  }
+  \Drupal::entityDefinitionUpdateManager()->installEntityType($definition);
 }

@@ -206,6 +206,26 @@ route, statement/PDF renderer, settlement adapter or host cutover is introduced.
 The older synthetic read/review ports keep their refusal contract; applications
 use the explicit native service only after configuring its environment.
 
+## Reviewed amendments
+
+`proposeAmendment` requires a current own accepted entry at its inspected
+revision, normalized replacement values and a bounded private reason. One
+pending proposal per entry is allowed. Proposal creation leaves the accepted
+entry unchanged. `reviewAmendment` requires a separate currently assigned
+reviewer and the exact pending and source revisions. Approval appends a new
+accepted entry revision; returning retains the proposal and a required reason
+without changing the entry. Prior submission membership and issued document
+snapshots remain immutable. The native accepted entry head advances separately.
+`readAmendment` selects current owner or reviewer authority before projecting the
+retained source and proposal. Stored proposals are revalidated against the
+closed input schema before application; identity or state injection refuses.
+All records, receipts and required evidence share one owned root transaction.
+
+Update 11008 installs empty revisioned amendment storage only after both names
+are clear. It does not reconstruct legacy proposal history or approval heads.
+Populated or unverifiable amendment storage blocks routine uninstall; source
+mapping and inverse proof remain separate release prerequisites.
+
 ## Issued statements
 
 `issueStatement` pins up to 100 inspected accepted entry revisions, public prose,

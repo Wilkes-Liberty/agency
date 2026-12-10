@@ -1,0 +1,189 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Drupal\agency_engagement;
+
+use Drupal\agency_engagement\Entity\TimeRecord;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
+
+/**
+ * Reviewed corrections append accepted history without rewriting old snapshots.
+ */
+trait TimeAmendments {
+
+  /**
+   * Retains a proposal without altering the inspected accepted entry revision.
+   */
+  public function proposeAmendment(string $key, int $id, int $revision, array $input, string $reason): array {
+    $values = TimeInput::normalize($input);
+    $reason = $this->amendmentReason($reason);
+    return $this->command('amendment_proposed', $key, [$id, $revision, $values, $reason], 'record',
+      fn(TimeActor $actor) => $this->ownEntry($id, $actor),
+      function (TimeActor $actor) use ($id, $revision, $values, $reason): array {
+        $entry = $this->ownEntry($id, $actor);
+        $this->expected($entry, $revision, 'accepted');
+        $pending = $this->database->select('agency_time_amendment', 'a')->condition('tenant_uuid', $actor->tenant)
+          ->condition('entry_uuid', $entry->uuid())->condition('status', 'pending')->countQuery()->execute()->fetchField();
+        if ($pending) {
+          throw new ConflictHttpException('An amendment already awaits review.');
+        }
+        foreach (['public_summary', 'task_label', 'billable'] as $field) {
+          $values[$field] ??= $field === 'billable' ? (bool) $entry->get($field)->value : (string) $entry->get($field)->value;
+        }
+        return $this->save($this->create('agency_time_amendment', $actor, [
+          'assignment_uuid' => $entry->get('assignment_uuid')->value,
+          'person_uuid' => $actor->person,
+          'entry_uuid' => $entry->uuid(),
+          'source_revision' => $revision,
+          'status' => 'pending',
+          'proposed_values' => json_encode($values, JSON_THROW_ON_ERROR),
+          'reason' => $reason,
+        ]), $actor, 'amendment_proposed');
+      });
+  }
+
+  /**
+   * Approves a new entry head, or returns the retained proposal with a reason.
+   */
+  public function reviewAmendment(string $key, int $id, int $revision, bool $approve, string $reason = ''): array {
+    if ($approve && $reason !== '') {
+      throw new \InvalidArgumentException('Approval does not accept a return reason.');
+    }
+    $reason = $approve ? '' : $this->amendmentReason($reason);
+    return $this->command('amendment_reviewed', $key, [$id, $revision, $approve, $reason], 'review',
+      fn(TimeActor $actor) => $this->amendmentForRead($id, $actor, TRUE),
+      function (TimeActor $actor) use ($id, $revision, $approve, $reason): array {
+        $record = $this->amendmentForRead($id, $actor, TRUE);
+        $this->expected($record, $revision, 'pending');
+        $entry = $this->amendmentEntry($record, $actor);
+        $this->expected($entry, (int) $record->get('source_revision')->value, 'accepted');
+        if ($approve) {
+          foreach ($this->amendmentValues($record) as $field => $value) {
+            $entry->set($field, $value);
+          }
+          $updated = $this->save($entry, $actor, 'approved_entry_amended');
+          $record->set('entry_revision', $updated['revision']);
+        }
+        $record->set('status', $approve ? 'approved' : 'returned')->set('review_reason', $reason)
+          ->set('reviewer_uuid', $actor->person)->set('reviewed_at', $this->clock->getCurrentTime());
+        return $this->save($record, $actor, $approve ? 'amendment_approved' : 'amendment_returned');
+      });
+  }
+
+  /**
+   * Current owner or assigned reviewer can inspect the private retained record.
+   */
+  public function readAmendment(int $id): array {
+    return $this->scope(function () use ($id): array {
+      $actor = $this->environment->actor('participate');
+      $this->serialize();
+      $current = $this->load('agency_time_amendment', $id, $actor);
+      $review = $current->get('person_uuid')->value !== $actor->person;
+      $permission = $review ? 'review' : 'record';
+      $this->sameActor($actor, $permission);
+      $record = $this->amendmentForRead($id, $actor, $review);
+      $entry = $this->amendmentEntry($record, $actor);
+      $before = $this->readRevision($entry, (int) $record->get('source_revision')->value);
+      if ($before->get('status')->value !== 'accepted') {
+        throw new ConflictHttpException('Amendment source is not a retained accepted revision.');
+      }
+      $result = $this->receipt($record) + [
+        'entry' => (int) $entry->id(),
+        'status' => $record->get('status')->value,
+        'reason' => $record->get('reason')->value,
+        'review_reason' => $record->get('review_reason')->value,
+        'before' => $this->timeProjection($before),
+        'proposed' => $this->amendmentValues($record),
+        'entry_revision' => $record->get('entry_revision')->value === NULL ? NULL : (int) $record->get('entry_revision')->value,
+      ];
+      if ($result['entry_revision'] !== NULL) {
+        $this->readRevision($entry, $result['entry_revision']);
+      }
+      $this->sameActor($actor, $permission);
+      $this->amendmentForRead($id, $actor, $review);
+      $this->sameActor($actor, 'participate');
+      return $result;
+    });
+  }
+
+  /**
+   * Joins retained ownership before exposing or changing any proposal.
+   */
+  private function amendmentEntry(TimeRecord $record, TimeActor $actor): TimeRecord {
+    $entry = $this->byUuid('agency_time_entry', $record->get('entry_uuid')->value, $actor);
+    if ($entry->get('assignment_uuid')->value !== $record->get('assignment_uuid')->value
+      || $entry->get('person_uuid')->value !== $record->get('person_uuid')->value) {
+      throw new AccessDeniedHttpException();
+    }
+    return $entry;
+  }
+
+  /**
+   * Permission and current assignment remain separate from proposal identity.
+   */
+  private function amendmentForRead(int $id, TimeActor $actor, bool $review): TimeRecord {
+    $record = $this->load('agency_time_amendment', $id, $actor);
+    $entry = $this->amendmentEntry($record, $actor);
+    if (!$review) {
+      $this->ownEntry((int) $entry->id(), $actor);
+    }
+    else {
+      if ($record->get('person_uuid')->value === $actor->person) {
+        throw new AccessDeniedHttpException();
+      }
+      $assignment = $this->byUuid('agency_assignment', $record->get('assignment_uuid')->value, $actor);
+      if ($assignment->get('person_uuid')->value !== $record->get('person_uuid')->value || $assignment->get('capability')->value !== 'contributor') {
+        throw new AccessDeniedHttpException();
+      }
+      $this->reviewerForWork($this->workForAssignment($assignment, $actor), $actor);
+    }
+    return $record;
+  }
+
+  /**
+   * Stored proposals cannot inject native identity, state or unknown fields.
+   */
+  private function amendmentValues(TimeRecord $record): array {
+    $values = json_decode($record->get('proposed_values')->value, TRUE, 16, JSON_THROW_ON_ERROR);
+    if (!is_array($values)) {
+      throw new ConflictHttpException('Amendment proposal is unavailable.');
+    }
+    $input = [
+      'mode' => $values['input_mode'] ?? NULL,
+      'date' => $values['entry_date'] ?? NULL,
+      'timezone' => $values['timezone'] ?? NULL,
+      'note' => $values['note'] ?? NULL,
+    ];
+    if ($input['mode'] === 'interval') {
+      $input += ['start' => $values['started_at'] ?? NULL, 'end' => $values['ended_at'] ?? NULL];
+    }
+    else {
+      $input['seconds'] = $values['seconds'] ?? NULL;
+    }
+    foreach (['public_summary', 'task_label', 'billable'] as $name) {
+      if (array_key_exists($name, $values)) {
+        $input[$name] = $values[$name];
+      }
+    }
+    $normalized = TimeInput::normalize($input);
+    ksort($normalized);
+    ksort($values);
+    if ($normalized !== $values) {
+      throw new ConflictHttpException('Amendment proposal contains unqualified fields.');
+    }
+    return $normalized;
+  }
+
+  /**
+   * Amendment reasons remain bounded private authored prose.
+   */
+  private function amendmentReason(string $reason): string {
+    if (trim($reason) === '' || mb_strlen($reason) > 2000) {
+      throw new \InvalidArgumentException('A bounded amendment reason is required.');
+    }
+    return trim($reason);
+  }
+
+}

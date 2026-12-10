@@ -18,6 +18,7 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
  */
 final class TimeRecords {
 
+  use TimeAmendments;
   use TimeAuthoredSource;
   use TimeDraftEdits;
   use TimeReads;
@@ -27,7 +28,7 @@ final class TimeRecords {
   public const TYPES = [
     'agency_engagement', 'agency_assignment', 'agency_time_entry',
     'agency_time_session', 'agency_time_submission', 'agency_statement',
-    'agency_time_edit',
+    'agency_time_edit', 'agency_time_amendment',
   ];
 
   /**
