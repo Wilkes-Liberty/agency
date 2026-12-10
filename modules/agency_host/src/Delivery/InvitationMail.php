@@ -9,6 +9,7 @@ use Drupal\agency_staff\Exception\Refusal;
 use Drupal\Component\Render\PlainTextOutput;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Mail\MailManagerInterface;
+use Drupal\Core\Logger\RfcLogLevel;
 
 /**
  * Freezes normal mail-hook output and qualifies the existing SMTP transport.
@@ -138,6 +139,15 @@ final class InvitationMail implements InvitationMailInterface {
     ] as $key) {
       $routing[$key] = $config->get($key);
     }
+    // Newer SMTP versions use log_level instead of smtp_debugging. Keep the older
+    // qualification shape unchanged when that setting is not installed.
+    if ($config->get('log_level') !== NULL) {
+      $routing['log_level'] = $config->get('log_level');
+    }
+    $advanced = $this->config->get('smtp.advanced');
+    if (!$advanced->isNew()) {
+      $routing['smtp_advanced_enabled'] = $advanced->get('enabled');
+    }
     if ($plugin !== 'SMTPMailSystem' || ($settings['deployment_gate'] ?? FALSE) !== TRUE
       || !$routing['smtp_on'] || !is_string($routing['smtp_host'])
       || !preg_match('/^[a-zA-Z0-9.-]+$/D', $routing['smtp_host'])
@@ -146,6 +156,8 @@ final class InvitationMail implements InvitationMailInterface {
       || !is_numeric($routing['smtp_timeout']) || (int) $routing['smtp_timeout'] < 1 || (int) $routing['smtp_timeout'] > 30
       || $routing['smtp_from'] !== ($sender['email'] ?? NULL) || $routing['smtp_fromname'] !== ($sender['name'] ?? NULL)
       || $routing['smtp_allowhtml'] || $routing['smtp_reroute_address'] !== '' || $routing['smtp_debugging']
+      || ($routing['log_level'] ?? NULL) === RfcLogLevel::DEBUG
+      || ($routing['smtp_advanced_enabled'] ?? FALSE)
       || $routing['smtp_keepalive'] || $routing['smtp_queue']
       || !hash_equals(DeliveryConfiguration::fingerprint($routing), $settings['smtp_qualification'] ?? '')) {
       throw new Refusal('delivery_transport_unavailable');
