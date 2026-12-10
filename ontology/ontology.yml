@@ -2090,6 +2090,86 @@ objects:
     legacy_sources:
       - wl_time_document
     notes: Native issued snapshots pin accepted entry revisions independently of weekly submissions. Exact seconds and public prose are frozen without invented money or settlement. Source statement rows have no UUID or VID; their separate qualified copy must preserve original serial IDs, bytes and client anchors.
+  - id: TimeInvoice
+    machine_name: agency_time_invoice
+    label: Immutable time invoice draft
+    status: implemented
+    slice: S4
+    owning_submodule:
+      name: agency_engagement
+      status: existing
+    identifiers:
+      integer_id: true
+      uuid: true
+      revision_id: true
+    revisionable: true
+    lifecycle:
+      states:
+        - id: draft
+          terminal: true
+      transitions:
+        - from: none
+          to: draft
+          action: draftInvoice
+    properties:
+      - name: id
+        type: integer
+        marking: internal
+      - name: uuid
+        type: uuid
+        marking: internal
+      - name: created
+        type: timestamp
+        marking: internal
+      - name: changed
+        type: timestamp
+        marking: internal
+      - name: revision_id
+        type: integer
+        marking: internal
+      - name: tenant_uuid
+        type: uuid
+        marking: internal
+      - name: revision_user
+        type: entity_reference
+        marking: internal
+      - name: revision_created
+        type: timestamp
+        marking: internal
+      - name: revision_log_message
+        type: string_long
+        marking: confidential
+      - name: revision_default
+        type: boolean
+        marking: internal
+      - name: organization_uuid
+        type: uuid
+        marking: personal
+      - name: status
+        type: string
+        marking: internal
+      - name: body
+        type: string_long
+        marking: financial
+      - name: entry_revisions
+        type: string_long
+        marking: confidential
+      - name: engagement_uuid
+        type: uuid
+        marking: internal
+      - name: engagement_revision
+        type: integer
+        marking: internal
+      - name: supersedes_uuid
+        type: uuid
+        marking: internal
+    tenant_scope:
+      isolation: tenant
+      cross_tenant_reads: denied
+    legacy_sources:
+      - wl_time_document
+    notes: Immutable hourly drafts retain exact approved revisions and exclusive entry claims. Supersession retains the complete entry set and does not rewrite prior drafts. Display presentation belongs to the installation; no payment or paid transition exists. Historical document and claim migration still requires qualified custody.
+
   - id: Expense
     machine_name: agency_expense
     label: Expense
@@ -3383,6 +3463,31 @@ actions:
     approval_rule: null
     evidence: *native_time_evidence
     idempotency_key: *native_time_idempotency
+    reduces_access: false
+  - id: draftInvoice
+    target_type: TimeInvoice
+    status: implemented
+    slice: S4
+    owning_service: agency_engagement.time
+    input_schema:
+      type: object
+    validation_rules:
+      - Pin exact approved entry revisions for one hourly engagement and verified organization; retain exclusive claims and complete supersession membership.
+      - Require current invoice permission and engagement-scoped reviewer authority; deny self-billing and preserve immutable prior drafts without payment transitions.
+    permission:
+      id: agency_engagement.environment.invoice
+      kind: entitled_principal
+      notes: Explicit environment permission and current engagement-scoped reviewer authority are both required.
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Required local evidence commits atomically with the record; replay emits no duplicate event.
+      fields: [operation, id, uuid, revision, entity_type, actor]
+      forbidden: [note, seconds, billable, commercial_kind, commercial_state, default_billable, public_summary, task_label, tokens, credentials, file_bytes]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_-]{8,128}$'
+      fingerprint: current account, operation and SHA-256 of exact input
     reduces_access: false
   - id: recordExpense
     target_type: Expense

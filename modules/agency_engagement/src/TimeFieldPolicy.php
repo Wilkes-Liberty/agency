@@ -103,6 +103,7 @@ trait TimeFieldPolicy {
       'timer_opened', 'timer_closed', 'timer_voided', 'timer_stopped' => 'agency_time_session',
       'time_submitted', 'submission_reviewed', 'week_submitted', 'week_resubmitted', 'week_returned' => 'agency_time_submission',
       'statement_issued' => 'agency_statement',
+      'invoice_drafted', 'invoice_revised' => 'agency_time_invoice',
       'amendment_proposed', 'amendment_reviewed' => 'agency_time_amendment',
       'entry_copied', 'entry_split', 'entry_moved', 'edit_undone' => 'agency_time_edit',
       default => throw new \LogicException('Unknown time command receipt shape.'),

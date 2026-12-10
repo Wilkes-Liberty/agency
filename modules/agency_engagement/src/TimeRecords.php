@@ -28,11 +28,12 @@ final class TimeRecords {
   use TimeRetainedAuthority;
   use TimeTimers;
   use TimeWeeks;
+  use TimeInvoices;
 
   public const TYPES = [
     'agency_engagement', 'agency_assignment', 'agency_time_entry',
     'agency_time_session', 'agency_time_submission', 'agency_statement',
-    'agency_time_edit', 'agency_time_amendment',
+    'agency_time_edit', 'agency_time_amendment', 'agency_time_invoice',
   ];
 
   /**
@@ -661,6 +662,7 @@ final class TimeRecords {
     $this->fieldChecks = [];
     $this->retainedChecks = [];
     $this->retainedActors = [];
+    $this->invoiceClaimChecks = [];
     try {
       return CurrentReadScope::run($this->database, function () use ($operation): array {
         $result = $operation();
@@ -675,6 +677,7 @@ final class TimeRecords {
         foreach ($this->fieldChecks as [$record, $names, $actor, $operation]) {
           $this->assertTimeFields($record, $names, $actor, $operation, FALSE);
         }
+        $this->assertInvoiceClaimChecks();
         foreach ($this->written as [$type, $id, $revision, $snapshot]) {
           if ($this->stored($type, $id, $revision) !== $snapshot) {
             throw new ConflictHttpException('Time records changed during required evidence.');
@@ -698,6 +701,7 @@ final class TimeRecords {
       $this->fieldChecks = [];
       $this->retainedChecks = [];
       $this->retainedActors = [];
+      $this->invoiceClaimChecks = [];
     }
   }
 

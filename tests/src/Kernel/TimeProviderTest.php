@@ -404,6 +404,7 @@ final class TimeProviderTest extends KernelTestBase {
     $organization = '44444444-4444-4444-8444-444444444444';
     $environment->organizations[$tenant] = [$organization];
     $clientWork = $commands->createEngagement('statement-work-01', 'Client work', $organization);
+    $clientWork = $commands->configureEngagement('invoice-work-config', $clientWork['id'], $clientWork['revision'], 'hourly', 'open', TRUE);
     $clientOffer = $commands->offerAssignment('statement-offer1', $clientWork['id'], $people['contributor']->uuid(), 'contributor');
     $clientReviewer = $commands->offerAssignment('statement-offer2', $clientWork['id'], $people['reviewer']->uuid(), 'reviewer');
     $environment->uid = (int) $people['contributor']->id();
@@ -569,7 +570,7 @@ final class TimeProviderTest extends KernelTestBase {
     $people['contributor']->block()->save();
     $this->refuses(fn() => $commands->createEntry('entry-key-0001', $offer['id'], $input), AccessDeniedHttpException::class);
     $evidence = $db->select('time_proof_evidence', 'e')->fields('e', ['metadata'])->execute()->fetchCol();
-    self::assertCount(52, $evidence);
+    self::assertCount(53, $evidence);
     self::assertStringNotContainsString('Private source prose', implode('', $evidence));
     self::assertStringNotContainsString('seconds', implode('', $evidence));
     self::assertNotEmpty($this->container->get('agency.recovery_uninstall_validator')->validate('agency_engagement'));
@@ -996,6 +997,62 @@ final class TimeProviderTest extends KernelTestBase {
     $environment->uid = (int) $people['reviewer']->id();
     $this->refuses(fn() => $commands->readSubmission($civil['id'], NULL, TRUE), AccessDeniedHttpException::class);
     $environment->uid = (int) $people['other']->id();
+    $people['contributor']->activate()->save();
+    $environment->uid = (int) $people['contributor']->id();
+    $secondInvoiceEntry = $commands->createEntry('invoice-second-entry', $clientOffer['id'], array_replace($input, [
+      'seconds' => 120,
+      'public_summary' => 'Additional approved work',
+    ]));
+    $secondInvoiceSubmission = $commands->submitTime('invoice-second-submit', $clientOffer['id'], $start, $start + 86400, [
+      ['id' => $secondInvoiceEntry['id'], 'revision' => $secondInvoiceEntry['revision']],
+    ]);
+    $environment->uid = (int) $people['reviewer']->id();
+    $commands->reviewSubmission('invoice-second-review', $secondInvoiceSubmission['id'], $secondInvoiceSubmission['revision'], TRUE);
+    $environment->permissions[$environment->uid][] = 'invoice';
+    $invoiceRows = $commands->listApprovedPublicEntries($clientWork['id'], 0, 50, 'invoice');
+    $invoicePins = array_map(static fn(array $row): array => ['id' => $row['id'], 'revision' => $row['revision']], $invoiceRows);
+    $terms = [
+      'merchant' => 'Example merchant',
+      'currency' => 'USD',
+      'minor_digits' => 2,
+      'hourly_rate_minor' => 10000,
+      'rate_reference' => 'reviewed-rate-01',
+      'locale' => 'en',
+      'timezone' => 'UTC',
+    ];
+    self::assertCount(2, $commands->listUnbilledApprovedEntries($clientWork['id']));
+    $environment->failPresentation = TRUE;
+    $this->refuses(fn() => $commands->draftInvoice('invoice-draft-01', $clientWork['id'], $clientWork['revision'], $invoicePins, $terms), TimeProviderEvidenceFailure::class);
+    $environment->failPresentation = FALSE;
+    self::assertSame(0, (int) $db->select('agency_time_invoice', 'i')->countQuery()->execute()->fetchField());
+    self::assertSame(0, (int) $db->select('agency_time_invoice_claim', 'c')->countQuery()->execute()->fetchField());
+    $environment->mutateInvoiceClaim = TRUE;
+    $this->refuses(fn() => $commands->draftInvoice('invoice-draft-01', $clientWork['id'], $clientWork['revision'], $invoicePins, $terms), ConflictHttpException::class);
+    $environment->mutateInvoiceClaim = FALSE;
+    self::assertSame(0, (int) $db->select('agency_time_invoice_claim', 'c')->countQuery()->execute()->fetchField());
+    $invoice = $commands->draftInvoice('invoice-draft-01', $clientWork['id'], $clientWork['revision'], $invoicePins, $terms);
+    $invoiceCaptures = $environment->captures;
+    self::assertSame($invoice, $commands->draftInvoice('invoice-draft-01', $clientWork['id'], $clientWork['revision'], $invoicePins, $terms));
+    self::assertSame($invoiceCaptures, $environment->captures);
+    $originalInvoice = $commands->readInvoice($invoice['id']);
+    self::assertSame(502, $originalInvoice['body']['total_minor']);
+    self::assertSame([], $commands->listUnbilledApprovedEntries($clientWork['id']));
+    $this->refuses(fn() => $commands->draftInvoice('invoice-duplicate', $clientWork['id'], $clientWork['revision'], $invoicePins, $terms), ConflictHttpException::class);
+    $revisedTerms = array_replace($terms, ['hourly_rate_minor' => 20000]);
+    $this->refuses(fn() => $commands->draftInvoice('invoice-draft-01', $clientWork['id'], $clientWork['revision'], $invoicePins, $revisedTerms), ConflictHttpException::class);
+    $this->refuses(fn() => $commands->draftInvoice('invoice-partial-revision', $clientWork['id'], $clientWork['revision'], [$invoicePins[0]], $revisedTerms, $invoice['id']), ConflictHttpException::class);
+    $revisedInvoice = $commands->draftInvoice('invoice-revision01', $clientWork['id'], $clientWork['revision'], $invoicePins, $revisedTerms, $invoice['id']);
+    self::assertSame(1006, $commands->readInvoice($revisedInvoice['id'])['body']['total_minor']);
+    self::assertSame($originalInvoice, $commands->readInvoice($invoice['id']));
+    self::assertSame($invoice['uuid'], $commands->readInvoice($revisedInvoice['id'])['supersedes_uuid']);
+    $this->refuses(fn() => $commands->previewInvoiceRevision($invoice['id']), ConflictHttpException::class);
+    self::assertCount(2, $commands->previewInvoiceRevision($revisedInvoice['id'])['entries']);
+    self::assertSame($revisedInvoice['id'], $commands->listInvoices($clientWork['id'], 0, 1)[0]['id']);
+    self::assertSame($invoice['id'], $commands->listInvoices($clientWork['id'], $revisedInvoice['id'], 1)[0]['id']);
+    $this->config('field_guard.settings')->set('protected.agency_time_invoice.agency_time_invoice.body.view', 'administer users')->save();
+    $this->refuses(fn() => $commands->readInvoice($revisedInvoice['id']), AccessDeniedHttpException::class);
+    $this->config('field_guard.settings')->set('protected', [])->save();
+    $environment->uid = (int) $people['other']->id();
     $environment->permissions[$environment->uid] = [];
     $this->refuses(fn() => $commands->undoEdit('draft-undo-move1', $moved['id'], $moved['revision'], $moved['entries']), AccessDeniedHttpException::class);
   }
@@ -1088,6 +1145,11 @@ final class TimeProviderEnvironment implements TimeEnvironmentInterface, TimeCom
   public bool $mutatePresentationSource = FALSE;
 
   /**
+   * Simulates a callback stealing freshly written invoice claims.
+   */
+  public bool $mutateInvoiceClaim = FALSE;
+
+  /**
    * {@inheritdoc}
    */
   public function captureDocument(TimeActor $actor, string $kind, array $receipt, array $snapshot, array $sources): void {
@@ -1101,6 +1163,10 @@ final class TimeProviderEnvironment implements TimeEnvironmentInterface, TimeCom
     ])->execute();
     if ($this->failPresentation) {
       throw new TimeProviderEvidenceFailure('Required presentation is unavailable.');
+    }
+    if ($this->mutateInvoiceClaim && $kind === 'invoice') {
+      $this->database->update('agency_time_invoice_claim')->fields(['invoice_uuid' => '99999999-9999-4999-8999-999999999999'])
+        ->condition('invoice_uuid', $receipt['uuid'])->execute();
     }
     if ($this->mutatePresentationSource) {
       $this->database->update('agency_time_entry')->fields(['seconds' => 999])
@@ -1131,7 +1197,7 @@ final class TimeProviderEnvironment implements TimeEnvironmentInterface, TimeCom
       throw new \LogicException('Completion escaped the owned transaction.');
     }
     $this->completions++;
-    if ($this->requirePresentation && $operation === 'statement_issued'
+    if ($this->requirePresentation && in_array($operation, ['statement_issued', 'invoice_drafted', 'invoice_revised'], TRUE)
       && !$this->database->select('time_proof_presentation', 'p')->fields('p', ['uuid'])->condition('uuid', $receipt['uuid'])->execute()->fetchField()) {
       throw new TimeProviderEvidenceFailure('Required retained presentation is missing.');
     }
