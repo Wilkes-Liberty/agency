@@ -246,6 +246,17 @@ are clear. It does not reconstruct legacy proposal history or approval heads.
 Populated or unverifiable amendment storage blocks routine uninstall; source
 mapping and inverse proof remain separate release prerequisites.
 
+`TimeAmendmentInverse` reconstructs the closed native amendment shape and
+revalidates stored proposal bytes through `TimeInput` without host tracker
+keys. Hosts restore tracker context outside Agency and must still prove the
+full source inverse. Pending imported proposals may keep their original
+`retained_source` pin after cutover materialization advances the accepted
+entry head; `readAmendment` still requires the admitted retained-history pair
+and refuses a non-accepted materialization head or a non-accepted
+`entry_revision`. `TimeCommandInverse` proves retained `agency_time_command`
+digests and replayable identity receipts for exact retries and inverse
+qualification without storing private command bodies.
+
 ## Issued statements
 
 `issueStatement` pins up to 100 inspected accepted entry revisions, public prose,
