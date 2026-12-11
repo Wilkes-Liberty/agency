@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\agency_engagement;
 
 use Drupal\agency\Storage\TransactionScope;
+use Drupal\agency_engagement\Migration\TimeCommandInverse;
 use Drupal\Core\Database\Connection;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
@@ -53,7 +54,7 @@ final class TimeCommandSession {
       || !preg_match('/^[A-Za-z0-9_-]{8,128}$/D', $key)) {
       throw new \InvalidArgumentException('Use a bounded operation and opaque retry key.');
     }
-    $digest = hash('sha256', json_encode($input, JSON_THROW_ON_ERROR));
+    $digest = TimeCommandInverse::digest($input);
     $transaction = $this->database->startTransaction();
     try {
       ($this->serialize)();
@@ -71,16 +72,15 @@ final class TimeCommandSession {
         if (!is_array($result)) {
           throw new \UnexpectedValueException('Invalid stored private time receipt.');
         }
+        // Exact retries prove the retained inverse against the same input.
+        TimeCommandInverse::prove($prior, $operation, $key, $input, $result);
       }
       else {
         $result = $mutation();
         if (!is_array($result)) {
           throw new \UnexpectedValueException('Invalid private time command result.');
         }
-        $encoded = json_encode($result, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION, 16);
-        if (json_decode($encoded, TRUE, 16, JSON_THROW_ON_ERROR) !== $result) {
-          throw new \UnexpectedValueException('Private time receipt cannot replay exactly.');
-        }
+        $encoded = TimeCommandInverse::encodeResult($result)['encoded'];
         $this->database->insert($this->receipts)->fields([
           'actor' => $actor,
           'operation' => $operation,

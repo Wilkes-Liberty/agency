@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\agency_engagement;
 
 use Drupal\agency_engagement\Entity\TimeRecord;
+use Drupal\agency_engagement\Migration\TimeAmendmentInverse;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
@@ -114,8 +115,14 @@ trait TimeAmendments {
       $record = $this->amendmentForRead($id, $actor, $review);
       $entry = $this->amendmentEntry($record, $actor);
       $before = $this->readRevision($entry, (int) $record->get('source_revision')->value);
+      $headAdvanced = (int) $entry->getRevisionId() !== (int) $before->getRevisionId();
       if ($before->get('status')->value === 'retained_source') {
+        // Imported proposals keep the original retained_source pin after
+        // cutover materialization advances the accepted entry head.
         $this->assertRetainedHistory('amendment', $record, $before, $actor);
+        if ($headAdvanced && $entry->get('status')->value !== 'accepted') {
+          throw new ConflictHttpException('Amendment entry materialization is incomplete.');
+        }
       }
       elseif ($before->get('status')->value !== 'accepted') {
         throw new ConflictHttpException('Amendment source is not a retained accepted revision.');
@@ -134,7 +141,10 @@ trait TimeAmendments {
         'entry_revision' => $record->get('entry_revision')->value === NULL ? NULL : (int) $record->get('entry_revision')->value,
       ];
       if ($result['entry_revision'] !== NULL) {
-        $this->readRevision($entry, $result['entry_revision']);
+        $materialized = $this->readRevision($entry, $result['entry_revision']);
+        if ($materialized->get('status')->value !== 'accepted') {
+          throw new ConflictHttpException('Amendment materialization is not an accepted entry revision.');
+        }
       }
       $this->sameActor($actor, $permission);
       $this->amendmentForRead($id, $actor, $review);
@@ -181,34 +191,7 @@ trait TimeAmendments {
    * Stored proposals cannot inject native identity, state or unknown fields.
    */
   private function amendmentValues(TimeRecord $record): array {
-    $values = json_decode($record->get('proposed_values')->value, TRUE, 16, JSON_THROW_ON_ERROR);
-    if (!is_array($values)) {
-      throw new ConflictHttpException('Amendment proposal is unavailable.');
-    }
-    $input = [
-      'mode' => $values['input_mode'] ?? NULL,
-      'date' => $values['entry_date'] ?? NULL,
-      'timezone' => $values['timezone'] ?? NULL,
-      'note' => $values['note'] ?? NULL,
-    ];
-    if ($input['mode'] === 'interval') {
-      $input += ['start' => $values['started_at'] ?? NULL, 'end' => $values['ended_at'] ?? NULL];
-    }
-    else {
-      $input['seconds'] = $values['seconds'] ?? NULL;
-    }
-    foreach (['public_summary', 'task_label', 'billable'] as $name) {
-      if (array_key_exists($name, $values)) {
-        $input[$name] = $values[$name];
-      }
-    }
-    $normalized = TimeInput::normalize($input);
-    ksort($normalized);
-    ksort($values);
-    if ($normalized !== $values) {
-      throw new ConflictHttpException('Amendment proposal contains unqualified fields.');
-    }
-    return $normalized;
+    return TimeAmendmentInverse::proposedValues((string) $record->get('proposed_values')->value);
   }
 
   /**
