@@ -19,7 +19,7 @@ final class TimeCommandInverse {
   /**
    * Fingerprints command input exactly as TimeCommandSession records it.
    *
-   * @param array<string, mixed> $input
+   * @param array<int|string, mixed> $input
    *   Closed command arguments in their original order.
    */
   public static function digest(array $input): string {
