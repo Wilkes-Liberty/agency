@@ -164,12 +164,12 @@ or a writer fence.
 store Agency-owned workforce grant migration control. `GrantLedger`
 enrolls baselines, appends immutable coordinates, records terminal kills
 and seals disposition receipts. File Gate remains the mint, redeem and
-revoke authority. Host `chronicle_personnel_*` grant tables, disposition
-providers and writer fences stay separate until a reviewed authority
-switch. Enabling the Agency tables does not transfer grant writers or
-enable dormant client-access modules. Existing sites receive the tables
-through `agency_workforce_update_10004`. Populated ledger rows block
-routine uninstall with other workforce recovery tables.
+revoke authority. Host personnel grant tables, disposition providers and
+writer fences stay separate until a reviewed authority switch. Enabling
+the Agency tables does not transfer grant writers or enable dormant
+client-access modules. Existing sites receive the tables through
+`agency_workforce_update_10004`. Populated ledger rows block routine
+uninstall with other workforce recovery tables.
 
 ## Signed-document mapping custody
 

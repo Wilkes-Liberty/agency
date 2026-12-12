@@ -12,8 +12,8 @@ use Drupal\Core\Database\Query\SelectInterface;
 /**
  * Stores Agency-owned workforce grant migration control without mint authority.
  *
- * Host File Gate writers, disposition providers and installed
- * chronicle_personnel_* grant tables remain separate until a reviewed switch.
+ * Host File Gate writers, disposition providers and installed host
+ * personnel grant tables remain separate until a reviewed switch.
  * Enabling these tables does not enable dormant client-access modules.
  *
  * @internal
