@@ -14,16 +14,19 @@ use Drupal\agency_commercial_contacts\ContactRestorationGuardInterface;
 use Drupal\agency_commercial_contacts\ContactRootProjection;
 use Drupal\agency_commercial_contacts\ContactRootRestorer;
 use Drupal\agency_commercial_contacts\OrganizationCommerceHistory;
+use Drupal\agency_commercial_contacts\SourceClaimGuardInterface;
+use Drupal\agency_commercial_contacts\SourceClaimHistory;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Database\Transaction\TransactionManagerBase;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
- * Population contact copy fences empty/exact targets and verifies inverse.
+ * Population contact copy fences roots, commerce and claims together.
  *
- * Failure cases: missing outer transaction, partial occupancy, evidence outage,
- * retained child scopes, callback mutation, scope mismatch and lineage drift.
+ * Failure cases: missing outer transaction, partial root or claim occupancy,
+ * evidence outage, retained child scopes, callback mutation, scope mismatch,
+ * claim drift and lineage drift.
  *
  * @group agency
  */
@@ -46,7 +49,10 @@ final class ContactHistoryTest extends MigrateKernelTestBase {
   public function testPopulationCopy(): void {
     $this->installEntitySchema('agency_organization');
     $this->installEntitySchema('agency_commercial_contact');
-    $this->installSchema('agency_commercial_contacts', ['agency_organization_commerce']);
+    $this->installSchema('agency_commercial_contacts', [
+      'agency_organization_commerce',
+      'agency_contact_source_claim',
+    ]);
     $fixture = json_decode(file_get_contents(__DIR__ . '/../../../fixtures/contact-source-history.json'), TRUE, 512, JSON_THROW_ON_ERROR);
     $projection = ContactPreflight::preflight($fixture['source'], $fixture['crosswalk'], [
       'person' => ['ids' => [], 'uuids' => [], 'revision_ids' => []],
@@ -100,9 +106,23 @@ final class ContactHistoryTest extends MigrateKernelTestBase {
       public function recordEvidence(string $uuid, int $revisionId): void {}
 
     };
+    $claimGuard = new class() implements SourceClaimGuardInterface {
+
+      /**
+       * {@inheritdoc}
+       */
+      public function assertAccess(array $scope, string $operation, ?array $claims): void {}
+
+      /**
+       * {@inheritdoc}
+       */
+      public function recordEvidence(array $scope, int $inserted): void {}
+
+    };
     $restorer = new ContactRootRestorer($database, $manager, $rootGuard);
     $commerce = new OrganizationCommerceHistory($database, $commerceGuard);
     $reader = new ContactRootProjection($database, $manager, $rootGuard, $commerce);
+    $claims = new SourceClaimHistory($database, $claimGuard);
     $fault = new class() {
 
       /**
@@ -123,6 +143,7 @@ final class ContactHistoryTest extends MigrateKernelTestBase {
       $restorer,
       $commerce,
       $reader,
+      $claims,
       function ($candidate, array $candidateScope) use ($projection, $scope): void {
         $this->assertSame($projection->inverse(), $candidate->inverse());
         $this->assertSame($scope, $candidateScope);
@@ -156,8 +177,21 @@ final class ContactHistoryTest extends MigrateKernelTestBase {
     $this->refused(fn () => $history->restore($projection, $scope), 'contact_history_conflict');
     TransactionScope::rollBack($database, $partial);
     unset($partial);
-    $this->assertSame(0, (int) $database->select('agency_commercial_contact')->countQuery()->execute()->fetchField());
-    $this->assertSame(0, (int) $database->select('agency_organization')->countQuery()->execute()->fetchField());
+    $this->assertPopulationEmpty($database);
+
+    $rootsOnly = $database->startTransaction();
+    foreach ($projection->records() as $root) {
+      $this->assertTrue($restorer->restore($root, $tenant));
+      if ($root['kind'] === 'organization') {
+        foreach ($root['commercial_extension'] as $revision) {
+          $commerce->append($root['uuid'], $revision);
+        }
+      }
+    }
+    $this->refused(fn () => $history->restore($projection, $scope), 'contact_history_conflict');
+    TransactionScope::rollBack($database, $rootsOnly);
+    unset($rootsOnly);
+    $this->assertPopulationEmpty($database);
 
     $faultModes = [
       'evidence' => 'synthetic_contact_history_evidence_failed',
@@ -169,9 +203,7 @@ final class ContactHistoryTest extends MigrateKernelTestBase {
       $fault->children = [];
       $this->refused(fn () => $history->restore($projection, $scope), $reason);
       $fault->children = [];
-      $this->assertSame(0, (int) $database->select('agency_commercial_contact')->countQuery()->execute()->fetchField());
-      $this->assertSame(0, (int) $database->select('agency_organization')->countQuery()->execute()->fetchField());
-      $this->assertSame(0, (int) $database->select('agency_organization_commerce')->countQuery()->execute()->fetchField());
+      $this->assertPopulationEmpty($database);
       $this->assertSame(0, (int) $database->select('contact_history_evidence')->countQuery()->execute()->fetchField());
     }
 
@@ -179,9 +211,11 @@ final class ContactHistoryTest extends MigrateKernelTestBase {
     $this->refused(fn () => $history->restore($projection, array_replace($scope, ['tenant' => 'other'])), 'contact_history_scope_invalid');
     $stored = $history->restore($projection, $scope);
     $this->assertSame($projection->inverse(), $stored->inverse());
+    $this->assertSame($fixture['source']['claims'], $stored->inverse()['claims']);
     $this->assertSame($projection->inverse(), $history->restore($projection, $scope)->inverse());
     $this->assertSame(1, (int) $database->select('contact_history_evidence')->countQuery()->execute()->fetchField());
     $this->assertGreaterThan(0, (int) $database->select('agency_organization_commerce')->countQuery()->execute()->fetchField());
+    $this->assertSame(count($fixture['source']['claims']), (int) $database->select('agency_contact_source_claim')->countQuery()->execute()->fetchField());
 
     $reconciled = $history->reconcile($projection, $scope, static function (): void {});
     $this->assertSame($projection->inverse(), $reconciled->inverse());
@@ -205,13 +239,28 @@ final class ContactHistoryTest extends MigrateKernelTestBase {
     $this->refused(fn () => $history->reconcile($projection, $scope, static function (): void {}), 'contact_history_changed');
     TransactionScope::rollBack($database, $tamper);
     unset($tamper);
+
+    $claimTamper = $database->startTransaction();
+    $database->update('agency_contact_source_claim')->fields(['claims' => 'changed-claim-text'])->execute();
+    $this->refused(fn () => $history->restore($projection, $scope), 'contact_claims_conflict');
+    $this->refused(fn () => $history->reconcile($projection, $scope, static function (): void {}), 'contact_history_changed');
+    TransactionScope::rollBack($database, $claimTamper);
+    unset($claimTamper);
     $this->assertSame($projection->inverse(), $history->reconcile($projection, $scope, static function (): void {})->inverse());
 
     TransactionScope::rollBack($database, $outer);
+    $this->assertPopulationEmpty($database);
+    $this->assertSame(0, (int) $database->select('contact_history_evidence')->countQuery()->execute()->fetchField());
+  }
+
+  /**
+   * Confirms no durable contact, commerce or claim rows remain.
+   */
+  private function assertPopulationEmpty(Connection $database): void {
     $this->assertSame(0, (int) $database->select('agency_commercial_contact')->countQuery()->execute()->fetchField());
     $this->assertSame(0, (int) $database->select('agency_organization')->countQuery()->execute()->fetchField());
     $this->assertSame(0, (int) $database->select('agency_organization_commerce')->countQuery()->execute()->fetchField());
-    $this->assertSame(0, (int) $database->select('contact_history_evidence')->countQuery()->execute()->fetchField());
+    $this->assertSame(0, (int) $database->select('agency_contact_source_claim')->countQuery()->execute()->fetchField());
   }
 
   /**
