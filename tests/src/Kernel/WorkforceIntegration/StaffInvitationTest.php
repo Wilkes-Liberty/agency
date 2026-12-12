@@ -54,6 +54,7 @@ class StaffInvitationTest extends KernelTestBase {
     $this->installEntitySchema('user');
     $this->installSchema('agency_workforce', [
       'agency_workforce_mutex', 'agency_workforce_receipt', 'agency_workforce_outbox',
+      'agency_workforce_invitation',
     ]);
     $this->installSchema('agency_workforce_test', [
       'agency_workforce_test_invitation', 'agency_workforce_test_profile',

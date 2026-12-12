@@ -117,7 +117,7 @@ invitation compatibility contract governs the first workflow extraction.
 
 | Category | Source responsibilities | Slice 2 disposition |
 | --- | --- | --- |
-| Tokens / locks | Staff-invite bearer hashes and generation row locks; `/invite` inspect door; career-upload claim tokens | Copy staff-invite hashes onto `agency_staff_invitation` (plaintext never copied). Career-upload tokens are File Gate carry-over. |
+| Tokens / locks | Staff-invite bearer hashes and generation row locks; `/invite` inspect door; career-upload claim tokens | Observed: `agency_workforce_invitation` holds Agency digest custody by `(collection, digest)` without authority cutover. Proposed entity `agency_staff_invitation` remains unregistered; plaintext never copied. Career-upload tokens are File Gate carry-over. |
 | Services | `chronicle_staff_invite`, `chronicle_personnel`, person/profile projections on `chronicle_api`, `CareerResumeUploadService`, career validators | Copy/adapt into `agency_workforce` and `agency_recruiting` after G1. Scan job store stays File Gate. |
 | Routes | `/invite`, own-profile, account-summary, `/careers`, `/careers/{slug}`, `/careers/apply` | Host transport retained. Agency owns the records after `agency` authority. |
 | Queues | Staff-invite delivery; résumé quarantine/scan jobs | Invite capture is Agency after cutover. Scan jobs stay File Gate. |
