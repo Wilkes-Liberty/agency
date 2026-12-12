@@ -60,6 +60,12 @@ address, contact, terms, instruments, financial totals, opportunities
 and entity dumps stay unread. Host GraphQL and Profile transport stay on
 the adapter until a later pin.
 
+`ClientProfileProjection` composes the portal `clientProfile` feed:
+company name, tier, account-manager label plus the commercial-account
+scalars. It is not `personProfile`. Forbidden invitation, opportunity,
+tax, pay-rail and payment-engine keys are stripped. Host GraphQL and
+OIDC stay on the adapter until a later pin.
+
 `ClientMembershipPolicy` maps configured group paths to visitor roles,
 refuses missing groups and privileged accounts with reasons that are not
 `not_found`, never revokes a visitor role the claim no longer carries,
