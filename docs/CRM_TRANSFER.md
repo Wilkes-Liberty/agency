@@ -9,9 +9,9 @@ typed Organization commerce component. Private source-claim custody now retains
 pending and bound claim rows with exact source text and pinned native roots.
 Root restoration and current-SQL reconstruction are implemented helpers.
 `ContactHistory` orchestrates one complete contact population (person and
-Organization roots plus private commerce) with empty-or-exact fencing, inverse
-proof and retained lineage manifests; durable host map persistence, claim
-coordination and production qualification remain outstanding.
+Organization roots, private commerce and scoped source claims) with joint
+empty-or-exact fencing, inverse proof and retained lineage manifests; durable
+host map persistence and production qualification remain outstanding.
 Direct entity access remains denied;
 installing these modules does not copy host records or transfer CRM authority.
 
@@ -513,21 +513,23 @@ not enable ordinary native writers or change domain authority.
 ### Native contact population copy
 
 `ContactHistory` accepts a complete preflighted `ContactProjection` inside the
-enclosing copier transaction. Person roots, Organization roots and private
-`agency_organization_commerce` rows must be empty or an exact prior copy;
-partial occupancy refuses before any write. The helper restores roots through
-`ContactRootRestorer`, appends commerce through `OrganizationCommerceHistory`,
-reconstructs from current locked SQL via `ContactRootProjection`, and requires
-an exact source inverse. Exact retries write no population evidence.
+enclosing copier transaction. Person roots, Organization roots, private
+`agency_organization_commerce` rows and scoped `agency_contact_source_claim`
+rows must be empty or an exact prior copy together; roots without claims,
+orphan claims or other partial occupancy refuse before any write. The helper
+restores roots through `ContactRootRestorer`, appends commerce through
+`OrganizationCommerceHistory`, restores claims through `SourceClaimHistory`,
+reconstructs roots and claims from current locked SQL, and requires an exact
+source inverse. Exact retries write no population evidence.
 
 Both callbacks are mandatory: the access guard requalifies the complete source,
 tenant, actor and writer exclusion; the evidence callback records required
 durable evidence for the population write. Retained child scopes or callback
 mutation refuse and roll the population back together. `manifests()` builds
 `ContactLineageManifest` entries for the reconstructed roots; MigrationRunner
-and LineageStore remain the persistence owners. Source claims stay with
-`SourceClaimHistory`. This helper registers no provider, enables no ordinary
-native writers and does not change CRM authority.
+and LineageStore remain the persistence owners. Verified account maps stay
+caller-supplied on the projection. This helper registers no provider, enables
+no ordinary native writers and does not change CRM authority.
 
 ### Retained pipeline lineage
 
