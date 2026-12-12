@@ -89,7 +89,7 @@ final class OutboxActions {
         throw new \InvalidArgumentException('Outbox prepare must return NULL or an array.');
       }
       if (isset($decision['state'])) {
-        $this->finishDecision($row, $decision);
+        $this->finishDecision($row, $this->outcomeFields($decision));
         return;
       }
       $claimed = $this->receipts->claim($row);
@@ -101,7 +101,7 @@ final class OutboxActions {
         if (!is_array($outcome) || !isset($outcome['state'])) {
           throw new \InvalidArgumentException('Outbox effect must return a state outcome.');
         }
-        $this->finishDecision($claimed, $outcome);
+        $this->finishDecision($claimed, $this->outcomeFields($outcome));
       }
       catch (UncertainRequestDelivery $error) {
         $this->receipts->finish($claimed, 'pending_reconcile', '', $this->errorClass($error));
@@ -116,18 +116,33 @@ final class OutboxActions {
   }
 
   /**
+   * Narrows host callback arrays to the sealed finish shape.
+   *
+   * @param array<mixed, mixed> $fields
+   *   Prepare or effect return value that includes state.
+   *
+   * @return array{state: string, result: string, error: string}
+   *   Bounded outcome fields for OutboxReceipts::finish().
+   */
+  private function outcomeFields(array $fields): array {
+    if (!isset($fields['state']) || !is_string($fields['state'])) {
+      throw new \InvalidArgumentException('Outbox outcome requires a string state.');
+    }
+    return [
+      'state' => $fields['state'],
+      'result' => isset($fields['result']) && is_string($fields['result']) ? $fields['result'] : '',
+      'error' => isset($fields['error']) && is_string($fields['error']) ? $fields['error'] : '',
+    ];
+  }
+
+  /**
    * Persists a bounded outcome against the observed attempt.
    *
-   * @param array{state: string, result?: string, error?: string} $decision
+   * @param array{state: string, result: string, error: string} $decision
    *   Finish fields. State must be an OutboxReceipts outcome.
    */
   private function finishDecision(object $row, array $decision): void {
-    $this->receipts->finish(
-      $row,
-      $decision['state'],
-      isset($decision['result']) && is_string($decision['result']) ? $decision['result'] : '',
-      isset($decision['error']) && is_string($decision['error']) ? $decision['error'] : '',
-    );
+    $this->receipts->finish($row, $decision['state'], $decision['result'], $decision['error']);
   }
 
   /**
