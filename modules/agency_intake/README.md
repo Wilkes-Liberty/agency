@@ -57,6 +57,13 @@ pending_reconcile outcomes. Drain isolates one action's persistence failure
 from others. Source eligibility, quarantine, current policy, vendor transport
 and credentials stay host adapters. There is no default service.
 
+AttributionReceipts is an explicitly mapped SQL persistence adapter for
+write-once first-touch and page-context snapshots. The unique source UUID
+preserves the first insert; repeated captures never rewrite touch or content.
+`dimensions()` sanitizes host content-field maps and skips reserved keys.
+Provenance normalization, path resolution and node access stay host.
+See [attribution storage](../../docs/ATTRIBUTION_RECEIPTS.md).
+
 RequestDelivery owns the durable pending/final receipt and advisory-lock
 sequence for a mapped service request. The host supplies its existing
 key-value collection and lock prefix, fresh source/policy preparation, vendor
