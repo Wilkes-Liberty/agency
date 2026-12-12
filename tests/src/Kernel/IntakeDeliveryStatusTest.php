@@ -109,7 +109,7 @@ final class IntakeDeliveryStatusTest extends KernelTestBase {
       $this->fail('URLs must not be accepted as external keys.');
     }
     catch (\InvalidArgumentException) {
-      $this->assertTrue(TRUE);
+      // Exact plain keys remain required; URL shapes stay refused.
     }
   }
 
