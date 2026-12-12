@@ -16,8 +16,8 @@ use Drupal\Core\Database\Transaction\TransactionManagerBase;
  *
  * Roots and private Organization commerce rows must be empty or an exact prior
  * copy. Partial occupancy refuses before any write. Claims, verified account
- * maps, lineage persistence and ordinary writers remain caller-owned. Possession
- * of a projection or this helper grants no migration authority.
+ * maps, lineage persistence and ordinary writers remain caller-owned.
+ * Possession of a projection or this helper grants no migration authority.
  *
  * @internal
  */

@@ -41,8 +41,7 @@ final class ContactHistoryTest extends MigrateKernelTestBase {
   ];
 
   /**
-   * Complete person/organization populations restore, retry and refuse
-   * together.
+   * Complete populations restore, retry and refuse together.
    */
   public function testPopulationCopy(): void {
     $this->installEntitySchema('agency_organization');
