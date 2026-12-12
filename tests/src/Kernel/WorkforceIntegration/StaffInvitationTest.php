@@ -56,6 +56,10 @@ class StaffInvitationTest extends KernelTestBase {
       'agency_workforce_mutex', 'agency_workforce_receipt', 'agency_workforce_outbox',
       'agency_workforce_invitation',
       'agency_signed_document_mapping',
+      'agency_personnel_grant_enrollment',
+      'agency_personnel_grant',
+      'agency_personnel_grant_terminal',
+      'agency_personnel_grant_disposition',
     ]);
     $this->installSchema('agency_workforce_test', [
       'agency_workforce_test_invitation', 'agency_workforce_test_profile',

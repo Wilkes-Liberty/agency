@@ -44,6 +44,10 @@ final class WorkforceEntityUpdateTest extends KernelTestBase {
       'agency_workforce_outbox',
       'agency_workforce_invitation',
       'agency_signed_document_mapping',
+      'agency_personnel_grant_enrollment',
+      'agency_personnel_grant',
+      'agency_personnel_grant_terminal',
+      'agency_personnel_grant_disposition',
     ]);
     $database = $this->container->get('database');
     $updates = $this->container->get('entity.definition_update_manager');
@@ -97,6 +101,42 @@ final class WorkforceEntityUpdateTest extends KernelTestBase {
     $this->assertTrue($schema->tableExists('agency_signed_document_mapping'));
     agency_workforce_update_10003();
     $this->assertTrue($schema->tableExists('agency_signed_document_mapping'));
+  }
+
+  /**
+   * Sites gain personnel grant ledger storage without authority cutover.
+   */
+  public function testUpdatePathInstallsPersonnelGrantLedger(): void {
+    $this->installEntitySchema('user');
+    $this->installSchema('user', ['users_data']);
+    $this->installSchema('agency_workforce', [
+      'agency_workforce_mutex',
+      'agency_workforce_receipt',
+      'agency_workforce_outbox',
+      'agency_workforce_invitation',
+      'agency_signed_document_mapping',
+    ]);
+    $schema = $this->container->get('database')->schema();
+    foreach ([
+      'agency_personnel_grant_enrollment',
+      'agency_personnel_grant',
+      'agency_personnel_grant_terminal',
+      'agency_personnel_grant_disposition',
+    ] as $table) {
+      $this->assertFalse($schema->tableExists($table));
+    }
+    $this->container->get('module_handler')->loadInclude('agency_workforce', 'install');
+    agency_workforce_update_10004();
+    foreach ([
+      'agency_personnel_grant_enrollment',
+      'agency_personnel_grant',
+      'agency_personnel_grant_terminal',
+      'agency_personnel_grant_disposition',
+    ] as $table) {
+      $this->assertTrue($schema->tableExists($table));
+    }
+    agency_workforce_update_10004();
+    $this->assertTrue($schema->tableExists('agency_personnel_grant'));
   }
 
 }

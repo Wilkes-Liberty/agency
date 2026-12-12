@@ -55,6 +55,7 @@ operator forms stay on the host.
 | `SignedDocumentRolePermissionsTest` | cut | Host `user.role.*` YAML including operator roles. Generic terminate/attach grants are policy flags. |
 | `SignedDocumentMutantKillTest` | cut | Host SQL compare-and-set mutants. Agency `SignedDocumentMappingCustodyTest` covers StateMachine against `agency_signed_document_mapping` without host entity authority. |
 | `SignedDocumentMappingConstraintsTest` | partial | Host entity unique keys remain on `signed_document_mapping`. Agency `SignedDocumentMappingCustodyTest` proves the same envelope/open-slot/idempotency constraints on `agency_signed_document_mapping` without authority cutover. |
+| `PersonnelGrantLedgerCurrentReadsTest` | partial | Host MySQL repeatable-read current-read fence stays on the CMS qualification suite. Agency `PersonnelGrantLedgerCustodyTest` proves Agency-owned ledger append/enroll/terminate/seal without File Gate mint authority. |
 | `SignedDocumentStateMachineTest` | cut | Host SQL transitions. Generic lease, expiry and illegal edges are in `SignedDocumentPolicyTest`. |
 | `SignedDocumentAttachServiceTest` | partial | Envelope collision and permission denials added. Paragraphs, profile NDA dates and `field_user_type` stay on the host. |
 | `SignedDocumentOperatorFormTest` | cut | Host form CSRF and route ceremony. |

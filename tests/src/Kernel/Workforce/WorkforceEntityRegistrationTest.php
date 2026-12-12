@@ -106,6 +106,10 @@ final class WorkforceEntityRegistrationTest extends KernelTestBase {
       'agency_workforce_outbox',
       'agency_workforce_invitation',
       'agency_signed_document_mapping',
+      'agency_personnel_grant_enrollment',
+      'agency_personnel_grant',
+      'agency_personnel_grant_terminal',
+      'agency_personnel_grant_disposition',
     ]);
     foreach (WorkforceTypes::ALL as $type) {
       $this->installEntitySchema($type);
@@ -139,6 +143,10 @@ final class WorkforceEntityRegistrationTest extends KernelTestBase {
     $this->assertArrayNotHasKey('agency_staff_invitation', $definitions);
     $this->assertTrue($this->container->get('database')->schema()->tableExists('agency_workforce_invitation'));
     $this->assertTrue($this->container->get('database')->schema()->tableExists('agency_signed_document_mapping'));
+    $this->assertTrue($this->container->get('database')->schema()->tableExists('agency_personnel_grant_enrollment'));
+    $this->assertTrue($this->container->get('database')->schema()->tableExists('agency_personnel_grant'));
+    $this->assertTrue($this->container->get('database')->schema()->tableExists('agency_personnel_grant_terminal'));
+    $this->assertTrue($this->container->get('database')->schema()->tableExists('agency_personnel_grant_disposition'));
     $this->assertTrue($this->container->get('database')->schema()->tableExists('agency_profile_evidence_revision'));
     $this->assertTrue($this->container->get('database')->schema()->tableExists('agency_staff_onboard_revision'));
     $this->assertTrue($this->container->get('database')->schema()->tableExists('agency_workforce_revision'));

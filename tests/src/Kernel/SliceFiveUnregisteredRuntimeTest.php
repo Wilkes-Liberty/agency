@@ -99,6 +99,10 @@ final class SliceFiveUnregisteredRuntimeTest extends KernelTestBase {
       'agency_workforce_outbox',
       'agency_workforce_invitation',
       'agency_signed_document_mapping',
+      'agency_personnel_grant_enrollment',
+      'agency_personnel_grant',
+      'agency_personnel_grant_terminal',
+      'agency_personnel_grant_disposition',
     ]);
     foreach (DomainStore::TYPES as $type) {
       $this->installEntitySchema($type);

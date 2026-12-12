@@ -102,6 +102,59 @@ function agency_workforce_schema(): array {
         'signed_document_state' => ['state'],
       ],
     ],
+    'agency_personnel_grant_enrollment' => [
+      'description' => 'Qualified staff grant coverage for each Agency cutover generation.',
+      'fields' => [
+        'domain' => ['type' => 'varchar_ascii', 'length' => 63, 'binary' => TRUE, 'not null' => TRUE],
+        'generation' => ['type' => 'int', 'size' => 'big', 'not null' => TRUE],
+        'provider' => ['type' => 'varchar_ascii', 'length' => 128, 'binary' => TRUE, 'not null' => TRUE],
+        'coverage' => ['type' => 'varchar_ascii', 'length' => 64, 'binary' => TRUE, 'not null' => TRUE],
+        'baseline_digest' => ['type' => 'varchar_ascii', 'length' => 64, 'binary' => TRUE, 'not null' => TRUE],
+        'baseline_count' => ['type' => 'int', 'size' => 'big', 'not null' => TRUE],
+        'baseline_payload' => ['type' => 'text', 'size' => 'big', 'not null' => TRUE],
+      ],
+      'primary key' => ['domain', 'generation'],
+    ],
+    'agency_personnel_grant' => [
+      'description' => 'Immutable Agency-owned grant coordinates and origin.',
+      'fields' => [
+        'grant_key' => ['type' => 'varchar_ascii', 'length' => 64, 'binary' => TRUE, 'not null' => TRUE],
+        'domain' => ['type' => 'varchar_ascii', 'length' => 63, 'binary' => TRUE, 'not null' => TRUE],
+        'generation' => ['type' => 'int', 'size' => 'big', 'not null' => TRUE],
+        'jti' => ['type' => 'varchar_ascii', 'length' => 64, 'binary' => TRUE, 'not null' => TRUE],
+        'origin' => ['type' => 'varchar_ascii', 'length' => 8, 'binary' => TRUE, 'not null' => TRUE],
+        'file_uuid' => ['type' => 'varchar_ascii', 'length' => 36, 'binary' => TRUE, 'not null' => TRUE],
+        'field_key' => ['type' => 'varchar_ascii', 'length' => 128, 'binary' => TRUE, 'not null' => TRUE],
+        'grant_class' => ['type' => 'varchar_ascii', 'length' => 64, 'binary' => TRUE, 'not null' => TRUE],
+        'expires_at' => ['type' => 'int', 'size' => 'big', 'not null' => TRUE],
+        'max_uses' => ['type' => 'int', 'size' => 'big', 'not null' => TRUE],
+        'gate_method' => ['type' => 'varchar_ascii', 'length' => 32, 'binary' => TRUE, 'not null' => FALSE],
+      ],
+      'primary key' => ['grant_key'],
+      'indexes' => ['domain_expiry' => ['domain', 'expires_at']],
+    ],
+    'agency_personnel_grant_terminal' => [
+      'description' => 'Append-only revocation confirmation for tracked Agency grants.',
+      'fields' => [
+        'grant_key' => ['type' => 'varchar_ascii', 'length' => 64, 'binary' => TRUE, 'not null' => TRUE],
+        'disposition' => ['type' => 'varchar_ascii', 'length' => 16, 'binary' => TRUE, 'not null' => TRUE],
+        'kill_through' => ['type' => 'int', 'size' => 'big', 'not null' => TRUE],
+      ],
+      'primary key' => ['grant_key'],
+    ],
+    'agency_personnel_grant_disposition' => [
+      'description' => 'Immutable grant disposition receipt for an authority rollback.',
+      'fields' => [
+        'domain' => ['type' => 'varchar_ascii', 'length' => 63, 'binary' => TRUE, 'not null' => TRUE],
+        'generation' => ['type' => 'int', 'size' => 'big', 'not null' => TRUE],
+        'digest' => ['type' => 'varchar_ascii', 'length' => 64, 'binary' => TRUE, 'not null' => TRUE],
+        'preserved' => ['type' => 'int', 'size' => 'big', 'not null' => TRUE],
+        'revoked' => ['type' => 'int', 'size' => 'big', 'not null' => TRUE],
+        'already_closed' => ['type' => 'int', 'size' => 'big', 'not null' => TRUE],
+        'payload' => ['type' => 'text', 'size' => 'big', 'not null' => TRUE],
+      ],
+      'primary key' => ['domain', 'generation'],
+    ],
   ];
 }
 
@@ -139,4 +192,22 @@ function agency_workforce_update_10003(): void {
   }
   $definition = agency_workforce_schema()['agency_signed_document_mapping'];
   $schema->createTable('agency_signed_document_mapping', $definition);
+}
+
+/**
+ * Adds personnel grant ledger storage without transferring authority.
+ */
+function agency_workforce_update_10004(): void {
+  $schema = \Drupal::database()->schema();
+  $definitions = agency_workforce_schema();
+  foreach ([
+    'agency_personnel_grant_enrollment',
+    'agency_personnel_grant',
+    'agency_personnel_grant_terminal',
+    'agency_personnel_grant_disposition',
+  ] as $table) {
+    if (!$schema->tableExists($table)) {
+      $schema->createTable($table, $definitions[$table]);
+    }
+  }
 }
