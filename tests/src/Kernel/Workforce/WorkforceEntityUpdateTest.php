@@ -79,7 +79,7 @@ final class WorkforceEntityUpdateTest extends KernelTestBase {
   }
 
   /**
-   * Existing sites gain signed-document mapping storage without authority cutover.
+   * Existing sites gain signed-document mapping storage.
    */
   public function testUpdatePathInstallsSignedDocumentMapping(): void {
     $this->installEntitySchema('user');

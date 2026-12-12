@@ -130,7 +130,7 @@ function agency_workforce_update_10002(): void {
 }
 
 /**
- * Adds Agency-owned signed-document mapping storage without transferring authority.
+ * Adds Agency-owned signed-document mapping storage.
  */
 function agency_workforce_update_10003(): void {
   $schema = \Drupal::database()->schema();

@@ -30,19 +30,13 @@ final class MappingCustody {
   /**
    * Inserts one pending mapping and returns its integer id.
    *
-   * @param array{
-   *   uuid?: string,
-   *   envelope_ref: string,
-   *   uid: int,
-   *   document_kind: string,
-   *   expires_at: int,
-   *   attach_on_verify?: bool,
-   *   idempotency_key?: ?string,
-   *   created?: int,
-   *   changed?: int,
-   *   created_by?: ?int
-   * } $values
-   *   Qualified mapping fields for a new open row.
+   * @param array $values
+   *   Qualified mapping fields for a new open row. Required keys are
+   *   envelope_ref, uid, document_kind and expires_at. Optional keys are uuid,
+   *   attach_on_verify, idempotency_key, created, changed and created_by.
+   *
+   * @return int
+   *   New mapping row id.
    */
   public function insertPending(array $values): int {
     if (!$this->database->schema()->tableExists(self::TABLE)) {
