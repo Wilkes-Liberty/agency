@@ -104,8 +104,7 @@ final class WorkforceEntityUpdateTest extends KernelTestBase {
   }
 
   /**
-   * Existing sites gain personnel grant ledger storage without authority
-   * cutover.
+   * Sites gain personnel grant ledger storage without authority cutover.
    */
   public function testUpdatePathInstallsPersonnelGrantLedger(): void {
     $this->installEntitySchema('user');

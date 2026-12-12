@@ -33,14 +33,12 @@ final class GrantControl {
   public const MAX_DECISION_BYTES = 524288;
 
   /**
-   * Portable File Gate kill-margin seconds used only for evidence parity
-   * checks.
+   * Kill-margin seconds used only for evidence parity checks.
    */
   public const KILL_MARGIN = 86400;
 
   /**
-   * Portable expiry ceiling; native File Gate store limits remain
-   * authoritative.
+   * Expiry ceiling; native store limits remain authoritative.
    */
   public const MAX_EXPIRES_AT = 4102444800;
 
