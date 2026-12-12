@@ -21,6 +21,12 @@ Vendor transport stays a host adapter. Default dispatch, outbox,
 policy, queued-delivery and governed-tools ports stay unavailable
 so legacy remains the only writer. UnavailableIntakePolicy remains
 the deny-closed hatch and still shares not_found without a payload.
+`IntakeComposition` qualifies host table, lock-prefix and key-value
+mappings before constructing `OutboxReceipts`, `OutboxActions`,
+`RequestDelivery` and `MappedIntakeTools`. Incomplete mappings refuse.
+`MappedIntakeOutbox` is an explicit hatch adapter over those writers;
+hosts replace container services only after composition qualifies. See
+[intake composition](../../docs/INTAKE_COMPOSITION.md).
 Missing tenant claims use missing_tenant_claim. Missing and foreign
 intents share not_found without a payload. Pending occupancy reuses
 UncertainDelivery.
