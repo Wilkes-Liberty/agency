@@ -51,9 +51,11 @@ final class ContactHistory {
     $boundary = $this->boundary();
     $scopeIds = array_keys(TransactionBoundary::stack($manager));
     try {
+      // Refuse envelope/scope mismatch before the access guard sees the call.
+      $this->assertScope($scope, $projection);
+      $boundary();
       ($this->assertCopy)($projection, $scope);
       $boundary();
-      $this->assertScope($scope, $projection);
       $tenantUuid = $scope['tenant_uuid'];
       $state = $this->state($projection, $tenantUuid);
       $boundary();
