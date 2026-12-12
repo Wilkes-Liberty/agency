@@ -6,8 +6,8 @@ namespace Drupal\Tests\agency_host\Kernel;
 
 require_once __DIR__ . '/IntTypedAuthmap.php';
 
+use Drupal\Core\Routing\RouteMatchInterface;
 use Drupal\KernelTests\KernelTestBase;
-use Drupal\openid_connect\Controller\OpenIDConnectRedirectController;
 use Drupal\openid_connect\Service\LogoutService;
 use Drupal\user\Entity\Role;
 use Drupal\user\Entity\User;
@@ -16,7 +16,6 @@ use PHPUnit\Framework\Attributes\Before;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
-use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Session\Session;
 use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
@@ -38,16 +37,17 @@ use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
  * hasMappedUsers() and getLogoutRedirectResponse(), inside redirectLogout()
  * and before user_logout(), so the editor is still authenticated.
  *
+ * Alpha11 casts those account ids and removes redirectLogout(). Logout now
+ * reads the authmap from hook_user_logout() on the user.logout route.
  * Set OPENID_LOGOUT_DRUPAL_ROOT to a private Drupal root (the web directory)
  * to run this against a copy of openid_connect. CI leaves it unset and uses
- * the checkout, where composer-patches has already applied the cast.
+ * the reviewed install.
  *
  * @see \Drupal\openid_connect\Service\LogoutService::getMappedUsers()
  *
  * @group agency_host
  */
 #[CoversClass(LogoutService::class)]
-#[CoversClass(OpenIDConnectRedirectController::class)]
 #[Group('agency_host')]
 #[RunTestsInSeparateProcesses]
 final class OpenIdConnectLogoutUidTest extends KernelTestBase {
@@ -108,8 +108,7 @@ final class OpenIdConnectLogoutUidTest extends KernelTestBase {
    */
   public function testUnmappedEditorLogoutEndsAnonymous(): void {
     $editor = $this->createEditor('core-editor', 'core-editor@example.com');
-    $response = $this->logout($editor);
-    $this->assertInstanceOf(RedirectResponse::class, $response);
+    $this->logout($editor);
     $this->assertTrue($this->container->get('current_user')->isAnonymous());
   }
 
@@ -123,8 +122,7 @@ final class OpenIdConnectLogoutUidTest extends KernelTestBase {
       'openid_connect.sign_in_with_keycloak',
       'subject-mapped-editor',
     );
-    $response = $this->logout($editor);
-    $this->assertInstanceOf(RedirectResponse::class, $response);
+    $this->logout($editor);
     $this->assertTrue($this->container->get('current_user')->isAnonymous());
   }
 
@@ -147,9 +145,12 @@ final class OpenIdConnectLogoutUidTest extends KernelTestBase {
   }
 
   /**
-   * Signs in and runs the OpenID Connect logout controller.
+   * Signs in and logs out through core's user.logout route.
+   *
+   * Alpha11 removed redirectLogout(). The authmap read runs from
+   * hook_user_logout() only on user.logout and user.logout.confirm.
    */
-  private function logout(UserInterface $account): RedirectResponse {
+  private function logout(UserInterface $account): void {
     $this->container->get('current_user')->setAccount($account);
     $current_id = $this->container->get('current_user')->id();
     $this->assertIsString($current_id);
@@ -157,8 +158,10 @@ final class OpenIdConnectLogoutUidTest extends KernelTestBase {
     $request = Request::create('/user/logout');
     $request->setSession(new Session(new MockArraySessionStorage()));
     $this->container->get('request_stack')->push($request);
-    $controller = OpenIDConnectRedirectController::create($this->container);
-    return $controller->redirectLogout();
+    $route_match = $this->createMock(RouteMatchInterface::class);
+    $route_match->method('getRouteName')->willReturn('user.logout');
+    $this->container->set('current_route_match', $route_match);
+    user_logout();
   }
 
 }

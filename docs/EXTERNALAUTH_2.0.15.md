@@ -14,7 +14,8 @@ Host dependency qualification is separate.
 `BindingHistory::fingerprint()` fails closed unless:
 
 - `Composer\InstalledVersions::getReference('drupal/externalauth')` is exactly
-  `2.0.15` (OpenID Connect remains `3.0.0-alpha9`)
+  `2.0.15` (OpenID Connect is reviewed separately as `3.0.0-alpha11`; see
+  [OPENID_CONNECT_3.0.0-alpha11.md](OPENID_CONNECT_3.0.0-alpha11.md))
 - SHA-256 of the installed writer files matches `REVIEWED_WRITERS`
   (`src/Authmap.php` and `src/Form/AuthmapDeleteForm.php`)
 - Externalauth schema is at least `8104` when the module is enabled
@@ -84,9 +85,10 @@ unreviewed-release refusal, not 2.0.15 compatibility.
 **2026-11-13 operator decision.** Move the reviewed reference from 2.0.13 to
 2.0.15 and requalify. `REVIEWED_WRITERS` hashes stay. CI pin is
 `drupal/externalauth:2.0.15`. This package has no Composer constraint that
-pins Externalauth; `fingerprint()` is the authority. OpenID Connect remains
-`3.0.0-alpha9`. Already-qualified 2.0.13 coverage must be requalified against
-the new digest.
+pins Externalauth; `fingerprint()` is the authority. OpenID Connect was later
+moved to `3.0.0-alpha11` (2026-12-12); see
+[OPENID_CONNECT_3.0.0-alpha11.md](OPENID_CONNECT_3.0.0-alpha11.md).
+Already-qualified 2.0.13 coverage must be requalified against the new digest.
 
 `BindingHistoryFingerprintTest` pins the reviewed source string `2.0.15` and
 installed writer bytes (that hash assertion is not skippable).

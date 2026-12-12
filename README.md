@@ -148,7 +148,9 @@ source, so a code rollback can still read custody. Uninstall
 Clean-origin qualification stays pinned to schema 10003. The reviewed
 Externalauth writer reference is `2.0.15`. Writer bytes match 2.0.13 and
 2.0.14; the digest changes because the version string is part of it. See the
-[2.0.15 review](docs/EXTERNALAUTH_2.0.15.md).
+[2.0.15 review](docs/EXTERNALAUTH_2.0.15.md). The reviewed OpenID Connect
+writer reference is `3.0.0-alpha11`; see the
+[alpha11 review](docs/OPENID_CONNECT_3.0.0-alpha11.md).
 
 ## Configuration boundary
 
