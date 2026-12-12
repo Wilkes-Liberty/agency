@@ -37,10 +37,13 @@ Component-only retained history blocks module removal even without root rows.
 Guards must use current authority, never an older cached or transaction-snapshot
 decision, and must not commit or perform external transport.
 
-This registration and component are not a historical copier or a completed
-business writer. Whole-population source qualification, original root/history
-copy, cross-population inverse reconciliation and production commands remain
-separate work.
+`ContactHistory` orchestrates one complete preflighted population: every person
+and Organization root plus private commerce history. The target must be empty or
+an exact prior copy; partial occupancy refuses before any write. Exact retries
+add no population evidence. Inverse reconstruction uses current locked SQL, and
+`manifests()` builds retained structural lineage maps for MigrationRunner and
+LineageStore. Source claims remain `SourceClaimHistory`. Whole-population host
+qualification, claim coordination and production commands remain separate work.
 Do not populate these roots by ordinary creation to simulate identity-preserving
 copy: caller-selected IDs, ordinary restoration and history deletion refuse.
 
@@ -80,8 +83,9 @@ current base row must agree with the selected revision before reconstruction;
 overlaying revision fields cannot conceal a different current value.
 A changed stored business
 value appears in the returned projection so the caller's exact comparison fails.
-Durable source-map custody, lineage and complete inverse orchestration
-remain separate work; this internal reader is not a public contact API.
+Population orchestration and inverse proof live in `ContactHistory`. Durable
+host map custody and writer fencing remain host work; this internal reader is
+not a public contact API.
 
 ## Retained reconstruction mapping
 
@@ -128,8 +132,9 @@ custody storage without copying source records or changing authority.
 
 The focused installed-storage fixture combines the native root reader, commerce
 history and claim reader to reconstruct the exact source envelope with its
-reviewed user bindings. It does not qualify a live host's writer exclusion,
-durable map, lineage, provider commands or authority cutover.
+reviewed user bindings. `ContactHistoryTest` proves population empty/exact
+fencing and inverse/lineage helpers. Neither qualifies a live host's writer
+exclusion, durable LineageStore custody, provider commands or authority cutover.
 
 ## Capability planning
 
