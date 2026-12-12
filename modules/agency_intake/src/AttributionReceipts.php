@@ -41,6 +41,8 @@ final class AttributionReceipts {
   /**
    * Joins the receipt transaction without mutating an existing snapshot.
    *
+   * @param string $uuid
+   *   Opaque receipt identity shared with outbox storage.
    * @param array<string, mixed> $touch
    *   Server-owned first-touch metadata captured at submit.
    * @param array<string, mixed> $content
@@ -75,6 +77,7 @@ final class AttributionReceipts {
    * Old receipts keep unknown context; callers must not invent today's node.
    *
    * @return array{touch: array<string, mixed>, content: array<string, mixed>}
+   *   Touch and content bags; empty arrays when the receipt is missing.
    *
    * @phpstan-impure
    */
@@ -126,7 +129,11 @@ final class AttributionReceipts {
         || array_filter($dimension['bundles'], static fn (mixed $bundle): bool => !is_string($bundle))) {
         continue;
       }
-      $dimensions[$key] = $dimension;
+      $dimensions[$key] = [
+        'field' => $dimension['field'],
+        'type' => $dimension['type'],
+        'bundles' => $dimension['bundles'],
+      ];
     }
     return $dimensions;
   }

@@ -113,7 +113,7 @@ final class IntakeAttributionReceiptsTest extends KernelTestBase {
       $this->fail('Table mapping must be a SQL identifier.');
     }
     catch (\InvalidArgumentException) {
-      $this->assertTrue(TRUE);
+      // Mapping refused before any write.
     }
     foreach (['', 'receipt a', str_repeat('a', 129)] as $uuid) {
       try {
