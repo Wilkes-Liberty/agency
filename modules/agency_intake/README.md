@@ -41,6 +41,13 @@ newer claim or terminal result. It performs no transport or authorization.
 The caller retains source eligibility, quarantine, current policy, advisory
 locking and uncertain-delivery reconciliation. See [receipt storage](../../docs/OUTBOX_RECEIPTS.md).
 
+AttributionReceipts is an explicitly mapped SQL persistence adapter for
+write-once first-touch and page-context snapshots. The unique source UUID
+preserves the first insert; repeated captures never rewrite touch or content.
+`dimensions()` sanitizes host content-field maps and skips reserved keys.
+Provenance normalization, path resolution and node access stay host.
+See [attribution storage](../../docs/ATTRIBUTION_RECEIPTS.md).
+
 RequestDelivery owns the durable pending/final receipt and advisory-lock
 sequence for a mapped service request. The host supplies its existing
 key-value collection and lock prefix, fresh source/policy preparation, vendor
