@@ -172,6 +172,10 @@ final class ContactHistory {
 
   /**
    * Classifies the target population before the first write.
+   *
+   * Live FOR UPDATE reads; successive calls may disagree under contention.
+   *
+   * @phpstan-impure
    */
   private function state(ContactProjection $projection, string $tenantUuid): string {
     $expectedRoots = $foundRoots = $expectedCommerce = $foundCommerce = 0;

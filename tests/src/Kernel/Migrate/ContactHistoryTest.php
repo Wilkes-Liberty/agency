@@ -41,7 +41,8 @@ final class ContactHistoryTest extends MigrateKernelTestBase {
   ];
 
   /**
-   * Complete person/organization populations restore, retry and refuse together.
+   * Complete person/organization populations restore, retry and refuse
+   * together.
    */
   public function testPopulationCopy(): void {
     $this->installEntitySchema('agency_organization');
@@ -159,7 +160,12 @@ final class ContactHistoryTest extends MigrateKernelTestBase {
     $this->assertSame(0, (int) $database->select('agency_commercial_contact')->countQuery()->execute()->fetchField());
     $this->assertSame(0, (int) $database->select('agency_organization')->countQuery()->execute()->fetchField());
 
-    foreach (['evidence' => 'synthetic_contact_history_evidence_failed', 'child' => 'contact_history_transaction_changed', 'tamper' => 'contact_history_changed'] as $mode => $reason) {
+    $faultModes = [
+      'evidence' => 'synthetic_contact_history_evidence_failed',
+      'child' => 'contact_history_transaction_changed',
+      'tamper' => 'contact_history_changed',
+    ];
+    foreach ($faultModes as $mode => $reason) {
       $fault->mode = $mode;
       $fault->children = [];
       $this->refused(fn () => $history->restore($projection, $scope), $reason);
