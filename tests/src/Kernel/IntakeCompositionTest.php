@@ -9,8 +9,6 @@ use Drupal\agency_intake\IntakeComposition;
 use Drupal\agency_intake\IntakePrincipal;
 use Drupal\agency_intake\MappedIntakeOutbox;
 use Drupal\agency_intake\MappedIntakeTools;
-use Drupal\agency_intake\OutboxActions;
-use Drupal\agency_intake\OutboxReceipts;
 use Drupal\agency_intake\RequestDelivery;
 use Drupal\agency_intake\UnavailableIntakeOutbox;
 use Drupal\agency_intake\UnavailableIntakeTools;
@@ -120,8 +118,6 @@ final class IntakeCompositionTest extends KernelTestBase {
     $lock = $this->container->get('lock');
     $receipts = IntakeComposition::outboxReceipts($database, $time, 'intake_outbox');
     $actions = IntakeComposition::outboxActions($database, $receipts, $lock, $time, 'synthetic.outbox:');
-    $this->assertInstanceOf(OutboxReceipts::class, $receipts);
-    $this->assertInstanceOf(OutboxActions::class, $actions);
 
     $effects = 0;
     $outbox = new MappedIntakeOutbox(
@@ -188,7 +184,6 @@ final class IntakeCompositionTest extends KernelTestBase {
       new NullLogger(),
       'synthetic_delivery:',
     );
-    $this->assertInstanceOf(RequestDelivery::class, $delivery);
 
     $owner = new IntakePrincipal('tenant-a');
     try {
