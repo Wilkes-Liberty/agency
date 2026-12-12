@@ -40,12 +40,15 @@ final class ContactHistory {
    * rolls the population back together.
    */
   public function restore(ContactProjection $projection, array $scope): ContactProjection {
-    $boundary = $this->boundary();
+    // Require an enclosing caller transaction before opening the savepoint.
+    $this->boundary();
     $manager = $this->database->transactionManager();
     if (!$manager instanceof TransactionManagerBase) {
       throw new \LogicException('contact_history_transaction_required');
     }
     $transaction = $this->database->startTransaction('agency_contact_history_' . bin2hex(random_bytes(12)));
+    // Capture after the owned savepoint so nested work is not a false drift.
+    $boundary = $this->boundary();
     $scopeIds = array_keys(TransactionBoundary::stack($manager));
     try {
       ($this->assertCopy)($projection, $scope);
