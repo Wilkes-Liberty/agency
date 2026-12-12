@@ -38,9 +38,10 @@ use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
  * hasMappedUsers() and getLogoutRedirectResponse(), inside redirectLogout()
  * and before user_logout(), so the editor is still authenticated.
  *
+ * Reviewed OpenID Connect 3.0.0-alpha11 casts those account ids upstream.
  * Set OPENID_LOGOUT_DRUPAL_ROOT to a private Drupal root (the web directory)
  * to run this against a copy of openid_connect. CI leaves it unset and uses
- * the checkout, where composer-patches has already applied the cast.
+ * the reviewed install.
  *
  * @see \Drupal\openid_connect\Service\LogoutService::getMappedUsers()
  *

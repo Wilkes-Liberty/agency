@@ -14,9 +14,10 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
- * Live fingerprint stays stable on the reviewed Externalauth 2.0.15 writers.
+ * Live fingerprint stays stable on the reviewed binding writers.
  *
- * Findings live in docs/EXTERNALAUTH_2.0.15.md.
+ * Findings live in docs/EXTERNALAUTH_2.0.15.md and
+ * docs/OPENID_CONNECT_3.0.0-alpha11.md.
  *
  * @group agency_host
  *
@@ -65,22 +66,25 @@ final class BindingFingerprintTest extends KernelTestBase {
   }
 
   /**
-   * The reviewed 2.0.15 install still produces a stable, mapping-sensitive digest.
+   * The reviewed install still produces a stable, mapping-sensitive digest.
    */
   public function testFingerprintStableAcrossReviewedTwoOhWriters(): void {
     $this->assertTrue(InstalledVersions::isInstalled('drupal/externalauth'));
+    $this->assertTrue(InstalledVersions::isInstalled('drupal/openid_connect'));
     $this->assertSame('2.0.15', InstalledVersions::getReference('drupal/externalauth'));
-    $root = InstalledVersions::getInstallPath('drupal/externalauth');
+    $this->assertSame('3.0.0-alpha11', InstalledVersions::getReference('drupal/openid_connect'));
+    $roots = [
+      'drupal/externalauth' => InstalledVersions::getInstallPath('drupal/externalauth'),
+      'drupal/openid_connect' => InstalledVersions::getInstallPath('drupal/openid_connect'),
+    ];
     $writers = (new \ReflectionClass(BindingHistory::class))->getConstant('REVIEWED_WRITERS');
     $this->assertIsArray($writers);
     foreach ($writers as $row) {
       [$package, $file, $expected] = $row;
-      if ($package !== 'drupal/externalauth') {
-        continue;
-      }
-      $actual = hash_file('sha256', $root . '/' . $file);
+      $this->assertArrayHasKey($package, $roots);
+      $actual = hash_file('sha256', $roots[$package] . '/' . $file);
       $this->assertIsString($actual);
-      $this->assertTrue(hash_equals($expected, $actual), $file);
+      $this->assertTrue(hash_equals($expected, $actual), $package . ':' . $file);
     }
     $history = $this->history();
     $full = $history->fingerprint();
