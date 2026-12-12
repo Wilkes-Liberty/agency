@@ -15,6 +15,12 @@ use Drupal\agency_intake\Exception\IntakeRefusal;
 final class MappedIntakeOutbox implements IntakeOutboxInterface {
 
   /**
+   * Constructs a tenant-scoped mapped outbox hatch.
+   *
+   * @param \Drupal\agency_intake\OutboxReceipts $receipts
+   *   Qualified receipt storage for this mapping.
+   * @param \Drupal\agency_intake\OutboxActions $actions
+   *   Qualified action processor for this mapping.
    * @param \Closure(\Drupal\agency_intake\IntakePrincipal, string):(?array) $resolve
    *   Returns ['actions' => list<string>, 'fields' => array] or NULL when the
    *   opaque id is missing or not visible to this tenant.
