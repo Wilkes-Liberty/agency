@@ -52,6 +52,12 @@ outside an enclosing database transaction so its claim survives remote work.
 It does not replace the outbox's dispatch identity or create a second intent.
 There is no default service, vendor credential or authorization grant.
 
+DeliveryStatus reads that same mapped marker collection without loading
+submissions. It classifies absent, pending and delivered states, withholds
+non-key stored values, looks up exact external keys and lists a bounded
+pending set. Governed tools must not dump these operator fields by default.
+See [delivery status](../../docs/DELIVERY_STATUS.md).
+
 ## Capability planning
 
 See the [capability plan](../../docs/CAPABILITY_PLAN.md) for the complete domain
