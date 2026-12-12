@@ -60,6 +60,12 @@ address, contact, terms, instruments, financial totals, opportunities
 and entity dumps stay unread. Host GraphQL and Profile transport stay on
 the adapter until a later pin.
 
+`ClientProfileProjection` composes the portal `clientProfile` feed:
+company name, tier, account-manager label plus the commercial-account
+scalars. It is not `personProfile`. Forbidden invitation, opportunity,
+tax, pay-rail and payment-engine keys are stripped. Host GraphQL and
+OIDC stay on the adapter until a later pin.
+
 `PaymentReadPolicy` and `PaymentCollectionPolicy` evaluate host-supplied
 current buyer and billing facts for payment-read projections. They return
 only `allow`, `deny` or `unavailable`. They do not call Moneta, create

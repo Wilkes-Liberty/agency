@@ -21,13 +21,14 @@ projections only where a storage-free owner already ships.
 - File Gate, Field Guard and Audit Chain carry over. Close-date extension
   remains a Slice 2 G1 item, not a Slice 3 reopening.
 
-Do not invent a different split.
+Do not invent a different split. Do not reopen.
 
 ## Observed Agency owners (this package)
 
 | Host surface | Agency owner | Notes |
 | --- | --- | --- |
 | `chronicle_api` commercial-account scalars | `CommercialAccountProjection` | Host adapter wraps Agency allowlist. |
+| `chronicle_api` clientProfile feed composition | `ClientProfileProjection` | Composes company/tier/manager + commercial scalars; not person own-profile. |
 | `chronicle_api` client deliverables / invoices listing | `ClientDocumentListing` | Metadata only; pay rails absent. |
 | `chronicle_api` payment-read / collection decision | `PaymentReadPolicy`, `PaymentCollectionPolicy` | Storage-free ownership + billing evidence facts. Moneta execution stays separate. |
 | `chronicle_api` instruction-source capability | `InstructionSourcePolicy` | Dedicated consumer only. |
@@ -49,16 +50,20 @@ Do not invent a different split.
 
 ## Remaining gaps (not closed by this inventory)
 
-1. Host adapters still evaluate payment-read against local services until a
+1. Host `ClientProfile` GraphQL producer still builds the allowlist locally
+   until a reviewed Agency pin switches it to `ClientProfileProjection`
+   (same pattern as commercial-account scalars after agency#95).
+2. Host adapters still evaluate payment-read against local services until a
    reviewed Agency pin switches `chronicle_api` / `wl_api` wrappers (same
    pattern as commercial-account scalars after agency#95).
-2. Commercial-feed audiences and cutover timing remain open operator
-   decisions in [Time transfer](TIME_TRANSFER.md) §10 items 2 and 5.
-3. Client-membership durable representation (object vs policy-only) remains
+3. Commercial-feed audiences and cutover timing remain open operator
+   decisions in [Time transfer](TIME_TRANSFER.md) §10 items 2 and 5 —
+   do not invent.
+4. Client-membership durable representation (object vs policy-only) remains
    open in Time transfer §10 item 3; policy already ships.
-4. Recruiting `submitApplication` command service, posting publish/close
+5. Recruiting `submitApplication` command service, posting publish/close
    actions and ID-preserving copiers remain expand work after G1 items.
-5. PersonProfile / accountExists GraphQL residual authz stay host-cut in
+6. PersonProfile / accountExists GraphQL residual authz stay host-cut in
    TEST_PORT; Agency owns workforce read ports, not those GraphQL doors.
 
 ## Payment execution wall
@@ -68,3 +73,5 @@ Do not invent a different split.
 `Payment\MonetaResponse`, create obligations, prepare PaymentIntents or
 allocate receipts. Statement and time acceptance already refuse the
 payment-engine action token (`AgencyStatementPaymentBoundaryTest`).
+Client-profile and commercial-account feeds never call a payment engine.
+Moneta execution stays separate.

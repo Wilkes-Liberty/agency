@@ -538,6 +538,7 @@ jobs:
             AgencyClientMembershipPolicyTest.php
             AgencyTimeInputTest.php
             AgencyCommercialAccountProjectionTest.php
+            AgencyClientProfileProjectionTest.php
             AgencyClientDocumentListingTest.php
             AgencyInstructionSourcePolicyTest.php
             AgencyPaymentReadPolicyTest.php
@@ -586,6 +587,12 @@ jobs:
               "testMissingRecordIsEmpty",
               "testUnknownPaymentMethodIsNull",
               "testForbiddenRecordKeysDoNotPassThrough",
+              "testUnknownTierAndPaymentMethodsAreNull",
+              "testAllowlistedRecordMaps",
+              "testComposeKeepsIdentityAndStripsForbidden",
+              "testNonOkIdentityClearsFields",
+              "testProjectionOmitsPersonProfileAndPaymentEngine",
+              "testInvalidStatusIsRefused",
               "testMissingVisitorGroupIsRefused",
               "testNearMissGroupIsRefused",
               "testNonPortalClientIgnored",
