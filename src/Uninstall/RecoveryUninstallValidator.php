@@ -91,6 +91,7 @@ final class RecoveryUninstallValidator implements ModuleUninstallValidatorInterf
       'agency_workforce_receipt',
       'agency_workforce_outbox',
       'agency_workforce_invitation',
+      'agency_signed_document_mapping',
     ],
   ];
 

@@ -53,8 +53,8 @@ operator forms stay on the host.
 | `PersonnelAccessAuditTest` | cut | Host Field Guard adapter (`wl_personnel.auditor`). Audit Chain stays shared. |
 | `SignedDocumentFieldGuardTest` | cut | Host `field_guard.settings`, GraphQL denylist and recipe copy. |
 | `SignedDocumentRolePermissionsTest` | cut | Host `user.role.*` YAML including operator roles. Generic terminate/attach grants are policy flags. |
-| `SignedDocumentMutantKillTest` | cut | Host SQL compare-and-set mutants. Agency has no mapping table. |
-| `SignedDocumentMappingConstraintsTest` | cut | Host entity unique keys on `signed_document_mapping`. |
+| `SignedDocumentMutantKillTest` | cut | Host SQL compare-and-set mutants. Agency `SignedDocumentMappingCustodyTest` covers StateMachine against `agency_signed_document_mapping` without host entity authority. |
+| `SignedDocumentMappingConstraintsTest` | partial | Host entity unique keys remain on `signed_document_mapping`. Agency `SignedDocumentMappingCustodyTest` proves the same envelope/open-slot/idempotency constraints on `agency_signed_document_mapping` without authority cutover. |
 | `SignedDocumentStateMachineTest` | cut | Host SQL transitions. Generic lease, expiry and illegal edges are in `SignedDocumentPolicyTest`. |
 | `SignedDocumentAttachServiceTest` | partial | Envelope collision and permission denials added. Paragraphs, profile NDA dates and `field_user_type` stay on the host. |
 | `SignedDocumentOperatorFormTest` | cut | Host form CSRF and route ceremony. |

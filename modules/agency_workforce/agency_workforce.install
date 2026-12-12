@@ -68,6 +68,40 @@ function agency_workforce_schema(): array {
         'expire' => ['expire'],
       ],
     ],
+    'agency_signed_document_mapping' => [
+      'description' => 'Agency-owned signed-document mappings; unique envelope, open slot and retry key.',
+      'fields' => [
+        'id' => ['type' => 'serial', 'not null' => TRUE],
+        'uuid' => $id,
+        'envelope_ref' => ['type' => 'varchar_ascii', 'length' => 36, 'binary' => TRUE, 'not null' => TRUE],
+        'uid' => ['type' => 'int', 'size' => 'big', 'not null' => TRUE],
+        'document_kind' => ['type' => 'varchar_ascii', 'length' => 32, 'binary' => TRUE, 'not null' => TRUE],
+        'state' => ['type' => 'varchar_ascii', 'length' => 32, 'binary' => TRUE, 'not null' => TRUE],
+        'expires_at' => $time,
+        'open_slot' => ['type' => 'varchar_ascii', 'length' => 64, 'binary' => TRUE, 'not null' => FALSE],
+        'lease_until' => ['type' => 'int', 'size' => 'big', 'not null' => FALSE],
+        'lease_file_hash' => ['type' => 'varchar_ascii', 'length' => 64, 'binary' => TRUE, 'not null' => FALSE],
+        'file_sha256' => ['type' => 'varchar_ascii', 'length' => 64, 'binary' => TRUE, 'not null' => FALSE],
+        'signed_at' => ['type' => 'int', 'size' => 'big', 'not null' => FALSE],
+        'signer_count' => ['type' => 'int', 'not null' => FALSE],
+        'attach_on_verify' => ['type' => 'int', 'size' => 'tiny', 'not null' => TRUE, 'default' => 0],
+        'idempotency_key' => ['type' => 'varchar_ascii', 'length' => 64, 'binary' => TRUE, 'not null' => FALSE],
+        'created' => $time,
+        'changed' => $time,
+        'created_by' => ['type' => 'int', 'size' => 'big', 'not null' => FALSE],
+      ],
+      'primary key' => ['id'],
+      'unique keys' => [
+        'signed_document_envelope_ref' => ['envelope_ref'],
+        'signed_document_open_slot' => ['open_slot'],
+        'signed_document_idempotency' => ['idempotency_key'],
+        'signed_document_uuid' => ['uuid'],
+      ],
+      'indexes' => [
+        'signed_document_uid_kind' => ['uid', 'document_kind'],
+        'signed_document_state' => ['state'],
+      ],
+    ],
   ];
 }
 
@@ -93,4 +127,16 @@ function agency_workforce_update_10002(): void {
   }
   $definition = agency_workforce_schema()['agency_workforce_invitation'];
   $schema->createTable('agency_workforce_invitation', $definition);
+}
+
+/**
+ * Adds Agency-owned signed-document mapping storage.
+ */
+function agency_workforce_update_10003(): void {
+  $schema = \Drupal::database()->schema();
+  if ($schema->tableExists('agency_signed_document_mapping')) {
+    return;
+  }
+  $definition = agency_workforce_schema()['agency_signed_document_mapping'];
+  $schema->createTable('agency_signed_document_mapping', $definition);
 }
