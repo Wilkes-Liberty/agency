@@ -60,6 +60,12 @@ address, contact, terms, instruments, financial totals, opportunities
 and entity dumps stay unread. Host GraphQL and Profile transport stay on
 the adapter until a later pin.
 
+`PaymentReadPolicy` and `PaymentCollectionPolicy` evaluate host-supplied
+current buyer and billing facts for payment-read projections. They return
+only `allow`, `deny` or `unavailable`. They do not call Moneta, create
+obligations, prepare PaymentIntents or allocate receipts. GraphQL, OIDC,
+authmap, flood and audit stay on the host adapter until a later pin.
+
 `ClientMembershipPolicy` maps configured group paths to visitor roles,
 refuses missing groups and privileged accounts with reasons that are not
 `not_found`, never revokes a visitor role the claim no longer carries,

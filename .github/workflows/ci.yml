@@ -540,6 +540,7 @@ jobs:
             AgencyCommercialAccountProjectionTest.php
             AgencyClientDocumentListingTest.php
             AgencyInstructionSourcePolicyTest.php
+            AgencyPaymentReadPolicyTest.php
             AgencyMembershipAuditTest.php
             AgencyTimeCommandPolicyTest.php
             AgencyEngagementLineageMapTest.php
@@ -605,6 +606,16 @@ jobs:
               "testMixedGrantsAndForeignConsumerAreDenied",
               "testMissingAuditIsUnavailable",
               "testScopePermissionIsExact",
+              "testOwnerAllows",
+              "testForgedReferencesDeny",
+              "testBindingFailuresDeny",
+              "testPrivilegedAndInactiveDeny",
+              "testProfileFailuresDeny",
+              "testRegistryFailuresDeny",
+              "testInfrastructureIsUnavailable",
+              "testDelegatedRequiresBoundUid",
+              "testCollectionOwnershipWinsAndBillingIsExplicit",
+              "testReadPolicyOmitsPaymentExecution",
               "testBindRefusedIsMinimized",
               "testRolesReconciledIsMinimized",
               "testAnonymousWorkspaceIsNotFound",
@@ -1393,6 +1404,37 @@ jobs:
             }
             echo "Executed tests: $executed\n";
             if ($executed < 2) { exit(1); }
+          '
+      - name: Run agency_recruiting unit tests
+        working-directory: drupal
+        env:
+          SYMFONY_DEPRECATIONS_HELPER: disabled
+        run: |
+          recruiting="$PWD/web/modules/contrib/agency/modules/agency_recruiting/tests/src/Unit"
+          test -d "$recruiting"
+          vendor/bin/phpunit -c "$PWD/web/core/phpunit.xml.dist" \
+            --log-junit "$PWD/agency-recruiting-unit-junit.xml" \
+            "$recruiting/ResumeAccessPolicyTest.php"
+          # PHP expressions are intentionally passed literally to PHP.
+          # shellcheck disable=SC2016
+          php -r '
+            $xml = simplexml_load_file("agency-recruiting-unit-junit.xml");
+            if ($xml === false) { exit(1); }
+            $executed = [];
+            foreach ($xml->xpath("//testcase") as $case) {
+              if (isset($case->failure) || isset($case->error) || isset($case->skipped)) { exit(1); }
+              $executed[] = (string) $case["name"];
+            }
+            $required = [
+              "testClaimScopedAllow",
+              "testCrossApplicantDenies",
+              "testPublicUrlAndBytesDeny",
+              "testScanOutageIsUnavailable",
+              "testSubmitAcceptsFileGateUuidOnly",
+              "testPolicyOmitsWorkforceAndIntakeAuthority",
+            ];
+            if (array_diff($required, $executed)) { exit(1); }
+            echo "agency-recruiting-unit: " . count($executed) . " cases\n";
           '
       - name: Run agency_recruiting kernel tests
         working-directory: drupal
