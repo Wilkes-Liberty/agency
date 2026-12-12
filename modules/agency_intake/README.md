@@ -27,6 +27,10 @@ UncertainDelivery.
 Caller-facing replay of a consumed key is not_found. Generic form
 mechanics, mail copy, authored locale and notification language
 stay with the host. Payload JSON is stored as a long string.
+`SqlDispatchKeyStore` is an explicitly mapped SQL occupancy adapter for
+dispatch keys and intent digests. The default `agency_intake.dispatch_keys`
+hatch stays unavailable; Memory remains test-only. See
+[dispatch key store](../../docs/DISPATCH_KEY_STORE.md).
 
 QuarantineReceipts owns mapped receipt classification and atomic release into
 local action intent and required evidence. It installs no schema or service;
