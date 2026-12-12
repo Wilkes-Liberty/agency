@@ -48,6 +48,19 @@ collection and digest. This module does not register
 gain the new types through `agency_workforce_update_10001`. Enabling the
 types does not transfer workforce authority.
 
+## Invitation digest custody
+
+`agency_workforce_invitation` stores digest custody under the source
+identity `(collection, digest)`. Absolute expiry and serialized payload
+bytes are preserved; digests are never rehashed. The portable
+`InvitationDigestCustody` store and `InvitationDigestCopy` helper are
+available for host wiring and legacy row copy. Default ports remain
+unavailable: installing the module does not replace a host key/value
+adapter, flip workforce authority or enable dormant client-access
+modules. Populated custody rows block routine uninstall with the other
+workforce recovery tables. Existing sites receive the table through
+`agency_workforce_update_10002`.
+
 ## Own-profile read
 
 `agency_workforce.profile_reader` reads a display name by workforce Person
@@ -136,12 +149,13 @@ provides no destination or authority transition.
 
 ## Removal and retained records
 
-Routine uninstall refuses while invitation receipts or evidence intents remain,
-including delivered intents. Missing or unreadable recovery storage also refuses
-removal. Empty installations can be uninstalled normally. Before retiring a used
-installation, stop its writers and complete an explicit retention and recovery
-procedure; this module supplies no automatic purge. An uninstall refusal is not
-a substitute for backup, a restore rehearsal or a writer fence.
+Routine uninstall refuses while invitation receipts, digest custody rows or
+evidence intents remain, including delivered intents. Missing or unreadable
+recovery storage also refuses removal. Empty installations can be uninstalled
+normally. Before retiring a used installation, stop its writers and complete an
+explicit retention and recovery procedure; this module supplies no automatic
+purge. An uninstall refusal is not a substitute for backup, a restore rehearsal
+or a writer fence.
 
 ## Signed-document qualification
 

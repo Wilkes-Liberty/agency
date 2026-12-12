@@ -42,6 +42,7 @@ final class WorkforceEntityUpdateTest extends KernelTestBase {
       'agency_workforce_mutex',
       'agency_workforce_receipt',
       'agency_workforce_outbox',
+      'agency_workforce_invitation',
     ]);
     $database = $this->container->get('database');
     $updates = $this->container->get('entity.definition_update_manager');

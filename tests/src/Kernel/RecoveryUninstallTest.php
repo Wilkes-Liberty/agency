@@ -100,6 +100,7 @@ final class RecoveryUninstallTest extends KernelTestBase {
       'activity input receipt' => ['agency_commercial', 'agency_activity_request'],
       'invitation receipt' => ['agency_workforce', 'agency_workforce_receipt'],
       'invitation evidence' => ['agency_workforce', 'agency_workforce_outbox'],
+      'invitation digest custody' => ['agency_workforce', 'agency_workforce_invitation'],
       'shared identity reservations' => ['agency_migrate', 'agency_migrate_identity_reservation'],
       'migration lineage' => ['agency_migrate', 'agency_migrate_lineage'],
       'migration run' => ['agency_migrate', 'agency_migrate_run'],

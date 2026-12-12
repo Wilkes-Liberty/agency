@@ -104,6 +104,7 @@ final class WorkforceEntityRegistrationTest extends KernelTestBase {
       'agency_workforce_mutex',
       'agency_workforce_receipt',
       'agency_workforce_outbox',
+      'agency_workforce_invitation',
     ]);
     foreach (WorkforceTypes::ALL as $type) {
       $this->installEntitySchema($type);
@@ -135,6 +136,7 @@ final class WorkforceEntityRegistrationTest extends KernelTestBase {
       $this->assertTrue($this->container->get('database')->schema()->tableExists($type));
     }
     $this->assertArrayNotHasKey('agency_staff_invitation', $definitions);
+    $this->assertTrue($this->container->get('database')->schema()->tableExists('agency_workforce_invitation'));
     $this->assertTrue($this->container->get('database')->schema()->tableExists('agency_profile_evidence_revision'));
     $this->assertTrue($this->container->get('database')->schema()->tableExists('agency_staff_onboard_revision'));
     $this->assertTrue($this->container->get('database')->schema()->tableExists('agency_workforce_revision'));
