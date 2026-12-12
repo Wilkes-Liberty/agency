@@ -10,14 +10,16 @@ The unique submission/action pair and idempotency key preserve the first input;
 a repeated insert never changes its subject, actors or request type. A rollback
 of that source transaction also rolls back the intent.
 
-After commit, the coordinator loads current source eligibility and policy before
-claiming. `claim()` refuses an enclosing transaction, an unexpired lease or a
-stale state/attempt. Its returned snapshot contains the new attempt and must
-replace the pre-claim snapshot. `finish()` compares that exact state/attempt;
-false means the caller lost ownership and must not overwrite or retry the newer
-worker's outcome. Database failures throw. The coordinator retains transport
-idempotency and uncertain-delivery policy; a lease alone cannot make an external
-mail send safe to replay.
+After commit, `OutboxActions` loads current source eligibility and policy through
+a host prepare callback before claiming. `claim()` refuses an enclosing
+transaction, an unexpired lease or a stale state/attempt. Its returned snapshot
+contains the new attempt and must replace the pre-claim snapshot. `finish()`
+compares that exact state/attempt; false means the caller lost ownership and
+must not overwrite or retry the newer worker's outcome. Database failures throw.
+`OutboxActions` fences transport outcomes: succeeded submission, queued retry
+after definitive failure, dead terminal denial and pending_reconcile recovery
+after uncertain or interrupted work. A lease alone cannot make an external mail
+send safe to replay; vendor credentials stay on the host.
 
 The table preserves these existing columns:
 
@@ -44,3 +46,10 @@ expiry, stale completion, terminal exclusion, visible persistence failures and d
 They pass on Drupal 10.6 and 11.4 with PostgreSQL. Removing completion fencing
 makes both stale-outcome tests fail. All seven cases are required in each supported
 CI lane, including MySQL.
+
+`OutboxActions` adds coordinator proofs for submitted delivery without replay
+duplicates, definitive-failure retry, terminal denial without an effect,
+uncertain and interrupted recovery without a second effect, drain isolation,
+contended locks, future availability and prepare-null quarantine skips. Those
+cases are required alongside the receipt-storage suite. Host Webform presentation
+and JSM gateways remain adapters; this package still installs no outbox hatch.

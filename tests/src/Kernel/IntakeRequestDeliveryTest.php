@@ -112,4 +112,41 @@ final class IntakeRequestDeliveryTest extends KernelTestBase {
     $this->assertSame('CASE-2', $store->get('2'));
   }
 
+  /**
+   * Operator recovery clears only pending markers so one create can complete.
+   */
+  public function testRecoveredPendingAllowsSingleRetry(): void {
+    $store = (new KeyValueDatabaseFactory(new PhpSerialize(), $this->container->get('database')))->get('synthetic_delivery');
+    $worker = new RequestDelivery($store, $this->container->get('lock'), new NullLogger(), 'synthetic_delivery:');
+    $prepare = static fn () => ['subject' => 'A private request'];
+    $audit = static function (): void {};
+    $creates = 0;
+    try {
+      $worker->process('9', $prepare, static function () use (&$creates): string {
+        $creates++;
+        throw new UncertainRequestDelivery('Synthetic timeout.');
+      }, $audit);
+      $this->fail('Uncertain transport must retain the pending marker.');
+    }
+    catch (UncertainRequestDelivery) {
+      $this->assertSame(RequestDelivery::PENDING_MARKER, $store->get('9'));
+    }
+    $this->assertFalse($worker->recover('missing'));
+    $store->set('8', 'CASE-8');
+    $this->assertFalse($worker->recover('8'));
+    $this->assertSame('CASE-8', $store->get('8'));
+    $this->assertTrue($worker->recover('9'));
+    $this->assertFalse($store->has('9'));
+    $worker->process('9', $prepare, static function () use (&$creates): string {
+      $creates++;
+      return 'CASE-9';
+    }, $audit);
+    $worker->process('9', $prepare, static function () use (&$creates): string {
+      $creates++;
+      return 'CASE-DUPLICATE';
+    }, $audit);
+    $this->assertSame(2, $creates);
+    $this->assertSame('CASE-9', $store->get('9'));
+  }
+
 }
