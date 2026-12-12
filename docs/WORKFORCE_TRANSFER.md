@@ -589,7 +589,9 @@ This section keeps the narrative form.
    workflow both move to Agency in Slice 2. Remaining choices are G1
    items 5, 11 and 12 (placement confirmation, close-date extension,
    host-rendered body). Slice 3 does not reopen this split; see
-   [CRM transfer](CRM_TRANSFER.md) §10.6.
+   [CRM transfer](CRM_TRANSFER.md) §10.6. Claim-scoped résumé access and
+   submit UUID gates are storage-free `ResumeAccessPolicy` under
+   `agency_recruiting`; see [API gap inventory](API_MEMBERSHIP_RECRUITING_GAP.md).
 5. Client membership and eligibility policy: remain a later slice, or
    move after the Slice 2 threat-model review. The proposed later-slice
    design is [Time transfer](TIME_TRANSFER.md) (Slice 4); that document
