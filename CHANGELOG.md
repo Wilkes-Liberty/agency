@@ -6,6 +6,41 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha29] - 2026-12-12
+
+### Added
+- Add ContactHistory population copy for ID-preserving commercial contact and
+  Organization commerce restoration with empty-or-exact fencing, inverse proof
+  and retained lineage manifests.
+- Assigned storage-free clientProfile feed composition
+  (`ClientProfileProjection`) beside commercial-account scalars. Distinct
+  from personProfile; invitation, opportunity and payment-engine keys stay
+  absent.
+- Assigned storage-free payment-read and collection policies beside commercial
+  feeds, and claim-scoped résumé access qualification for recruiting. Moneta
+  execution stays separate; career applications remain Slice 2, not intake.
+- Own portable write-once intake attribution snapshots for mapped SQL storage,
+  keeping provenance normalization and page resolution as host adapters.
+- Own portable delivery-marker reads for mapped key-value collections, classifying
+  absent, pending, delivered and withheld values without loading submissions.
+- Own durable SQL dispatch-key occupancy and digest binding for mapped storage,
+  keeping the default hatch unavailable and Memory test-only.
+- Qualify host intake mappings before wiring outbox actions, request delivery and
+  governed tools, keeping Unavailable defaults closed until composition succeeds.
+- Own portable outbox action coordination and pending delivery recovery for
+  submitted, retried, failed and recovered intake intents without duplicate
+  effects. Host Webform presentation and JSM gateways remain adapters.
+- Agency-owned staff invitation digest custody keyed by collection and
+  digest, with failure-first copy/reconcile proofs and no authority cutover.
+
+### Changed
+- Coordinate scoped source-claim custody inside ContactHistory so contact
+  population copy fences roots, private commerce and claims together with a
+  shared inverse proof.
+- Move the reviewed OpenID Connect binding-writer pin to 3.0.0-alpha11 and
+  refresh BindingHistory writer hashes. Already-qualified alpha9 coverage must
+  be requalified.
+
 ## [1.0.0-alpha28] - 2026-12-11
 
 ### Added
