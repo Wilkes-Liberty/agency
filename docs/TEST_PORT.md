@@ -131,7 +131,7 @@ client-membership policy are already in flight on agency#95.
 | `ClientDeliverablesTest` | cut | Host GraphQL `clientDeliverables`. Payment engine stays shared. |
 | `ClientInvoicesTest` | cut | Host GraphQL `clientInvoices`. |
 | `ClientInvoicesResidualAuthzTest` | cut | Host GraphQL invoice residual authorization. |
-| `ClientProfileTest` | cut | Host GraphQL `clientProfile`. Do not merge with `personProfile`. |
+| `ClientProfileTest` | cut | Host GraphQL `clientProfile`. Do not merge with `personProfile`. Allowlist composition is `ClientProfileProjection`. |
 | `CommercialAccountResidualAuthzTest` | cut | Host GraphQL commercial-account residual authorization. |
 | `InstructionSourceAuthorityTest` | cut | Host GraphQL instruction-source authority. |
 | `InstructionSourceScopeConfigTest` | cut | Host GraphQL instruction-source scope config. |
