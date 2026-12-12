@@ -40,12 +40,12 @@ final class BindingHistory implements BindingHistoryInterface {
     [
       'drupal/openid_connect',
       'openid_connect.install',
-      '29c5cc805630aa882868cd9e0a284e8d391f0a4d81e33458f7973bc9e6a0bfb7',
+      'f84dbf4d2ab892234e42e3f2061f90e2c0f2ef92acfca1228d4df47583a6c076',
     ],
     [
       'drupal/openid_connect',
       'src/Entity/OpenIDConnectClientEntity.php',
-      'b856e68c823ed1ad248a4694ea0269f9993e5425df3e0268c6847629690cd532',
+      '2639548f069323aeeb4a701fe2d2aba649cbebfeec54d2453505612ef6618d20',
     ],
   ];
 
@@ -100,7 +100,7 @@ final class BindingHistory implements BindingHistoryInterface {
    */
   private function readFingerprint(bool $includeMappings, bool $beforeRetirement = FALSE): string {
     $versions = [];
-    foreach (['drupal/externalauth' => '2.0.15', 'drupal/openid_connect' => '3.0.0-alpha9'] as $package => $reviewed) {
+    foreach (['drupal/externalauth' => '2.0.15', 'drupal/openid_connect' => '3.0.0-alpha11'] as $package => $reviewed) {
       $actual = InstalledVersions::getReference($package);
       if ($actual !== $reviewed) {
         throw new IdentityDirectoryUnavailable('Binding writer dependency requires review.');

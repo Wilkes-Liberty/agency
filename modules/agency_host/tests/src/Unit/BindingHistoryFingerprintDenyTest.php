@@ -95,6 +95,20 @@ final class BindingHistoryFingerprintDenyTest extends UnitTestCase {
   }
 
   /**
+   * The previous OpenID Connect 3.0.0-alpha9 pin is no longer reviewed.
+   */
+  public function testPreviouslyReviewedOpenIdConnectReferenceIsRefused(): void {
+    $this->overrideInstalled(static function (array $data): array {
+      $data['versions']['drupal/openid_connect']['reference'] = '3.0.0-alpha9';
+      return $data;
+    });
+    $this->assertSame('3.0.0-alpha9', InstalledVersions::getReference('drupal/openid_connect'));
+    $this->expectException(IdentityDirectoryUnavailable::class);
+    $this->expectExceptionMessage('Binding writer dependency requires review.');
+    $this->history()->fingerprint();
+  }
+
+  /**
    * A writer whose bytes do not match REVIEWED_WRITERS cannot qualify.
    */
   public function testMismatchedWriterSourceIsRefused(): void {
