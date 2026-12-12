@@ -48,6 +48,8 @@ replaceable: merchant invoice creation and lifecycle belong to Agency, while
 payment execution and settlement remain engine responsibilities. The commercial
 [dispatch contract](INSTRUCTION_DISPATCH.md) accepts normalized outcomes; Moneta's
 wire translator is an explicit adapter, not the commercial domain model.
+Payment-read projections are assigned separately from execution; see the
+[API / membership / recruiting gap inventory](API_MEMBERSHIP_RECRUITING_GAP.md).
 
 Drupal's database and Entity API provide the initial storage environment. A shared database
 does not imply shared authorization. Installation topology and any multi-tenant support

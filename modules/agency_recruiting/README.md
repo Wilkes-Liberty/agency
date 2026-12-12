@@ -9,6 +9,13 @@ Posting close and application review stay later work. Public list and detail
 rendering stay with the host. Résumé bytes stay behind File Gate; the
 application row stores a File Gate UUID string only.
 
+`ResumeAccessPolicy` is storage-free claim-scoped access and submit-path
+qualification. It accepts File Gate UUIDs only, refuses inline bytes,
+data URIs, remote bodies and public URLs, and returns `unavailable` when
+scan or quarantine is not ready. Upload tokens and scan jobs stay on
+File Gate. Career applications remain Slice 2 recruiting records, not
+Slice 3 intake submissions (see [API gap inventory](../../docs/API_MEMBERSHIP_RECRUITING_GAP.md)).
+
 ## Record types
 
 | Ontology row | Machine name | States |

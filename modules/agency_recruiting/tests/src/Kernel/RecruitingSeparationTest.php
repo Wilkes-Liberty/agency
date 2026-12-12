@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\Tests\agency_recruiting\Kernel;
 
 use Drupal\agency_recruiting\Access\DenyAccess;
+use Drupal\agency_recruiting\Access\ResumeAccessPolicy;
 use Drupal\agency_recruiting\Entity\Application;
 use Drupal\agency_recruiting\Entity\CareerPosting;
 use Drupal\agency_recruiting\Plugin\Validation\Constraint\PublishedCloseDateConstraint;
@@ -84,6 +85,7 @@ final class RecruitingSeparationTest extends RecruitingKernelTestBase {
       CareerPosting::class,
       Application::class,
       DenyAccess::class,
+      ResumeAccessPolicy::class,
       IdentityPreservingStorage::class,
       PublishedCloseDateConstraint::class,
       PublishedCloseDateConstraintValidator::class,
