@@ -70,6 +70,10 @@ final class RecoveryUninstallTest extends KernelTestBase {
     if ($table === 'agency_billing_review') {
       $row['decision'] = 'deny';
     }
+    if ($table === 'agency_personnel_grant') {
+      // Origin stores baseline, legacy, or agency. The placeholder is longer.
+      $row['origin'] = 'agency';
+    }
     $database->insert($table)->fields($row)->execute();
     $before = $database->select($table, 'r')->fields('r')->execute()->fetchAll();
     try {

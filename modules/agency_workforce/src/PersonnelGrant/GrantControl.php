@@ -11,7 +11,8 @@ use Drupal\Component\Uuid\Uuid;
  * Reviewed coordinates for Agency-owned workforce grant ledger custody.
  *
  * File Gate remains the mint/redeem/revoke authority. These constants qualify
- * ledger rows without transferring host grant writers or enabling client-access.
+ * ledger rows without transferring host grant writers or enabling
+ * client-access.
  *
  * @internal
  */
@@ -32,12 +33,14 @@ final class GrantControl {
   public const MAX_DECISION_BYTES = 524288;
 
   /**
-   * Portable File Gate kill-margin seconds used only for evidence parity checks.
+   * Portable File Gate kill-margin seconds used only for evidence parity
+   * checks.
    */
   public const KILL_MARGIN = 86400;
 
   /**
-   * Portable expiry ceiling; native File Gate store limits remain authoritative.
+   * Portable expiry ceiling; native File Gate store limits remain
+   * authoritative.
    */
   public const MAX_EXPIRES_AT = 4102444800;
 

@@ -195,7 +195,8 @@ function agency_workforce_update_10003(): void {
 }
 
 /**
- * Adds Agency-owned personnel grant ledger storage without transferring authority.
+ * Adds Agency-owned personnel grant ledger storage without transferring
+ * authority.
  */
 function agency_workforce_update_10004(): void {
   $schema = \Drupal::database()->schema();
