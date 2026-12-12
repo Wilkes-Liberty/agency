@@ -42,8 +42,14 @@ the original submission/action and actor metadata, joins receipt transactions,
 claims only due work outside an enclosing transaction, and compares the observed
 state plus attempt when recording an outcome. A late worker cannot overwrite a
 newer claim or terminal result. It performs no transport or authorization.
-The caller retains source eligibility, quarantine, current policy, advisory
-locking and uncertain-delivery reconciliation. See [receipt storage](../../docs/OUTBOX_RECEIPTS.md).
+See [receipt storage](../../docs/OUTBOX_RECEIPTS.md).
+
+OutboxActions is the portable coordinator over that store. It acquires the
+host lock prefix, lets prepare skip or finish without an effect, claims due
+work, runs a host effect, and fences succeeded, queued retry, dead and
+pending_reconcile outcomes. Drain isolates one action's persistence failure
+from others. Source eligibility, quarantine, current policy, vendor transport
+and credentials stay host adapters. There is no default service.
 
 AttributionReceipts is an explicitly mapped SQL persistence adapter for
 write-once first-touch and page-context snapshots. The unique source UUID
@@ -57,11 +63,14 @@ sequence for a mapped service request. The host supplies its existing
 key-value collection and lock prefix, fresh source/policy preparation, vendor
 creation and evidence callbacks. An uncertain transport outcome or a local
 failure after remote creation retains the receipt for reconciliation; a
-definitive rejection releases it for retry. Existing pending or final receipts
-never call create again, even after the advisory lease expires. Run this worker
-outside an enclosing database transaction so its claim survives remote work.
-It does not replace the outbox's dispatch identity or create a second intent.
-There is no default service, vendor credential or authorization grant.
+definitive rejection releases it for retry. `recover()` clears only a pending
+marker after host reconciliation confirms no remote create; final receipts
+stay. Existing pending or final receipts never call create again, even after
+the advisory lease expires. Run this worker outside an enclosing database
+transaction so its claim survives remote work. It does not replace the
+outbox's dispatch identity or create a second intent. See
+[request delivery](../../docs/REQUEST_DELIVERY.md). There is no default
+service, vendor credential or authorization grant.
 
 DeliveryStatus reads that same mapped marker collection without loading
 submissions. It classifies absent, pending and delivered states, withholds

@@ -16,7 +16,8 @@ use Psr\Log\LoggerInterface;
  * The host supplies a durable collection, its existing lock namespace, current
  * source/policy preparation, vendor transport and required evidence. Invoke
  * outside a database transaction: the pending receipt must survive remote work.
- * This internal worker grants no permission and registers no runtime service.
+ * Use recover() only after reconciliation confirms no remote create. This
+ * internal worker grants no permission and registers no runtime service.
  */
 final class RequestDelivery {
 
@@ -85,6 +86,29 @@ final class RequestDelivery {
         $evidence('intake.failed', [], NULL);
         throw $error;
       }
+    }
+    finally {
+      $this->lock->release($lockId);
+    }
+  }
+
+  /**
+   * Clears a pending marker after reconciliation confirms no remote create.
+   *
+   * Refuses absent keys and final receipts so a delivered identifier cannot be
+   * erased into a second create. Contended leases return false without change.
+   */
+  public function recover(string $key): bool {
+    $lockId = $this->lockPrefix . $key;
+    if (!$this->lock->acquire($lockId, 60)) {
+      return FALSE;
+    }
+    try {
+      if ($this->delivery->get($key) !== self::PENDING_MARKER) {
+        return FALSE;
+      }
+      $this->delivery->delete($key);
+      return TRUE;
     }
     finally {
       $this->lock->release($lockId);
