@@ -98,13 +98,21 @@ final class InvitationDigestCustody implements InvitationStoreInterface {
       return 0;
     }
     // Bind original payload bytes as a LOB so PostgreSQL does not treat NUL
-    // bytes as text. MySQL accepts the same placeholder.
+    // bytes as text. MySQL accepts the same placeholder. Drivers expose the
+    // client statement beyond StatementInterface; refuse unknown wrappers.
     $statement = $this->database->prepareStatement(
       'DELETE FROM {' . self::TABLE . '} WHERE [collection] = :collection AND [digest] = :digest AND [expire] = :expires AND [value] = :payload',
       [],
       TRUE,
     );
-    $client = $statement->getClientStatement();
+    $clientGetter = [$statement, 'getClientStatement'];
+    if (!is_callable($clientGetter)) {
+      throw new InvitationRefusal('configuration');
+    }
+    $client = $clientGetter();
+    if (!$client instanceof \PDOStatement) {
+      throw new InvitationRefusal('configuration');
+    }
     $client->bindValue(':collection', $record->collection);
     $client->bindValue(':digest', $record->digest);
     $client->bindValue(':expires', $record->expires, \PDO::PARAM_INT);
@@ -148,19 +156,24 @@ final class InvitationDigestCustody implements InvitationStoreInterface {
     if ($row === FALSE) {
       return NULL;
     }
-    if (is_resource($row['value'])) {
-      $row['value'] = stream_get_contents($row['value']);
+    $value = $row['value'];
+    if (is_resource($value)) {
+      $value = stream_get_contents($value);
     }
-    if (!is_string($row['value']) || $row['value'] === '') {
+    if (!is_string($value) || $value === '') {
       throw new InvitationRefusal('invalid_invitation');
     }
-    $row['expire'] = (int) $row['expire'];
-    return $row;
+    return [
+      'value' => $value,
+      'expire' => (int) $row['expire'],
+    ];
   }
 
   /**
    * Versions cover original payload bytes and absolute expiry together.
    *
+   * @param string $digest
+   *   Exact digest identity for the stored invitation.
    * @param array{value: string, expire: int} $row
    *   Exact stored bytes and expiry.
    */

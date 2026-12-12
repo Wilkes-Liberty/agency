@@ -43,6 +43,7 @@ final class InvitationDigestCustodyTest extends KernelTestBase {
       'agency_workforce_receipt',
       'agency_workforce_outbox',
       'agency_workforce_invitation',
+      'agency_signed_document_mapping',
     ]);
   }
 
@@ -183,8 +184,9 @@ final class InvitationDigestCustodyTest extends KernelTestBase {
     $copy->reconcile($legacy);
     $store = $this->store();
     $loaded = $store->lookupDigest(self::DIGEST);
-    $this->assertSame('legacy@example.test', $loaded?->contact);
-    $this->assertSame(1_800_000_100, $loaded?->expires);
+    $this->assertInstanceOf(InvitationRecord::class, $loaded);
+    $this->assertSame('legacy@example.test', $loaded->contact);
+    $this->assertSame(1_800_000_100, $loaded->expires);
     try {
       $this->inTransaction(function () use ($copy, $legacy): void {
         $copy->copyLegacyRow($legacy);
