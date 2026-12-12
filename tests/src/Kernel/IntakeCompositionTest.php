@@ -178,7 +178,8 @@ final class IntakeCompositionTest extends KernelTestBase {
       ->get('synthetic_delivery');
     $tools = IntakeComposition::tools($store);
     $this->assertInstanceOf(MappedIntakeTools::class, $tools);
-    $delivery = IntakeComposition::requestDelivery(
+    // Qualified delivery must construct without throwing.
+    IntakeComposition::requestDelivery(
       $store,
       $this->container->get('lock'),
       new NullLogger(),
