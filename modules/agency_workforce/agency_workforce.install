@@ -55,6 +55,19 @@ function agency_workforce_schema(): array {
       'unique keys' => ['event_id' => ['id']],
       'indexes' => ['pending' => ['delivered', 'sequence']],
     ],
+    'agency_workforce_invitation' => [
+      'description' => 'Agency-owned staff invitation digests; identity is collection plus digest.',
+      'fields' => [
+        'collection' => ['type' => 'varchar_ascii', 'length' => 128, 'binary' => TRUE, 'not null' => TRUE],
+        'digest' => ['type' => 'varchar_ascii', 'length' => 64, 'binary' => TRUE, 'not null' => TRUE],
+        'value' => ['type' => 'blob', 'size' => 'normal', 'not null' => TRUE],
+        'expire' => $time,
+      ],
+      'primary key' => ['collection', 'digest'],
+      'indexes' => [
+        'expire' => ['expire'],
+      ],
+    ],
   ];
 }
 
@@ -68,4 +81,16 @@ function agency_workforce_update_10001(): void {
       $updates->installEntityType(\Drupal::entityTypeManager()->getDefinition($type));
     }
   }
+}
+
+/**
+ * Adds Agency-owned invitation digest custody without transferring authority.
+ */
+function agency_workforce_update_10002(): void {
+  $schema = \Drupal::database()->schema();
+  if ($schema->tableExists('agency_workforce_invitation')) {
+    return;
+  }
+  $definition = agency_workforce_schema()['agency_workforce_invitation'];
+  $schema->createTable('agency_workforce_invitation', $definition);
 }

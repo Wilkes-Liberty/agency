@@ -107,13 +107,21 @@ existing key/value collection remains authoritative. This avoids manufacturing
 an entity migration merely to extract the workflow. It does not make the entire
 workforce domain Agency-authoritative or complete personnel/profile migration.
 
-A later invitation storage migration needs a dedicated adapter. Its source
-identity is `(collection, digest)`: it has no original integer ID, UUID, revision
-history or reliable creation timestamp. Preserve that identity in durable lineage
-and explicitly assign new target identifiers. The entity ID-preservation rule
+Observed: `agency_workforce_invitation` now holds Agency-owned digest custody
+keyed by `(collection, digest)`. `InvitationDigestCustody` implements the store
+contract against that table. `InvitationDigestCopy` copies a legacy snapshot
+byte-for-byte (digest, serialized payload, absolute expiry) and reconciles the
+same fields. Default service ports still refuse; host adapters remain the
+installed writers until a reviewed storage-authority switch. Enabling the table
+does not enable `chronicle_client_access` and does not invent person, principal,
+relationship or consumed/revoked history the old store deleted.
+
+A later invitation storage authority switch still needs a dedicated host
+adapter fence. Source identity remains `(collection, digest)`: it has no
+original integer ID, UUID, revision history or reliable creation timestamp.
+Preserve that identity in durable lineage. The entity ID-preservation rule
 continues to apply to actual entity sources; it cannot fabricate identifiers for
-this source. Do not invent person, principal or relationship references, or
-historical consumed/revoked records that the old store deleted.
+this source.
 
 Fence every issuer and consumer, copy current records, reconcile digest/payload/
 expiry and switch storage authority atomically. An Agency lookup miss must never
