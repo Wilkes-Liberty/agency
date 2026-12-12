@@ -8,6 +8,7 @@ use Drupal\agency_intake\Exception\UncertainRequestDelivery;
 use Drupal\agency_intake\OutboxActions;
 use Drupal\agency_intake\OutboxReceipts;
 use Drupal\Component\Datetime\TimeInterface;
+use Drupal\Core\Lock\LockBackendInterface;
 use Drupal\Core\Database\Connection;
 use Drupal\KernelTests\KernelTestBase;
 use PHPUnit\Framework\Attributes\Group;
@@ -262,13 +263,21 @@ final class IntakeOutboxActionsTest extends KernelTestBase {
     $this->container->get('database')->update('intake_outbox')
       ->fields(['available' => 0])
       ->condition('submission_uuid', 'receipt-a')->condition('action', 'deliver')->execute();
-    $this->assertTrue($this->container->get('lock')->acquire('synthetic.outbox:receipt-a:deliver', 120));
-    $this->actions->process('receipt-a', 'deliver', static fn () => ['payload' => TRUE],
+    // Same-request DatabaseLockBackend re-acquires; simulate a foreign holder.
+    $busy = $this->createMock(LockBackendInterface::class);
+    $busy->method('acquire')->willReturn(FALSE);
+    $contended = new OutboxActions(
+      $this->container->get('database'),
+      $this->receipts,
+      $busy,
+      $this->clock(),
+      'synthetic.outbox:',
+    );
+    $contended->process('receipt-a', 'deliver', static fn () => ['payload' => TRUE],
       static function () use (&$effects): array {
         $effects++;
         return ['state' => 'succeeded'];
       });
-    $this->container->get('lock')->release('synthetic.outbox:receipt-a:deliver');
     $this->assertSame(0, $effects);
     $this->assertSame('queued', $this->receipts->load('receipt-a', 'deliver')->state);
   }
