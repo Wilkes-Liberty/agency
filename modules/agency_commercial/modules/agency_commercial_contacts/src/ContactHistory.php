@@ -12,12 +12,13 @@ use Drupal\Core\Database\Connection;
 use Drupal\Core\Database\Transaction\TransactionManagerBase;
 
 /**
- * Copies one complete preflighted contact population with commerce history.
+ * Copies one complete preflighted contact population with commerce and claims.
  *
- * Roots and private Organization commerce rows must be empty or an exact prior
- * copy. Partial occupancy refuses before any write. Claims, verified account
- * maps, lineage persistence and ordinary writers remain caller-owned.
- * Possession of a projection or this helper grants no migration authority.
+ * Roots, private Organization commerce rows and scoped source claims must be
+ * empty or an exact prior copy together. Partial occupancy across those stores
+ * refuses before any write. Verified account maps, lineage persistence and
+ * ordinary writers remain caller-owned. Possession of a projection or this
+ * helper grants no migration authority.
  *
  * @internal
  */
@@ -28,6 +29,7 @@ final class ContactHistory {
     private readonly ContactRootRestorer $restorer,
     private readonly OrganizationCommerceHistory $commerce,
     private readonly ContactRootProjection $reader,
+    private readonly SourceClaimHistory $claims,
     private readonly \Closure $assertCopy,
     private readonly \Closure $recordEvidence,
   ) {}
@@ -35,9 +37,9 @@ final class ContactHistory {
   /**
    * Restores the complete population inside the enclosing copier transaction.
    *
-   * Exact retries write no population evidence. Required evidence and root
-   * writes share this nested savepoint; callback drift or a lost transaction
-   * rolls the population back together.
+   * Exact retries write no population evidence. Required evidence and root,
+   * commerce and claim writes share this nested savepoint; callback drift or a
+   * lost transaction rolls the population back together.
    */
   public function restore(ContactProjection $projection, array $scope): ContactProjection {
     // Require an enclosing caller transaction before opening the savepoint.
@@ -57,7 +59,8 @@ final class ContactHistory {
       ($this->assertCopy)($projection, $scope);
       $boundary();
       $tenantUuid = $scope['tenant_uuid'];
-      $state = $this->state($projection, $tenantUuid);
+      $envelope = $projection->inverse();
+      $state = $this->populationState($projection, $scope, $tenantUuid);
       $boundary();
       ($this->assertCopy)($projection, $scope);
       $boundary();
@@ -75,6 +78,10 @@ final class ContactHistory {
             }
           }
         }
+        if ($this->claims->restore($scope, $envelope['claims']) > 0) {
+          $wrote = TRUE;
+        }
+        $boundary();
         if ($wrote) {
           ($this->recordEvidence)($projection, $scope);
           $boundary();
@@ -93,6 +100,10 @@ final class ContactHistory {
             }
           }
         }
+        if ($this->claims->restore($scope, $envelope['claims']) > 0) {
+          throw new \LogicException('contact_history_changed');
+        }
+        $boundary();
       }
       ($this->assertCopy)($projection, $scope);
       $boundary();
@@ -101,7 +112,7 @@ final class ContactHistory {
         throw new \LogicException('contact_history_changed');
       }
       $boundary();
-      if ($this->state($projection, $tenantUuid) !== 'exact') {
+      if ($this->populationState($projection, $scope, $tenantUuid) !== 'exact') {
         throw new \LogicException('contact_history_changed');
       }
       TransactionScope::commit($transaction);
@@ -122,7 +133,7 @@ final class ContactHistory {
   }
 
   /**
-   * Reconstructs every root from locked SQL under a separate read guard.
+   * Reconstructs every root and claim from locked SQL under a read guard.
    *
    * The enclosing caller must roll back its root transaction on any failure.
    */
@@ -131,7 +142,7 @@ final class ContactHistory {
     $assertRead();
     $boundary();
     $this->assertScope($scope, $projection);
-    if ($this->state($projection, $scope['tenant_uuid']) !== 'exact') {
+    if ($this->populationState($projection, $scope, $scope['tenant_uuid']) !== 'exact') {
       throw new \LogicException('contact_history_changed');
     }
     $boundary();
@@ -141,7 +152,7 @@ final class ContactHistory {
     }
     $assertRead();
     $boundary();
-    if ($this->state($projection, $scope['tenant_uuid']) !== 'exact'
+    if ($this->populationState($projection, $scope, $scope['tenant_uuid']) !== 'exact'
       || $this->readProjection($projection, $scope)->inverse() !== $projection->inverse()) {
       throw new \LogicException('contact_history_changed');
     }
@@ -164,7 +175,7 @@ final class ContactHistory {
   }
 
   /**
-   * Reads actual native values while preserving the projection's claim map.
+   * Reads actual native roots and claims while preserving verified user maps.
    */
   private function readProjection(ContactProjection $projection, array $scope): ContactProjection {
     $envelope = $projection->inverse();
@@ -172,17 +183,74 @@ final class ContactHistory {
     foreach ($projection->records() as $uuid => $root) {
       $roots[$uuid] = $this->reader->read($root, $scope['tenant_uuid']);
     }
-    return new ContactProjection($envelope['host'], $envelope['tenant'], $roots, $envelope['users'], $envelope['claims']);
+    return new ContactProjection(
+      $envelope['host'],
+      $envelope['tenant'],
+      $roots,
+      $envelope['users'],
+      $this->claims->read($scope),
+    );
   }
 
   /**
-   * Classifies the target population before the first write.
+   * Classifies joint root, commerce and claim occupancy before the first write.
    *
    * Live FOR UPDATE reads; successive calls may disagree under contention.
    *
    * @phpstan-impure
    */
-  private function state(ContactProjection $projection, string $tenantUuid): string {
+  private function populationState(ContactProjection $projection, array $scope, string $tenantUuid): string {
+    $rootState = $this->rootState($projection, $tenantUuid);
+    $expectedClaims = $projection->inverse()['claims'];
+    if (!array_is_list($expectedClaims)) {
+      throw new \LogicException('contact_history_projection_invalid');
+    }
+    $foundClaims = $this->claimCount($scope);
+    if ($rootState === 'empty') {
+      if ($foundClaims > 0) {
+        throw new \LogicException('contact_history_conflict');
+      }
+      return 'empty';
+    }
+    if ($expectedClaims === []) {
+      if ($foundClaims > 0) {
+        throw new \LogicException('contact_history_conflict');
+      }
+      return 'exact';
+    }
+    if ($foundClaims === 0 || $foundClaims !== count($expectedClaims)) {
+      throw new \LogicException('contact_history_conflict');
+    }
+    return 'exact';
+  }
+
+  /**
+   * Counts scoped claim rows without interpreting claim text.
+   *
+   * Live FOR UPDATE reads; successive calls may disagree under contention.
+   *
+   * @phpstan-impure
+   */
+  private function claimCount(array $scope): int {
+    $scopeHash = hash('sha256', json_encode([
+      $scope['host'],
+      $scope['tenant'],
+      $scope['tenant_uuid'],
+    ], JSON_THROW_ON_ERROR));
+    $query = $this->database->select('agency_contact_source_claim', 'c')
+      ->condition('scope_hash', $scopeHash);
+    $query->forUpdate();
+    return (int) $query->countQuery()->execute()->fetchField();
+  }
+
+  /**
+   * Classifies root and commerce occupancy before the first write.
+   *
+   * Live FOR UPDATE reads; successive calls may disagree under contention.
+   *
+   * @phpstan-impure
+   */
+  private function rootState(ContactProjection $projection, string $tenantUuid): string {
     $expectedRoots = $foundRoots = $expectedCommerce = $foundCommerce = 0;
     foreach ($projection->records() as $root) {
       if (!is_array($root) || !is_int($root['id'] ?? NULL) || $root['id'] < 1
