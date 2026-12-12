@@ -51,7 +51,7 @@ final class InvitationDigestCopy {
       || !is_int($expire) || $expire <= 0) {
       throw new InvitationRefusal('invalid_invitation');
     }
-    // Refuse a digest that was hashed again: hex of a digest is 128 chars and
+    // Refuse a non-canonical key: hex-encoding a digest yields 128 chars and
     // already fails the 64-char check above. Also refuse payload that is not
     // the known invitation shape so a copied digest cannot invent authority.
     $payload = unserialize($value, ['allowed_classes' => FALSE]);

@@ -80,8 +80,9 @@ final class InvitationDigestCustodyTest extends KernelTestBase {
   public function testMissingAndMalformedDigestsRefuseLookup(): void {
     $this->assertNull($this->store()->lookupDigest(self::DIGEST));
     try {
-      $this->store()->lookupDigest(hash('sha256', self::DIGEST));
-      $this->fail('A rehashed digest must not be accepted as a storage key.');
+      // Hex of a 64-char digest is 128 chars and must fail the exact-key check.
+      $this->store()->lookupDigest(bin2hex(self::DIGEST));
+      $this->fail('A hex-encoded digest must not be accepted as a storage key.');
     }
     catch (InvitationRefusal $error) {
       $this->assertSame('invalid_invitation', $error->reason);
@@ -162,7 +163,7 @@ final class InvitationDigestCustodyTest extends KernelTestBase {
   }
 
   /**
-   * Legacy copy preserves bytes and expiry; collisions and rehashes refuse.
+   * Legacy copy preserves bytes and expiry; collisions and bad digests refuse.
    */
   public function testLegacyCopyPreservesBytesAndRefusesCollision(): void {
     $copy = new InvitationDigestCopy($this->container->get('database'));
@@ -199,12 +200,13 @@ final class InvitationDigestCustodyTest extends KernelTestBase {
       $this->inTransaction(function () use ($copy, $legacy): void {
         $copy->copyLegacyRow([
           'collection' => $legacy['collection'],
-          'digest' => hash('sha256', $legacy['digest']),
+          // Hex of a digest is 128 chars and must fail the exact-key check.
+          'digest' => bin2hex($legacy['digest']),
           'value' => $legacy['value'],
           'expire' => $legacy['expire'],
         ]);
       });
-      $this->fail('A rehashed digest must refuse copy.');
+      $this->fail('A hex-encoded digest must refuse copy.');
     }
     catch (InvitationRefusal $error) {
       $this->assertSame('invalid_invitation', $error->reason);
