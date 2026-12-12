@@ -241,7 +241,8 @@ final class IntakeOutboxActionsTest extends KernelTestBase {
   }
 
   /**
-   * Contended locks and future availability leave the original attempt untouched.
+   * Contended locks and future availability leave the original attempt
+   * untouched.
    */
   public function testLockAndAvailabilityRefusePrematureWork(): void {
     $this->receipts->record($this->intent('deliver'));

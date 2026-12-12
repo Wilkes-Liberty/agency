@@ -138,6 +138,8 @@ final class OutboxActions {
   /**
    * Persists a bounded outcome against the observed attempt.
    *
+   * @param object $row
+   *   Claimed or loaded outbox receipt passed to OutboxReceipts::finish().
    * @param array{state: string, result: string, error: string} $decision
    *   Finish fields. State must be an OutboxReceipts outcome.
    */
