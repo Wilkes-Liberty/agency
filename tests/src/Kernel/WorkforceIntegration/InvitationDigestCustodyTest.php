@@ -212,7 +212,8 @@ final class InvitationDigestCustodyTest extends KernelTestBase {
       $this->assertSame('invalid_invitation', $error->reason);
     }
     try {
-      $copy->reconcile($legacy + ['expire' => 1]);
+      // array_merge overlays expire; array + would keep the left-hand value.
+      $copy->reconcile(array_merge($legacy, ['expire' => 1]));
       $this->fail('Changed expiry must fail reconciliation.');
     }
     catch (InvitationRefusal $error) {
