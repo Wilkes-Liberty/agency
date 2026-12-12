@@ -43,6 +43,7 @@ final class WorkforceEntityUpdateTest extends KernelTestBase {
       'agency_workforce_receipt',
       'agency_workforce_outbox',
       'agency_workforce_invitation',
+      'agency_signed_document_mapping',
     ]);
     $database = $this->container->get('database');
     $updates = $this->container->get('entity.definition_update_manager');
@@ -75,6 +76,27 @@ final class WorkforceEntityUpdateTest extends KernelTestBase {
     $loaded = $storage->load($record->id());
     $this->assertInstanceOf(ProfileEvidence::class, $loaded);
     $this->assertSame('Synthetic Worker', $loaded->get('display_name')->value);
+  }
+
+  /**
+   * Existing sites gain signed-document mapping storage without authority cutover.
+   */
+  public function testUpdatePathInstallsSignedDocumentMapping(): void {
+    $this->installEntitySchema('user');
+    $this->installSchema('user', ['users_data']);
+    $this->installSchema('agency_workforce', [
+      'agency_workforce_mutex',
+      'agency_workforce_receipt',
+      'agency_workforce_outbox',
+      'agency_workforce_invitation',
+    ]);
+    $schema = $this->container->get('database')->schema();
+    $this->assertFalse($schema->tableExists('agency_signed_document_mapping'));
+    $this->container->get('module_handler')->loadInclude('agency_workforce', 'install');
+    agency_workforce_update_10003();
+    $this->assertTrue($schema->tableExists('agency_signed_document_mapping'));
+    agency_workforce_update_10003();
+    $this->assertTrue($schema->tableExists('agency_signed_document_mapping'));
   }
 
 }

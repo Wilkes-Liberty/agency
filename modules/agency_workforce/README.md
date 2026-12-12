@@ -157,6 +157,19 @@ explicit retention and recovery procedure; this module supplies no automatic
 purge. An uninstall refusal is not a substitute for backup, a restore rehearsal
 or a writer fence.
 
+## Signed-document mapping custody
+
+`agency_signed_document_mapping` stores Agency-owned mapping rows with unique
+envelope, open-slot and idempotency constraints. `MappingCustody` inserts
+pending rows and releases an open slot after a terminal transition.
+`StateMachine` can operate on this table by name. Host entity routes, forms,
+provider clients and the installed `signed_document_mapping` table remain
+separate until a reviewed authority switch. Enabling the Agency table does
+not transfer mapping authority or enable dormant client-access modules.
+Existing sites receive the table through `agency_workforce_update_10003`.
+Populated mapping rows block routine uninstall with other workforce recovery
+tables.
+
 ## Signed-document qualification
 
 The internal signed-document policy consumes evidence from a trusted host
