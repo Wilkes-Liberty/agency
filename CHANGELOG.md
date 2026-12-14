@@ -6,6 +6,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha30] - 2026-12-14
+
+### Added
+- Agency-owned personnel grant ledger storage for enrollment, coordinates,
+  terminal kills and disposition receipts, without transferring File Gate
+  mint authority or enabling client-access.
+- Agency-owned signed-document mapping storage with unique envelope, open-slot
+  and idempotency constraints, without transferring host mapping authority.
+
+### Changed
+- Require Drupal 11.4 or later and PHP 8.3 or later. Drupal 10.6 and 11.3 reached
+  end of life on 2026-12-11, and current security advisories block installing
+  Drupal 10.6. CI now tests Drupal 11.4 on PHP 8.3 and Drupal 11.5 on PHP 8.4,
+  each with MySQL and PostgreSQL.
+  Migration kernel tests enable core's `text_with_summary` module where it
+  exists, because Drupal 11.5 moved that field type's config schema out of the
+  Text module.
+
 ## [1.0.0-alpha29] - 2026-12-12
 
 ### Added
