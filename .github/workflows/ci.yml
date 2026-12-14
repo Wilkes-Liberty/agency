@@ -44,7 +44,7 @@ jobs:
           persist-credentials: false
       - uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.2'
+          php-version: '8.3'
           extensions: yaml
           coverage: none
           tools: phpunit:10.5
@@ -151,14 +151,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { minor: '10.6', core: '~10.6.0', php: '8.2', driver: mysql, suffix: '' }
-          - { minor: '10.6', core: '~10.6.0', php: '8.2', driver: pgsql, suffix: ' / PostgreSQL 16' }
-          - { minor: '11.3', core: '~11.3.0', php: '8.3', driver: mysql, suffix: '' }
+          # The floor is the oldest Drupal minor still supported upstream.
           # PostgreSQL runs on every supported core to exercise both legacy
           # and explicit transaction completion and recovery APIs.
-          - { minor: '11.3', core: '~11.3.0', php: '8.3', driver: pgsql, suffix: ' / PostgreSQL 16' }
-          - { minor: '11.4', core: '~11.4.0', php: '8.4', driver: mysql, suffix: '' }
-          - { minor: '11.4', core: '~11.4.0', php: '8.4', driver: pgsql, suffix: ' / PostgreSQL 16' }
+          - { minor: '11.4', core: '~11.4.0', php: '8.3', driver: mysql, suffix: '' }
+          - { minor: '11.4', core: '~11.4.0', php: '8.3', driver: pgsql, suffix: ' / PostgreSQL 16' }
+          - { minor: '11.5', core: '~11.5.0', php: '8.4', driver: mysql, suffix: '' }
+          - { minor: '11.5', core: '~11.5.0', php: '8.4', driver: pgsql, suffix: ' / PostgreSQL 16' }
     steps:
       - uses: actions/checkout@v7
         with:
