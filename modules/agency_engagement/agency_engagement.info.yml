@@ -1,7 +1,7 @@
 name: Agency Engagement
 type: module
 description: 'Private client journals and native revisioned time records. Installation grants no authority and transfers no existing records.'
-core_version_requirement: ^10.6 || ^11.3
+core_version_requirement: ^11.4
 package: Agency
 dependencies:
   - agency:agency

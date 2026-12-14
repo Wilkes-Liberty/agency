@@ -1,7 +1,7 @@
 name: Agency Expense
 type: module
 description: 'Stores expense records and the recordExpense action. Enabling it creates no expenses and grants no assignment or roster authority.'
-core_version_requirement: ^10.6 || ^11.3
+core_version_requirement: ^11.4
 package: Agency
 dependencies:
   - agency:agency

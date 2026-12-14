@@ -31,7 +31,7 @@ retarget deliberately and rerun checks; never force-push another contributor's b
 
 Use Drupal and DrupalPractice coding standards. Keep PHP syntax compatible with the
 declared minimum and verify the supported core minors independently. A constraint such
-as `^11.3` can resolve a later minor; a floor job must pin `~11.3.0`.
+as `^11.4` can resolve a later minor; a floor job must pin `~11.4.0`.
 
 Tests should demonstrate a meaningful failure or integration boundary. Prefer an installed
 Drupal host for module discovery, enablement, configuration and access behavior. Do not

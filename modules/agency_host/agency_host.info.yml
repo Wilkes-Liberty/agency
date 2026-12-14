@@ -1,7 +1,7 @@
 name: Agency Host
 type: module
 description: 'Supplies identity, private Discovery transport, coordinator console, invitation custody and evidence maintenance for Agency Staff.'
-core_version_requirement: ^10.6 || ^11.3
+core_version_requirement: ^11.4
 package: Agency
 dependencies:
   - agency:agency_staff

@@ -204,9 +204,8 @@ boundaries; Agency does not reproduce that access primitive.
 
 ## Supported versions
 
-- PHP 8.2 or later
-- Drupal 10.6 or later on the 10.x line
-- Drupal 11.3 or later on the 11.x line
+- PHP 8.3 or later
+- Drupal 11.4 or later
 
 GitHub and Drupal.org CI are configured to exercise supported core branches.
 Actual passing results, not the presence of a workflow, establish compatibility.
