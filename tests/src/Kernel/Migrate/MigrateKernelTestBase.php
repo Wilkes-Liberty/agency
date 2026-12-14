@@ -53,6 +53,7 @@ abstract class MigrateKernelTestBase extends KernelTestBase {
    */
   protected function setUp(): void {
     parent::setUp();
+    $this->enableTextWithSummaryIfAvailable();
     $this->setSetting('agency_migrate_copier_domains', ['synthetic' => ['synthetic_item']]);
     $this->installEntitySchema('user');
     $this->installEntitySchema('agency_migrate_legacy_item');
@@ -207,6 +208,27 @@ abstract class MigrateKernelTestBase extends KernelTestBase {
     }
     $this->assertNotSame([], $rows);
     return $rows;
+  }
+
+  /**
+   * Enables core Text With Summary when it exists (Drupal 11.5+).
+   *
+   * Drupal 11.5 moved the text_with_summary field type and its config schema
+   * out of the Text module. Kernel tests do not run text_update_11001(), so a
+   * text_with_summary field fails the config schema check (display_summary,
+   * required_summary, allowed_formats) unless this module is enabled. Drupal
+   * 11.4 has no such module.
+   *
+   * @see https://www.drupal.org/node/3568381
+   */
+  protected function enableTextWithSummaryIfAvailable(): void {
+    if (!$this->container->get('extension.list.module')->exists('text_with_summary')) {
+      return;
+    }
+    if ($this->container->get('module_handler')->moduleExists('text_with_summary')) {
+      return;
+    }
+    $this->enableModules(['text_with_summary']);
   }
 
 }
