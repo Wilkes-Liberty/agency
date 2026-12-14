@@ -6,6 +6,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha30] - 2026-12-14
+
+### Added
+- Agency-owned personnel grant ledger storage for enrollment, coordinates,
+  terminal kills and disposition receipts, without transferring File Gate
+  mint authority or enabling client-access.
+- Agency-owned signed-document mapping storage with unique envelope, open-slot
+  and idempotency constraints, without transferring host mapping authority.
+
 ## [1.0.0-alpha29] - 2026-12-12
 
 ### Added
