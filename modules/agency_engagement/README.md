@@ -364,6 +364,10 @@ line. Duplicate entries, missing or foreign claims, private/extra line fields,
 and unbounded rates or durations are refused. Output retains the established
 person/task/date/ID ordering and does not contain a payment instruction.
 
+Use `listUnbilledApprovedEntries()` to select lines for a new draft. It applies
+billable status and existing invoice claims before paginating. The general
+approved-entry list includes nonbillable work for statements.
+
 The host must authorize the actor and engagement, lock and revalidate approved
 entry revisions and claims, and verify the superseded draft's engagement and
 bill-to identity. Pass the previous entry IDs from that stored draft, not from
