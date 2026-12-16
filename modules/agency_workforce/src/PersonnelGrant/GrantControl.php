@@ -45,14 +45,14 @@ final class GrantControl {
   /**
    * Refuses unsupported coordinates before they touch the Agency ledger.
    */
-  public static function assertGrant(GrantCoordinates $grant): void {
+  public static function assertGrant(GrantCoordinates $grant, GrantReceiptFormat $format = new GrantReceiptFormat()): void {
     if (!preg_match('/^[a-f0-9]{24}$/D', $grant->jti)
       || !Uuid::isValid($grant->fileUuid)
       || $grant->field !== self::FIELD
       || $grant->grantClass !== self::GRANT_CLASS
       || $grant->maxUses !== 1
       || $grant->expiresAt < 1
-      || $grant->expiresAt > self::MAX_EXPIRES_AT - self::KILL_MARGIN
+      || $grant->expiresAt > $format->maxGrantExpiry
       || !in_array($grant->gateMethod, [NULL, self::METHOD], TRUE)) {
       throw new PersonnelGrantRefusal('invalid_grant');
     }

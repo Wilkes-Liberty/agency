@@ -38,7 +38,7 @@ final class GrantLedger {
     self::DISPOSITIONS,
   ];
 
-  public function __construct(private readonly Connection $database) {}
+  public function __construct(private readonly Connection $database, private readonly GrantReceiptFormat $format = new GrantReceiptFormat()) {}
 
   /**
    * Requires the same transactional resource throughout the operation.
@@ -65,14 +65,14 @@ final class GrantLedger {
     if ($row === FALSE) {
       return NULL;
     }
-    if ($row['provider'] !== GrantControl::PROVIDER || (int) $row['generation'] < 1
+    if ($row['provider'] !== $this->format->provider || (int) $row['generation'] < 1
       || (int) $row['baseline_count'] < 0
       || !preg_match('/^[a-f0-9]{64}$/D', $row['coverage'])
       || !preg_match('/^[a-f0-9]{64}$/D', $row['baseline_digest'])) {
       throw new PersonnelGrantRefusal('enrollment');
     }
     $this->assertEvidenceDigest($row['baseline_payload'], $row['baseline_digest']);
-    $evidence = GrantEvidence::verify($row['baseline_payload'], 'baseline', (int) $row['generation']);
+    $evidence = GrantEvidence::verify($row['baseline_payload'], 'baseline', (int) $row['generation'], $this->format);
     if ($evidence['counts']['baseline'] !== (int) $row['baseline_count']) {
       throw new PersonnelGrantRefusal('enrollment');
     }
@@ -90,13 +90,13 @@ final class GrantLedger {
   public function enroll(int $generation, string $coverage, string $baseline): void {
     $this->assertConnection($this->database);
     $this->assertTables();
-    $evidence = GrantEvidence::verify($baseline, 'baseline', $generation);
+    $evidence = GrantEvidence::verify($baseline, 'baseline', $generation, $this->format);
     $digest = hash('sha256', $baseline);
     try {
       $this->database->insert(self::ENROLLMENT)->fields([
         'domain' => GrantControl::DOMAIN,
         'generation' => $generation,
-        'provider' => GrantControl::PROVIDER,
+        'provider' => $this->format->provider,
         'coverage' => $coverage,
         'baseline_digest' => $digest,
         'baseline_count' => $evidence['counts']['baseline'],
@@ -161,7 +161,7 @@ final class GrantLedger {
   public function append(GrantCoordinates $grant, int $generation, string $origin): void {
     $this->assertConnection($this->database);
     $this->assertTables();
-    GrantControl::assertGrant($grant);
+    GrantControl::assertGrant($grant, $this->format);
     try {
       $this->database->insert(self::GRANTS)->fields([
         'grant_key' => hash('sha256', $grant->jti),
@@ -240,7 +240,7 @@ final class GrantLedger {
   public function seal(int $generation, string $payload, array $counts): string {
     $this->assertConnection($this->database);
     $this->assertTables();
-    $evidence = GrantEvidence::verify($payload, 'rollback', $generation);
+    $evidence = GrantEvidence::verify($payload, 'rollback', $generation, $this->format);
     if ($counts !== $evidence['counts']) {
       throw new PersonnelGrantRefusal('disposition');
     }
@@ -275,7 +275,7 @@ final class GrantLedger {
       return NULL;
     }
     $this->assertEvidenceDigest($row['payload'], $row['digest']);
-    $evidence = GrantEvidence::verify($row['payload'], 'rollback', $generation);
+    $evidence = GrantEvidence::verify($row['payload'], 'rollback', $generation, $this->format);
     foreach ($evidence['counts'] as $decision => $count) {
       if ($count !== (int) $row[$decision]) {
         throw new PersonnelGrantRefusal('disposition');
@@ -316,7 +316,7 @@ final class GrantLedger {
       (int) $row['max_uses'],
       $row['gate_method'],
     );
-    GrantControl::assertGrant($grant);
+    GrantControl::assertGrant($grant, $this->format);
     if ($row['domain'] !== GrantControl::DOMAIN || $row['grant_key'] !== hash('sha256', $grant->jti)
       || (int) $row['generation'] < 1 || !in_array($row['origin'], ['baseline', 'legacy', 'agency'], TRUE)
       || ($row['origin'] === 'baseline') !== ($grant->gateMethod === NULL)) {
