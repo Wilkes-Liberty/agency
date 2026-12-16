@@ -158,6 +158,16 @@ function agency_engagement_schema(): array {
     'fields' => ['id' => $integer],
     'primary key' => ['id'],
   ];
+  $schema['agency_time_preference'] = [
+    'fields' => [
+      'tenant_uuid' => $id,
+      'person_uuid' => $id,
+      'engagement_uuid' => $id,
+      'favorite' => $integer,
+      'touched' => $integer,
+    ],
+    'primary key' => ['tenant_uuid', 'person_uuid', 'engagement_uuid'],
+  ];
   $schema['agency_time_statement_work'] = [
     'fields' => [
       'tenant_uuid' => $id,
@@ -428,4 +438,15 @@ function agency_engagement_update_11010(): void {
  */
 function agency_engagement_update_11011(): void {
   TimeStatementMembership::installIndex(\Drupal::database(), agency_engagement_schema()['agency_time_statement_work']);
+}
+
+/**
+ * Creates private time workspace preferences for native work identities.
+ */
+function agency_engagement_update_11012(): void {
+  $schema = \Drupal::database()->schema();
+  if ($schema->tableExists('agency_time_preference')) {
+    throw new UpdateException('Time preferences already exist; verify ownership before retrying.');
+  }
+  $schema->createTable('agency_time_preference', agency_engagement_schema()['agency_time_preference']);
 }

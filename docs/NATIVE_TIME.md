@@ -324,6 +324,13 @@ retries. Exact retries never recapture labels, prose or recipient preferences.
 Each entry descriptor carries its verified `engagement_uuid`. Group descriptors
 by that UUID, preserving their order within each engagement, to align them with
 statement lines when the submitted revisions interleave different engagements.
+A host can use `withDocumentWorkspace()` to read the work selector, selected
+engagement, eligible revisions and document list within one native transaction.
+Statement and invoice views require their respective permissions and reviewer
+assignment. Amendment review requires its reviewer scope. Management requires
+coordination authority. A revision preview requires the current complete claim.
+The projection callback runs before the final authorization and integrity checks.
+
 The invoice workspace can request up to 100 approved, unclaimed billable entries
 with `withUnbilledInvoicePage()`. Its callback receives the inspected engagement
 revision, a page of public lines and a flag for another eligible line. The
@@ -363,3 +370,14 @@ invoice and claim stores, refusing pre-existing stores without qualified custody
 Update 11011 indexes only validated existing native statements without rewriting
 snapshots; neither update imports legacy documents. Source migration and inverse
 qualification remain separate prerequisites.
+
+The civil-week workspace pages assigned engagements, a contributor’s own entries,
+and weekly submissions independently. Reviewers see other contributors’ submitted
+work for their assigned engagements. Interval overlap uses strict UTC endpoints
+across the contributor’s active assignments. The week filter uses recorded dates.
+
+The personal workspace lists current contributor assignments with favorites and
+recent timer activity. Each engagement's entries and draft edits have independent
+cursors. Filtering entries by recorded date preserves the contributor's totals
+across all dates. Stopped timers remain visible to their owner after assignment
+withdrawal, with recovery availability reflecting current assignment authority.

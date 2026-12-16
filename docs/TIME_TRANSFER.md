@@ -506,3 +506,13 @@ copier plugins or unregistered PHP scaffolding. Expand implements the
 accepted ontology subset after its required security and qualification
 checks, preserving reviewed workforce identity/person links and client
 organization bindings. Source authority stays legacy until later gates pass.
+
+### Retained command receipts
+
+An adapter can use `retainedCommandReceipt()` to return the original ID, UUID
+and revision when a client retries a migrated time command. The adapter verifies
+the original argument digest, actor, source receipt and revision mapping. The
+provider checks the selected target revision, current work authority and field
+visibility in an owned transaction. A timer stop retains the owner's recovery
+access after assignment withdrawal. A timer start requires a current contributor
+assignment.

@@ -158,25 +158,30 @@ trait TimeInvoices {
    * Previews current approved revisions while retaining a draft's exact claims.
    */
   public function previewInvoiceRevision(int $id): array {
-    return $this->timeRead('invoice', function (TimeActor $actor) use ($id): array {
-      $record = $this->invoiceRecord($id, $actor);
-      $result = $this->invoiceProjection($record, $actor);
-      $result['entries'] = [];
-      foreach ($result['entry_revisions'] as $pin) {
-        $claim = $this->invoiceClaim($actor->tenant, $pin['uuid']);
-        if ($claim === NULL || $claim['invoice_uuid'] !== $record->uuid()
-          || $claim['entry_id'] !== $pin['id'] || $claim['entry_revision'] !== $pin['revision']) {
-          throw new ConflictHttpException('Only the current complete invoice claim can be revised.');
-        }
-        [$entry, $work] = $this->statementEntry($pin['id'], $actor);
-        if ($work->uuid() !== $record->get('engagement_uuid')->value || $entry->get('status')->value !== 'accepted') {
-          throw new ConflictHttpException('Invoice source is no longer approved.');
-        }
-        $result['entries'][] = $this->publicDocumentEntry($entry, $actor);
+    return $this->timeRead('invoice', fn(TimeActor $actor): array => $this->revisionPreview($actor, $id));
+  }
+
+  /**
+   * Collects current sources under the exact prior invoice claim.
+   */
+  private function revisionPreview(TimeActor $actor, int $id): array {
+    $record = $this->invoiceRecord($id, $actor);
+    $result = $this->invoiceProjection($record, $actor);
+    $result['entries'] = [];
+    foreach ($result['entry_revisions'] as $pin) {
+      $claim = $this->invoiceClaim($actor->tenant, $pin['uuid']);
+      if ($claim === NULL || $claim['invoice_uuid'] !== $record->uuid()
+        || $claim['entry_id'] !== $pin['id'] || $claim['entry_revision'] !== $pin['revision']) {
+        throw new ConflictHttpException('Only the current complete invoice claim can be revised.');
       }
-      $this->invoiceRecord($id, $actor);
-      return $result;
-    });
+      [$entry, $work] = $this->statementEntry($pin['id'], $actor);
+      if ($work->uuid() !== $record->get('engagement_uuid')->value || $entry->get('status')->value !== 'accepted') {
+        throw new ConflictHttpException('Invoice source is no longer approved.');
+      }
+      $result['entries'][] = $this->publicDocumentEntry($entry, $actor);
+    }
+    $this->invoiceRecord($id, $actor);
+    return $result;
   }
 
   /**
@@ -184,26 +189,31 @@ trait TimeInvoices {
    */
   public function listInvoices(int $engagement, int $before = 0, int $limit = 25): array {
     $this->readPage($before, $limit);
-    return $this->timeRead('invoice', function (TimeActor $actor) use ($engagement, $before, $limit): array {
-      $work = $this->invoiceWork($engagement, $actor);
-      $query = $this->database->select('agency_time_invoice', 'i')->fields('i', ['id'])
-        ->condition('tenant_uuid', $actor->tenant)->condition('engagement_uuid', $work->uuid())
-        ->orderBy('id', 'DESC')->range(0, $limit);
-      if ($before > 0) {
-        $query->condition('id', $before, '<');
-      }
-      $result = [];
-      foreach ($query->execute()->fetchCol() as $id) {
-        $record = $this->invoiceRecord((int) $id, $actor);
-        $this->assertTimeFields($record, ['id', 'uuid', 'revision_id', 'created', 'supersedes_uuid'], $actor);
-        $result[] = $this->receipt($record) + [
-          'created' => (int) $record->get('created')->value,
-          'supersedes_uuid' => $record->get('supersedes_uuid')->value,
-        ];
-      }
-      $this->invoiceWork($engagement, $actor);
-      return $result;
-    });
+    return $this->timeRead('invoice', fn(TimeActor $actor): array => $this->invoicePage($actor, $engagement, $before, $limit));
+  }
+
+  /**
+   * Collects draft identities for a reviewed engagement.
+   */
+  private function invoicePage(TimeActor $actor, int $engagement, int $before, int $limit): array {
+    $work = $this->invoiceWork($engagement, $actor);
+    $query = $this->database->select('agency_time_invoice', 'i')->fields('i', ['id'])
+      ->condition('tenant_uuid', $actor->tenant)->condition('engagement_uuid', $work->uuid())
+      ->orderBy('id', 'DESC')->range(0, $limit);
+    if ($before > 0) {
+      $query->condition('id', $before, '<');
+    }
+    $result = [];
+    foreach ($query->execute()->fetchCol() as $id) {
+      $record = $this->invoiceRecord((int) $id, $actor);
+      $this->assertTimeFields($record, ['id', 'uuid', 'revision_id', 'created', 'supersedes_uuid'], $actor);
+      $result[] = $this->receipt($record) + [
+        'created' => (int) $record->get('created')->value,
+        'supersedes_uuid' => $record->get('supersedes_uuid')->value,
+      ];
+    }
+    $this->invoiceWork($engagement, $actor);
+    return $result;
   }
 
   /**

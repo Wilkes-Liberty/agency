@@ -67,6 +67,8 @@ final class TimeProviderTest extends KernelTestBase {
     // Dispose only the synthetic collision, then exercise the real update.
     $db->schema()->dropTable('agency_time_submission_revision');
     agency_engagement_update_11002();
+    agency_engagement_update_11012();
+    $this->refuses(static fn() => agency_engagement_update_11012(), UpdateException::class);
     $db->schema()->createTable('agency_statement_revision', [
       'fields' => ['retained' => ['type' => 'int', 'not null' => TRUE]],
     ]);
@@ -221,6 +223,13 @@ final class TimeProviderTest extends KernelTestBase {
     $this->refuses(fn() => $commands->readAssignment($offer['id'], NULL, 'contributor'), AccessDeniedHttpException::class);
     $environment->uid = (int) $people['contributor']->id();
     $entry = $commands->createEntry('entry-key-0001', $offer['id'], $input);
+    $admit = static fn(TimeActor $actor): array => ['source' => $entry, 'target' => $entry];
+    self::assertSame($entry, $commands->retainedCommandReceipt('entry_created', $admit));
+    $environment->uid = (int) $people['other']->id();
+    $this->refuses(fn() => $commands->retainedCommandReceipt('entry_created', $admit), AccessDeniedHttpException::class);
+    $environment->uid = (int) $people['contributor']->id();
+    $this->refuses(fn() => $commands->retainedCommandReceipt('entry_created',
+      static fn(): array => ['source' => $entry + ['note' => 'private'], 'target' => $entry]), ConflictHttpException::class);
     self::assertSame($entry, $commands->createEntry('entry-key-0001', $offer['id'], $input));
     $correction = $commands->correctEntry('correct-key-0001', $entry['id'], $entry['revision'], array_replace($input, ['seconds' => 3728]));
     self::assertGreaterThan($entry['revision'], $correction['revision']);
@@ -1113,6 +1122,14 @@ final class TimeProviderTest extends KernelTestBase {
     self::assertSame($invoice, $commands->draftInvoice('invoice-draft-01', $clientWork['id'], $clientWork['revision'], $invoicePins, $terms));
     self::assertSame($invoiceCaptures, $environment->captures);
     $originalInvoice = $commands->readInvoice($invoice['id']);
+    $workspace = $commands->withDocumentWorkspace('invoice', $clientWork['id'], $invoice['id'], 0, function (array $page) use ($db): array {
+      self::assertTrue($db->inTransaction());
+      return $page;
+    });
+    self::assertSame($clientWork['uuid'], $workspace['selected']['uuid']);
+    self::assertSame($invoice['uuid'], $workspace['documents'][0]['uuid']);
+    self::assertSame($invoice['uuid'], $workspace['prior']['uuid']);
+    self::assertSame(array_column($invoicePins, 'id'), array_column($workspace['prior']['entries'], 'id'));
     self::assertSame(['uuid' => $invoice['uuid']], $commands->readInvoice($invoice['id'], $project));
     self::assertSame(502, $originalInvoice['body']['total_minor']);
     self::assertSame([], $commands->listUnbilledApprovedEntries($clientWork['id']));

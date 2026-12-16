@@ -88,7 +88,11 @@ trait TimeRetainedAuthority {
     };
     $left = $descriptor($subject);
     $right = $descriptor($entry);
+    if ($purpose === 'amendment_result' && !$this->environment instanceof TimeRetainedAmendmentResultInterface) {
+      throw new AccessDeniedHttpException('Retained amendment result custody is unavailable.');
+    }
     $check = match ($purpose) {
+      'amendment_result' => fn() => $this->environment->retainedAmendmentResult($actor, $left, $right),
       'submission' => fn() => $this->environment->retainedSubmissionPin($actor, $left, $right),
       'amendment' => fn() => $this->environment->retainedAmendmentSource($actor, $left, $right),
       default => throw new \LogicException('Unknown retained history relation.'),

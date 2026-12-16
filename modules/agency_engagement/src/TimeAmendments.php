@@ -79,26 +79,31 @@ trait TimeAmendments {
    */
   public function listPendingAmendments(int $engagement, int $after = 0, int $limit = 25): array {
     $this->readPage($after, $limit);
-    return $this->timeRead('review', function (TimeActor $actor) use ($engagement, $after, $limit): array {
-      $work = $this->workForRead($engagement, $actor, 'reviewer');
-      $query = $this->database->select('agency_time_amendment', 'm')->fields('m', ['id']);
-      $query->innerJoin('agency_assignment', 'a', 'a.uuid = m.assignment_uuid AND a.tenant_uuid = m.tenant_uuid AND a.person_uuid = m.person_uuid');
-      $query->condition('m.tenant_uuid', $actor->tenant)->condition('m.status', 'pending')
-        ->condition('m.person_uuid', $actor->person, '<>')->condition('a.capability', 'contributor')
-        ->condition('a.engagement_uuid', $work->uuid());
-      $result = [];
-      foreach ($this->pageIds($query, 'm', $after, $limit) as $id) {
-        $record = $this->amendmentForRead($id, $actor, TRUE);
-        $assignment = $this->byUuid('agency_assignment', $record->get('assignment_uuid')->value, $actor);
-        if ($record->get('status')->value !== 'pending' || $assignment->get('engagement_uuid')->value !== $work->uuid()) {
-          throw new ConflictHttpException('Pending amendment scope changed.');
-        }
-        $this->assertTimeFields($record, ['id', 'uuid', 'revision_id', 'status'], $actor);
-        $result[] = $this->receipt($record);
+    return $this->timeRead('review', fn(TimeActor $actor): array => $this->amendmentPage($actor, $engagement, $after, $limit));
+  }
+
+  /**
+   * Collects pending reviewer decisions for one engagement.
+   */
+  private function amendmentPage(TimeActor $actor, int $engagement, int $after, int $limit): array {
+    $work = $this->workForRead($engagement, $actor, 'reviewer');
+    $query = $this->database->select('agency_time_amendment', 'm')->fields('m', ['id']);
+    $query->innerJoin('agency_assignment', 'a', 'a.uuid = m.assignment_uuid AND a.tenant_uuid = m.tenant_uuid AND a.person_uuid = m.person_uuid');
+    $query->condition('m.tenant_uuid', $actor->tenant)->condition('m.status', 'pending')
+      ->condition('m.person_uuid', $actor->person, '<>')->condition('a.capability', 'contributor')
+      ->condition('a.engagement_uuid', $work->uuid());
+    $result = [];
+    foreach ($this->pageIds($query, 'm', $after, $limit) as $id) {
+      $record = $this->amendmentForRead($id, $actor, TRUE);
+      $assignment = $this->byUuid('agency_assignment', $record->get('assignment_uuid')->value, $actor);
+      if ($record->get('status')->value !== 'pending' || $assignment->get('engagement_uuid')->value !== $work->uuid()) {
+        throw new ConflictHttpException('Pending amendment scope changed.');
       }
-      $this->workForRead($engagement, $actor, 'reviewer');
-      return $result;
-    });
+      $this->assertTimeFields($record, ['id', 'uuid', 'revision_id', 'status'], $actor);
+      $result[] = $this->receipt($record);
+    }
+    $this->workForRead($engagement, $actor, 'reviewer');
+    return $result;
   }
 
   /**
@@ -108,49 +113,59 @@ trait TimeAmendments {
     return $this->scope(function () use ($id): array {
       $actor = $this->environment->actor('participate');
       $this->serialize();
-      $current = $this->load('agency_time_amendment', $id, $actor);
-      $review = $current->get('person_uuid')->value !== $actor->person;
-      $permission = $review ? 'review' : 'record';
-      $this->sameActor($actor, $permission);
-      $record = $this->amendmentForRead($id, $actor, $review);
-      $entry = $this->amendmentEntry($record, $actor);
-      $before = $this->readRevision($entry, (int) $record->get('source_revision')->value);
-      $headAdvanced = (int) $entry->getRevisionId() !== (int) $before->getRevisionId();
-      if ($before->get('status')->value === 'retained_source') {
-        // Imported proposals keep the original retained_source pin after
-        // cutover materialization advances the accepted entry head.
-        $this->assertRetainedHistory('amendment', $record, $before, $actor);
-        if ($headAdvanced && $entry->get('status')->value !== 'accepted') {
-          throw new ConflictHttpException('Amendment entry materialization is incomplete.');
-        }
-      }
-      elseif ($before->get('status')->value !== 'accepted') {
-        throw new ConflictHttpException('Amendment source is not a retained accepted revision.');
-      }
-      $this->assertTimeFields($record, [
-        'id', 'uuid', 'revision_id', 'status', 'reason', 'review_reason',
-        'proposed_values', 'entry_revision',
-      ], $actor);
-      $result = $this->receipt($record) + [
-        'entry' => (int) $entry->id(),
-        'status' => $record->get('status')->value,
-        'reason' => $record->get('reason')->value,
-        'review_reason' => $record->get('review_reason')->value,
-        'before' => $this->timeProjection($before, $actor),
-        'proposed' => $this->amendmentValues($record),
-        'entry_revision' => $record->get('entry_revision')->value === NULL ? NULL : (int) $record->get('entry_revision')->value,
-      ];
-      if ($result['entry_revision'] !== NULL) {
-        $materialized = $this->readRevision($entry, $result['entry_revision']);
-        if ($materialized->get('status')->value !== 'accepted') {
-          throw new ConflictHttpException('Amendment materialization is not an accepted entry revision.');
-        }
-      }
-      $this->sameActor($actor, $permission);
-      $this->amendmentForRead($id, $actor, $review);
-      $this->sameActor($actor, 'participate');
-      return $result;
+      return $this->amendmentDetail($actor, $id);
     });
+  }
+
+  /**
+   * Reads private amendment evidence only for its owner or assigned reviewer.
+   */
+  private function amendmentDetail(TimeActor $actor, int $id): array {
+    $current = $this->load('agency_time_amendment', $id, $actor);
+    $review = $current->get('person_uuid')->value !== $actor->person;
+    $permission = $review ? 'review' : 'record';
+    $this->sameActor($actor, $permission);
+    $record = $this->amendmentForRead($id, $actor, $review);
+    $entry = $this->amendmentEntry($record, $actor);
+    $before = $this->readRevision($entry, (int) $record->get('source_revision')->value);
+    $headAdvanced = (int) $entry->getRevisionId() !== (int) $before->getRevisionId();
+    if ($before->get('status')->value === 'retained_source') {
+      // Imported proposals keep the original retained_source pin after
+      // cutover materialization advances the accepted entry head.
+      $this->assertRetainedHistory('amendment', $record, $before, $actor);
+      if ($headAdvanced && $entry->get('status')->value !== 'accepted') {
+        throw new ConflictHttpException('Amendment entry materialization is incomplete.');
+      }
+    }
+    elseif ($before->get('status')->value !== 'accepted') {
+      throw new ConflictHttpException('Amendment source is not a retained accepted revision.');
+    }
+    $this->assertTimeFields($record, [
+      'id', 'uuid', 'revision_id', 'status', 'reason', 'review_reason',
+      'proposed_values', 'entry_revision',
+    ], $actor);
+    $result = $this->receipt($record) + [
+      'entry' => (int) $entry->id(),
+      'status' => $record->get('status')->value,
+      'reason' => $record->get('reason')->value,
+      'review_reason' => $record->get('review_reason')->value,
+      'before' => $this->timeProjection($before, $actor),
+      'proposed' => $this->amendmentValues($record),
+      'entry_revision' => $record->get('entry_revision')->value === NULL ? NULL : (int) $record->get('entry_revision')->value,
+    ];
+    if ($result['entry_revision'] !== NULL) {
+      $materialized = $this->readRevision($entry, $result['entry_revision']);
+      if ($materialized->get('status')->value === 'retained_source' && $result['status'] === 'approved') {
+        $this->assertRetainedHistory('amendment_result', $record, $materialized, $actor);
+      }
+      elseif ($materialized->get('status')->value !== 'accepted') {
+        throw new ConflictHttpException('Amendment materialization is not an accepted entry revision.');
+      }
+    }
+    $this->sameActor($actor, $permission);
+    $this->amendmentForRead($id, $actor, $review);
+    $this->sameActor($actor, 'participate');
+    return $result;
   }
 
   /**

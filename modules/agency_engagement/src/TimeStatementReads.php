@@ -24,25 +24,30 @@ trait TimeStatementReads {
    */
   public function listStatements(int $engagement, int $before = 0, int $limit = 25): array {
     $this->readPage($before, $limit);
-    return $this->timeRead('publish', function (TimeActor $actor) use ($engagement, $before, $limit): array {
-      $work = $this->workForRead($engagement, $actor, 'reviewer');
-      $query = $this->database->select('agency_statement', 's')->fields('s', ['id']);
-      $query->innerJoin('agency_time_statement_work', 'm', 'm.statement_uuid = s.uuid AND m.tenant_uuid = s.tenant_uuid');
-      $query->condition('s.tenant_uuid', $actor->tenant)->condition('m.engagement_uuid', $work->uuid())
-        ->orderBy('s.id', 'DESC')->range(0, $limit);
-      if ($before > 0) {
-        $query->condition('s.id', $before, '<');
-      }
-      $result = [];
-      foreach ($query->execute()->fetchCol() as $id) {
-        $record = $this->load('agency_statement', (int) $id, $actor);
-        $this->statementAuthority($record, $actor);
-        $this->assertTimeFields($record, ['id', 'uuid', 'revision_id', 'created'], $actor);
-        $result[] = $this->receipt($record) + ['created' => (int) $record->get('created')->value];
-      }
-      $this->workForRead($engagement, $actor, 'reviewer');
-      return $result;
-    });
+    return $this->timeRead('publish', fn(TimeActor $actor): array => $this->statementPage($actor, $engagement, $before, $limit));
+  }
+
+  /**
+   * Collects statements after checking every included engagement.
+   */
+  private function statementPage(TimeActor $actor, int $engagement, int $before, int $limit): array {
+    $work = $this->workForRead($engagement, $actor, 'reviewer');
+    $query = $this->database->select('agency_statement', 's')->fields('s', ['id']);
+    $query->innerJoin('agency_time_statement_work', 'm', 'm.statement_uuid = s.uuid AND m.tenant_uuid = s.tenant_uuid');
+    $query->condition('s.tenant_uuid', $actor->tenant)->condition('m.engagement_uuid', $work->uuid())
+      ->orderBy('s.id', 'DESC')->range(0, $limit);
+    if ($before > 0) {
+      $query->condition('s.id', $before, '<');
+    }
+    $result = [];
+    foreach ($query->execute()->fetchCol() as $id) {
+      $record = $this->load('agency_statement', (int) $id, $actor);
+      $this->statementAuthority($record, $actor);
+      $this->assertTimeFields($record, ['id', 'uuid', 'revision_id', 'created'], $actor);
+      $result[] = $this->receipt($record) + ['created' => (int) $record->get('created')->value];
+    }
+    $this->workForRead($engagement, $actor, 'reviewer');
+    return $result;
   }
 
   /**
