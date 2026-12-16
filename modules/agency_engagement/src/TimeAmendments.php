@@ -155,7 +155,10 @@ trait TimeAmendments {
     ];
     if ($result['entry_revision'] !== NULL) {
       $materialized = $this->readRevision($entry, $result['entry_revision']);
-      if ($materialized->get('status')->value !== 'accepted') {
+      if ($materialized->get('status')->value === 'retained_source' && $result['status'] === 'approved') {
+        $this->assertRetainedHistory('amendment_result', $record, $materialized, $actor);
+      }
+      elseif ($materialized->get('status')->value !== 'accepted') {
         throw new ConflictHttpException('Amendment materialization is not an accepted entry revision.');
       }
     }
