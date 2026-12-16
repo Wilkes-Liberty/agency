@@ -370,3 +370,8 @@ invoice and claim stores, refusing pre-existing stores without qualified custody
 Update 11011 indexes only validated existing native statements without rewriting
 snapshots; neither update imports legacy documents. Source migration and inverse
 qualification remain separate prerequisites.
+
+The civil-week workspace pages assigned engagements, a contributor’s own entries,
+and weekly submissions independently. Reviewers see other contributors’ submitted
+work for their assigned engagements. Interval overlap uses strict UTC endpoints
+across the contributor’s active assignments. The week filter uses recorded dates.

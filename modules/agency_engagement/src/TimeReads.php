@@ -218,30 +218,41 @@ trait TimeReads {
    */
   public function listSubmissions(?int $engagement = NULL, bool $review = FALSE, int $after = 0, int $limit = 50): array {
     $this->readPage($after, $limit);
-    return $this->timeRead($review ? 'review' : 'record', function (TimeActor $actor) use ($engagement, $review, $after, $limit): array {
-      $query = $this->database->select('agency_time_submission', 's')->fields('s', ['id'])
-        ->condition('s.tenant_uuid', $actor->tenant);
-      $query->innerJoin('agency_assignment', 'a', 'a.uuid = s.assignment_uuid AND a.tenant_uuid = s.tenant_uuid AND a.person_uuid = s.person_uuid');
-      $query->innerJoin('agency_engagement', 'w', 'w.uuid = a.engagement_uuid AND w.tenant_uuid = a.tenant_uuid');
-      $query->condition('w.status', 'active')->condition('a.capability', 'contributor');
-      if ($engagement !== NULL) {
-        $work = $this->workForRead($engagement, $actor, $review ? 'reviewer' : 'contributor');
-        $query->condition('w.uuid', $work->uuid());
+    return $this->timeRead($review ? 'review' : 'record', fn(TimeActor $actor): array => $this->submissionPage($actor, $engagement, $review, $after, $limit));
+  }
+
+  /**
+   * Applies the civil-week filter before taking the requested page.
+   */
+  private function submissionPage(TimeActor $actor, ?int $engagement, bool $review, int $after, int $limit, bool $civilOnly = FALSE, ?string $week = NULL): array {
+    $query = $this->database->select('agency_time_submission', 's')->fields('s', ['id'])
+      ->condition('s.tenant_uuid', $actor->tenant);
+    $query->innerJoin('agency_assignment', 'a', 'a.uuid = s.assignment_uuid AND a.tenant_uuid = s.tenant_uuid AND a.person_uuid = s.person_uuid');
+    $query->innerJoin('agency_engagement', 'w', 'w.uuid = a.engagement_uuid AND w.tenant_uuid = a.tenant_uuid');
+    $query->condition('w.status', 'active')->condition('a.capability', 'contributor');
+    if ($civilOnly) {
+      $query->condition('s.period_basis', 'civil_week');
+      if ($week !== NULL) {
+        $query->condition('s.week_start', $week);
       }
-      if ($review) {
-        $query->innerJoin('agency_assignment', 'r', 'r.engagement_uuid = w.uuid AND r.tenant_uuid = w.tenant_uuid');
-        $query->condition('r.person_uuid', $actor->person)->condition('r.capability', 'reviewer')
-          ->condition('r.status', ['accepted', 'retained_active'], 'IN')->condition('s.person_uuid', $actor->person, '<>')->distinct();
-      }
-      else {
-        $query->condition('s.person_uuid', $actor->person)->condition('a.status', ['accepted', 'retained_active'], 'IN');
-      }
-      $result = [];
-      foreach ($this->pageIds($query, 's', $after, $limit) as $id) {
-        $result[] = $this->submissionProjection($this->submissionForRead($id, $actor, $review), $actor);
-      }
-      return $result;
-    });
+    }
+    if ($engagement !== NULL) {
+      $work = $this->workForRead($engagement, $actor, $review ? 'reviewer' : 'contributor');
+      $query->condition('w.uuid', $work->uuid());
+    }
+    if ($review) {
+      $query->innerJoin('agency_assignment', 'r', 'r.engagement_uuid = w.uuid AND r.tenant_uuid = w.tenant_uuid');
+      $query->condition('r.person_uuid', $actor->person)->condition('r.capability', 'reviewer')
+        ->condition('r.status', ['accepted', 'retained_active'], 'IN')->condition('s.person_uuid', $actor->person, '<>')->distinct();
+    }
+    else {
+      $query->condition('s.person_uuid', $actor->person)->condition('a.status', ['accepted', 'retained_active'], 'IN');
+    }
+    $result = [];
+    foreach ($this->pageIds($query, 's', $after, $limit) as $id) {
+      $result[] = $this->submissionProjection($this->submissionForRead($id, $actor, $review), $actor);
+    }
+    return $result;
   }
 
   /**
