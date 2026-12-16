@@ -332,6 +332,15 @@ final class TimeProviderTest extends KernelTestBase {
     self::assertSame($reviewed, $commands->reviewSubmission('review-key-0001', $submission['id'], $submission['revision'], TRUE));
     self::assertSame('submitted', $commands->readSubmission($submission['id'], $submission['revision'], TRUE)['status']);
     self::assertSame('accepted', $commands->readSubmission($submission['id'], NULL, TRUE)['status']);
+    $this->refuses(fn() => $commands->submissionHistory($submission['id'], FALSE), AccessDeniedHttpException::class);
+    $page = $commands->submissionHistory($submission['id'], TRUE, $submission['revision'], 0, 1);
+    self::assertSame($reviewed['revision'], $page['current_revision']);
+    self::assertSame('submitted', $page['detail']['status']);
+    self::assertSame([['revision' => $submission['revision'], 'status' => 'submitted']], $page['history']);
+    self::assertSame($submission['revision'], $page['next']);
+    $next = $commands->submissionHistory($submission['id'], TRUE, NULL, $page['next'], 1);
+    self::assertSame([['revision' => $reviewed['revision'], 'status' => 'accepted']], $next['history']);
+    self::assertNull($next['next']);
     $this->refuses(fn() => $commands->reviewSubmission('review-key-0002', $submission['id'], $reviewed['revision'], FALSE), ConflictHttpException::class);
     $submissionStorage->resetCache();
     $reviewedRecord = $submissionStorage->load($submission['id']);
