@@ -506,3 +506,11 @@ copier plugins or unregistered PHP scaffolding. Expand implements the
 accepted ontology subset after its required security and qualification
 checks, preserving reviewed workforce identity/person links and client
 organization bindings. Source authority stays legacy until later gates pass.
+
+### Public statement feed
+
+After verifying the client and every engagement in a frozen statement, a host
+can call `PublicStatementProjection::statement()` with its public document ID,
+creation timestamp and authorized snapshot. The result includes the frozen group
+titles, public summaries, dates, time quantities and recorded presentation
+language. The host owns authentication, field access, pagination and custody.

@@ -62,7 +62,7 @@ final class PublicStatementProjection {
    * Projects an already authorized immutable statement into the client feed.
    */
   public static function statement(int $id, int $created, array $body): array {
-    if (empty($body['groups']) || !is_array($body['groups']) || count($body['groups']) > 100
+    if (empty($body['groups']) || !is_array($body['groups']) || !array_is_list($body['groups']) || count($body['groups']) > 100
       || !is_int($body['used_seconds'] ?? NULL) || $body['used_seconds'] < 0
       || (isset($body['remaining_seconds']) && !is_int($body['remaining_seconds']))) {
       throw new \UnexpectedValueException('Invalid statement snapshot.');
@@ -71,7 +71,7 @@ final class PublicStatementProjection {
     $lineCount = 0;
     foreach ($body['groups'] as $groupIndex => $group) {
       if (!is_array($group) || !is_int($group['engagement'] ?? NULL)
-        || !is_string($group['title'] ?? NULL) || empty($group['lines']) || !is_array($group['lines'])) {
+        || !is_string($group['title'] ?? NULL) || empty($group['lines']) || !is_array($group['lines']) || !array_is_list($group['lines'])) {
         throw new \UnexpectedValueException('Invalid statement group.');
       }
       foreach ($group['lines'] as $line) {
