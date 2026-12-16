@@ -28,6 +28,7 @@ final class TimeRecords {
   use TimeRetainedAuthority;
   use TimeTimers;
   use TimeWeeks;
+  use TimeWorkspace;
   use TimeInvoices;
   use TimeStatementReads;
 

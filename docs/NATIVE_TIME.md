@@ -375,3 +375,9 @@ The civil-week workspace pages assigned engagements, a contributor’s own entri
 and weekly submissions independently. Reviewers see other contributors’ submitted
 work for their assigned engagements. Interval overlap uses strict UTC endpoints
 across the contributor’s active assignments. The week filter uses recorded dates.
+
+The personal workspace lists current contributor assignments with favorites and
+recent timer activity. Each engagement's entries and draft edits have independent
+cursors. Filtering entries by recorded date preserves the contributor's totals
+across all dates. Stopped timers remain visible to their owner after assignment
+withdrawal, with recovery availability reflecting current assignment authority.
