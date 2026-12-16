@@ -6,9 +6,8 @@ moved the reviewed OpenID Connect reference from **3.0.0-alpha9** to
 unreviewed 3.0.0-alpha release, a host Composer constraint change outside this
 package, or production qualification.
 
-Host adoption: [webcms#2169](https://github.com/Wilkes-Liberty/webcms/pull/2169)
-drops the logout uid-cast patch because alpha11 already casts those account
-ids. Host patches that do not touch the fingerprinted writers
+Alpha11 casts logout account IDs, so a host patch providing only that cast
+is redundant. Host patches that do not touch the fingerprinted writers
 (`openid_connect.install`, `src/Entity/OpenIDConnectClientEntity.php`) leave
 these hashes unchanged.
 
