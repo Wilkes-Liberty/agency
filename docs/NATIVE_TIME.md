@@ -173,7 +173,10 @@ permission and assignment. It never retries a denied scope as another role. A hi
 access and exact tenant, UUID, Person and assignment identity. Every retained
 entry pin must contain exactly its ID, UUID and submitted revision, match that
 assignment and Person, and resolve to retained history. Explicit submission reads also include the inspected immutable entry
-projections for the authorized owner or reviewer; list pages retain pins only. Civil-week return reasons are private authored prose exposed only in these
+projections for the authorized owner or reviewer; list pages retain pins only. The submission history reader combines the selected detail with the current revision
+and an ordered page of revision IDs and states. Its cursor is the last revision
+on the returned page. Contributor and reviewer screens must pass their own
+explicit scope. Civil-week return reasons are private authored prose exposed only in these
 currently authorized own/reviewer projections.
 
 `readOwnTimer()` selects the current open timer; supplying its ID reads retained
@@ -318,6 +321,24 @@ commit or replace the transaction, or perform external effects. An unavailable
 required adapter throws. A host requiring presentation must also use command
 completion to verify matching retained presentation on both new commands and
 retries. Exact retries never recapture labels, prose or recipient preferences.
+Each entry descriptor carries its verified `engagement_uuid`. Group descriptors
+by that UUID, preserving their order within each engagement, to align them with
+statement lines when the submitted revisions interleave different engagements.
+A host can use `withDocumentWorkspace()` to read the work selector, selected
+engagement, eligible revisions and document list within one native transaction.
+Statement and invoice views require their respective permissions and reviewer
+assignment. Amendment review requires its reviewer scope. Management requires
+coordination authority. A revision preview requires the current complete claim.
+The projection callback runs before the final authorization and integrity checks.
+
+The invoice workspace can request up to 100 approved, unclaimed billable entries
+with `withUnbilledInvoicePage()`. Its callback receives the inspected engagement
+revision, a page of public lines and a flag for another eligible line. The
+selection and host label resolution share the authorized read transaction.
+Staff reads of statements and invoices accept an optional presentation callback.
+It receives the authorized projection inside the provider transaction and must
+return an array. Use it for retained local presentation. Actor, record and
+field access are checked before returning. Callbacks must have no external effects.
 Source language may be `und`; it is never replaced by recipient locale.
 
 
@@ -349,3 +370,14 @@ invoice and claim stores, refusing pre-existing stores without qualified custody
 Update 11011 indexes only validated existing native statements without rewriting
 snapshots; neither update imports legacy documents. Source migration and inverse
 qualification remain separate prerequisites.
+
+The civil-week workspace pages assigned engagements, a contributor’s own entries,
+and weekly submissions independently. Reviewers see other contributors’ submitted
+work for their assigned engagements. Interval overlap uses strict UTC endpoints
+across the contributor’s active assignments. The week filter uses recorded dates.
+
+The personal workspace lists current contributor assignments with favorites and
+recent timer activity. Each engagement's entries and draft edits have independent
+cursors. Filtering entries by recorded date preserves the contributor's totals
+across all dates. Stopped timers remain visible to their owner after assignment
+withdrawal, with recovery availability reflecting current assignment authority.

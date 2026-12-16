@@ -101,10 +101,12 @@ trait TimeTimers {
       throw new ConflictHttpException('Close or stop the current timer before opening another.');
     }
     $record = $this->assignment($assignment, $actor, 'contributor');
-    $this->assertOpenForNewTime($this->workForAssignment($record, $actor));
+    $work = $this->workForAssignment($record, $actor);
+    $this->assertOpenForNewTime($work);
     if ($now <= 0) {
       throw new \LogicException('Time is unavailable.');
     }
+    $this->setWorkPreference($actor, $work->uuid(), ['touched' => $now]);
     return $this->save($this->create('agency_time_session', $actor, [
       'assignment_uuid' => $record->uuid(),
       'person_uuid' => $actor->person,

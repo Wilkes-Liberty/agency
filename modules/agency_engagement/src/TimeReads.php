@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\agency_engagement;
 
 use Drupal\agency_engagement\Entity\TimeRecord;
+use Drupal\Component\Uuid\Uuid;
 use Drupal\Core\Database\Query\SelectInterface;
 use Drupal\Core\Entity\RevisionableStorageInterface;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
@@ -41,6 +42,54 @@ trait TimeReads {
   ];
 
   /**
+   * Rechecks current authority before returning a verified original receipt.
+   *
+   * The adapter proves the original command arguments, population and revision
+   * mapping. An empty admission means the key has no retained owner.
+   */
+  public function retainedCommandReceipt(string $operation, \Closure $admit): array {
+    $permission = match ($operation) {
+      'engagement_created', 'assignment_offered' => 'coordinate',
+      'entry_created', 'timer_opened', 'timer_stopped' => 'record',
+      default => throw new \InvalidArgumentException('Unsupported retained command.'),
+    };
+    return $this->timeRead($permission, function (TimeActor $actor) use ($operation, $admit): array {
+      $pin = $admit($actor);
+      if ($pin === []) {
+        return [];
+      }
+      foreach (['source', 'target'] as $side) {
+        $identity = $pin[$side] ?? NULL;
+        if (!is_array($identity) || array_keys($identity) !== ['id', 'uuid', 'revision']
+          || !is_int($identity['id']) || $identity['id'] < 1 || !is_int($identity['revision']) || $identity['revision'] < 1
+          || !is_string($identity['uuid']) || !Uuid::isValid($identity['uuid'])) {
+          throw new ConflictHttpException('Invalid retained command receipt.');
+        }
+      }
+      $check = function () use ($pin, $operation, $actor, $admit): void {
+        if ($admit($actor) !== $pin) {
+          throw new ConflictHttpException('Retained command receipt changed.');
+        }
+        $target = $pin['target'];
+        $record = match ($operation) {
+          'engagement_created' => $this->workForRead($target['id'], $actor, 'coordinate'),
+          'assignment_offered' => $this->assignmentForRead($target['id'], $actor, 'coordinate'),
+          'entry_created' => $this->ownEntry($target['id'], $actor),
+          'timer_opened' => $this->ownTimer($target['id'], $actor),
+          'timer_stopped' => $this->timerOwner($target['id'], $actor),
+        };
+        $record = $this->readRevision($record, $target['revision']);
+        if ($this->receipt($record) !== $target) {
+          throw new ConflictHttpException('Retained command target changed.');
+        }
+        $this->assertTimeFields($record, ['id', 'uuid', 'revision_id'], $actor);
+      };
+      $this->retainedChecks[] = $check;
+      return $pin['source'];
+    });
+  }
+
+  /**
    * Reads an inspected work version under explicit current scope.
    */
   public function readEngagement(int $id, ?int $revision = NULL, string $scope = 'coordinate'): array {
@@ -55,20 +104,28 @@ trait TimeReads {
    */
   public function listEngagements(int $after = 0, int $limit = 50, string $scope = 'coordinate'): array {
     $this->readPage($after, $limit);
-    return $this->timeRead($this->readPermission($scope), function (TimeActor $actor) use ($after, $limit, $scope): array {
-      $query = $this->database->select('agency_engagement', 'w')->fields('w', ['id'])
-        ->condition('w.tenant_uuid', $actor->tenant);
-      if ($scope !== 'coordinate') {
-        $query->innerJoin('agency_assignment', 'a', 'a.engagement_uuid = w.uuid AND a.tenant_uuid = w.tenant_uuid');
-        $query->condition('a.person_uuid', $actor->person)->condition('a.capability', $this->readCapability($scope))
-          ->condition('a.status', ['accepted', 'retained_active'], 'IN')->condition('w.status', 'active')->distinct();
-      }
-      $result = [];
-      foreach ($this->pageIds($query, 'w', $after, $limit) as $id) {
-        $result[] = $this->timeProjection($this->workForRead($id, $actor, $scope), $actor);
-      }
-      return $result;
-    });
+    return $this->timeRead($this->readPermission($scope), fn(TimeActor $actor): array => $this->engagementPage($actor, $after, $limit, $scope));
+  }
+
+  /**
+   * Collects engagement projections inside an authorized read.
+   */
+  private function engagementPage(TimeActor $actor, int $after, int $limit, string $scope, bool $activeOnly = FALSE): array {
+    $query = $this->database->select('agency_engagement', 'w')->fields('w', ['id'])
+      ->condition('w.tenant_uuid', $actor->tenant);
+    if ($activeOnly) {
+      $query->condition('w.status', 'active');
+    }
+    if ($scope !== 'coordinate') {
+      $query->innerJoin('agency_assignment', 'a', 'a.engagement_uuid = w.uuid AND a.tenant_uuid = w.tenant_uuid');
+      $query->condition('a.person_uuid', $actor->person)->condition('a.capability', $this->readCapability($scope))
+        ->condition('a.status', ['accepted', 'retained_active'], 'IN')->condition('w.status', 'active')->distinct();
+    }
+    $result = [];
+    foreach ($this->pageIds($query, 'w', $after, $limit) as $id) {
+      $result[] = $this->timeProjection($this->workForRead($id, $actor, $scope), $actor);
+    }
+    return $result;
   }
 
   /**
@@ -174,34 +231,77 @@ trait TimeReads {
   }
 
   /**
+   * Reads selected detail and a revision cursor page under one route scope.
+   */
+  public function submissionHistory(int $id, bool $review, ?int $revision = NULL, int $after = 0, int $limit = 50): array {
+    $this->readPage($after, $limit);
+    return $this->timeRead($review ? 'review' : 'record', function (TimeActor $actor) use ($id, $review, $revision, $after, $limit): array {
+      $current = $this->submissionForRead($id, $actor, $review);
+      $this->assertTimeFields($current, ['revision_id'], $actor);
+      $detail = $this->submissionProjection($this->readRevision($current, $revision), $actor, TRUE);
+      $versions = $this->database->select('agency_time_submission_revision', 'r')
+        ->fields('r', ['revision_id'])->condition('id', $id)->condition('revision_id', $after, '>')
+        ->orderBy('revision_id')->range(0, $limit + 1)->execute()->fetchCol();
+      $history = [];
+      foreach ($versions as $version) {
+        $record = $this->readRevision($current, (int) $version);
+        $this->assertTimeFields($record, ['revision_id', 'status'], $actor);
+        $history[] = ['revision' => (int) $version, 'status' => $record->get('status')->value];
+      }
+      $next = NULL;
+      if (count($history) > $limit) {
+        array_pop($history);
+        $next = $history[$limit - 1]['revision'];
+      }
+      return [
+        'detail' => $detail,
+        'current_revision' => (int) $current->getRevisionId(),
+        'history' => $history,
+        'next' => $next,
+      ];
+    });
+  }
+
+  /**
    * Lists submissions under own or explicit engagement reviewer assignments.
    */
   public function listSubmissions(?int $engagement = NULL, bool $review = FALSE, int $after = 0, int $limit = 50): array {
     $this->readPage($after, $limit);
-    return $this->timeRead($review ? 'review' : 'record', function (TimeActor $actor) use ($engagement, $review, $after, $limit): array {
-      $query = $this->database->select('agency_time_submission', 's')->fields('s', ['id'])
-        ->condition('s.tenant_uuid', $actor->tenant);
-      $query->innerJoin('agency_assignment', 'a', 'a.uuid = s.assignment_uuid AND a.tenant_uuid = s.tenant_uuid AND a.person_uuid = s.person_uuid');
-      $query->innerJoin('agency_engagement', 'w', 'w.uuid = a.engagement_uuid AND w.tenant_uuid = a.tenant_uuid');
-      $query->condition('w.status', 'active')->condition('a.capability', 'contributor');
-      if ($engagement !== NULL) {
-        $work = $this->workForRead($engagement, $actor, $review ? 'reviewer' : 'contributor');
-        $query->condition('w.uuid', $work->uuid());
+    return $this->timeRead($review ? 'review' : 'record', fn(TimeActor $actor): array => $this->submissionPage($actor, $engagement, $review, $after, $limit));
+  }
+
+  /**
+   * Applies the civil-week filter before taking the requested page.
+   */
+  private function submissionPage(TimeActor $actor, ?int $engagement, bool $review, int $after, int $limit, bool $civilOnly = FALSE, ?string $week = NULL): array {
+    $query = $this->database->select('agency_time_submission', 's')->fields('s', ['id'])
+      ->condition('s.tenant_uuid', $actor->tenant);
+    $query->innerJoin('agency_assignment', 'a', 'a.uuid = s.assignment_uuid AND a.tenant_uuid = s.tenant_uuid AND a.person_uuid = s.person_uuid');
+    $query->innerJoin('agency_engagement', 'w', 'w.uuid = a.engagement_uuid AND w.tenant_uuid = a.tenant_uuid');
+    $query->condition('w.status', 'active')->condition('a.capability', 'contributor');
+    if ($civilOnly) {
+      $query->condition('s.period_basis', 'civil_week');
+      if ($week !== NULL) {
+        $query->condition('s.week_start', $week);
       }
-      if ($review) {
-        $query->innerJoin('agency_assignment', 'r', 'r.engagement_uuid = w.uuid AND r.tenant_uuid = w.tenant_uuid');
-        $query->condition('r.person_uuid', $actor->person)->condition('r.capability', 'reviewer')
-          ->condition('r.status', ['accepted', 'retained_active'], 'IN')->condition('s.person_uuid', $actor->person, '<>')->distinct();
-      }
-      else {
-        $query->condition('s.person_uuid', $actor->person)->condition('a.status', ['accepted', 'retained_active'], 'IN');
-      }
-      $result = [];
-      foreach ($this->pageIds($query, 's', $after, $limit) as $id) {
-        $result[] = $this->submissionProjection($this->submissionForRead($id, $actor, $review), $actor);
-      }
-      return $result;
-    });
+    }
+    if ($engagement !== NULL) {
+      $work = $this->workForRead($engagement, $actor, $review ? 'reviewer' : 'contributor');
+      $query->condition('w.uuid', $work->uuid());
+    }
+    if ($review) {
+      $query->innerJoin('agency_assignment', 'r', 'r.engagement_uuid = w.uuid AND r.tenant_uuid = w.tenant_uuid');
+      $query->condition('r.person_uuid', $actor->person)->condition('r.capability', 'reviewer')
+        ->condition('r.status', ['accepted', 'retained_active'], 'IN')->condition('s.person_uuid', $actor->person, '<>')->distinct();
+    }
+    else {
+      $query->condition('s.person_uuid', $actor->person)->condition('a.status', ['accepted', 'retained_active'], 'IN');
+    }
+    $result = [];
+    foreach ($this->pageIds($query, 's', $after, $limit) as $id) {
+      $result[] = $this->submissionProjection($this->submissionForRead($id, $actor, $review), $actor);
+    }
+    return $result;
   }
 
   /**

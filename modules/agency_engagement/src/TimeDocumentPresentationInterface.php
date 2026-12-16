@@ -19,6 +19,9 @@ interface TimeDocumentPresentationInterface {
    * native prices, body or sources, replacing/committing the transaction, or
    * performing external effects. Required adapters throw when unavailable.
    *
+   * Each entry includes engagement_uuid and retains its order within that work.
+   * This identifies its statement group even when input revisions interleave.
+   *
    * Exact retries do not call capture again. A host requiring presentation must
    * implement TimeCommandCompletionInterface and verify the retained matching
    * presentation before commit on both mutation and retry. Its absence refuses

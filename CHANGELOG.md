@@ -6,6 +6,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha31] - 2026-12-16
+
+### Added
+- Contributors and assigned reviewers can page through submission revision states while inspecting one revision in detail.
+- Contributors and reviewers can read weekly work, entries, edit history, timers and favorites. Commercial workspaces support statement publication, invoice drafting and revision, and amendment review. Clients can read their authorized statement summaries in the recorded language. Hosts can recover verified command receipts and the exact revision produced by an imported amendment.
+
+### Fixed
+- Include the verified engagement identity with each document source so grouped statements can freeze translations for the correct entry.
+
+  Staff statement and invoice reads can now resolve retained presentation inside the authorized provider transaction.
+- Exclude approved nonbillable time from the entry list for a new hourly invoice draft.
+
 ## [1.0.0-alpha30] - 2026-12-14
 
 ### Added

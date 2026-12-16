@@ -35,8 +35,8 @@ trait TimeDocumentCapture {
     foreach ($works as $work) {
       $sources['engagements'][] = $this->documentSource($work, $actor, $kind);
     }
-    foreach ($entries as $entry) {
-      $sources['entries'][] = $this->documentSource($entry, $actor, $kind);
+    foreach ($entries as [$engagementUuid, $entry]) {
+      $sources['entries'][] = $this->documentSource($entry, $actor, $kind) + ['engagement_uuid' => $engagementUuid];
     }
     $this->environment->captureDocument($actor, $kind, $receipt, $body, $sources);
   }
