@@ -25,11 +25,23 @@ trait TimeDocumentReads {
   }
 
   /**
+   * Projects one invoice selection with its work revision and next-page flag.
+   */
+  public function withUnbilledInvoicePage(int $engagement, int $after, int $limit, \Closure $project): array {
+    if ($after < 0 || $limit < 1 || $limit > 100) {
+      throw new \InvalidArgumentException('Use a nonnegative cursor and one to 100 invoice entries.');
+    }
+    return $this->approvedPublicEntryPage($engagement, $after, $limit, 'invoice', TRUE, $project);
+  }
+
+  /**
    * Optional invoice claim filtering stays inside the owned read transaction.
    */
-  private function approvedPublicEntryPage(int $engagement, int $after, int $limit, string $scope, bool $unbilled = FALSE): array {
-    $this->readPage($after, $limit);
-    return $this->timeRead($scope, function (TimeActor $actor) use ($engagement, $after, $limit, $unbilled): array {
+  private function approvedPublicEntryPage(int $engagement, int $after, int $limit, string $scope, bool $unbilled = FALSE, ?\Closure $project = NULL): array {
+    if ($project === NULL) {
+      $this->readPage($after, $limit);
+    }
+    return $this->timeRead($scope, function (TimeActor $actor) use ($engagement, $after, $limit, $unbilled, $project): array {
       $work = $this->workForRead($engagement, $actor, 'reviewer');
       $query = $this->database->select('agency_time_entry', 'e')->fields('e', ['id'])
         ->condition('e.tenant_uuid', $actor->tenant)->condition('e.status', 'accepted')
@@ -41,7 +53,8 @@ trait TimeDocumentReads {
         $query->isNull('c.entry_uuid')->condition('e.billable', 1);
       }
       $result = [];
-      foreach ($this->pageIds($query, 'e', $after, $limit) as $id) {
+      $ids = $this->pageIds($query, 'e', $after, $project === NULL ? $limit : $limit + 1);
+      foreach (array_slice($ids, 0, $limit) as $id) {
         [$entry, $currentWork] = $this->statementEntry($id, $actor);
         if ($currentWork->uuid() !== $work->uuid() || $entry->get('status')->value !== 'accepted') {
           throw new ConflictHttpException('Approved document input changed.');
@@ -50,6 +63,17 @@ trait TimeDocumentReads {
           throw new ConflictHttpException('Unbilled document input changed.');
         }
         $result[] = $this->publicDocumentEntry($entry, $actor);
+      }
+      if ($project !== NULL) {
+        $this->assertTimeFields($work, ['id', 'revision_id', 'title', 'commercial_kind'], $actor);
+        $result = $project([
+          'engagement' => (int) $work->id(),
+          'revision' => (int) $work->getRevisionId(),
+          'title' => (string) $work->get('title')->value,
+          'kind' => (string) $work->get('commercial_kind')->value,
+          'entries' => $result,
+          'more' => count($ids) > $limit,
+        ]);
       }
       $this->workForRead($engagement, $actor, 'reviewer');
       return $result;

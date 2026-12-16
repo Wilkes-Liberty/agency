@@ -487,6 +487,7 @@ final class TimeProviderTest extends KernelTestBase {
     $presentation = $db->select('time_proof_presentation', 'p')->fields('p')->condition('uuid', $statement['uuid'])->execute()->fetchAssoc();
     $captured = json_decode($presentation['payload'], TRUE, 32, JSON_THROW_ON_ERROR);
     self::assertSame((int) $db->select('agency_statement', 's')->fields('s', ['created'])->condition('id', $statement['id'])->execute()->fetchField(), $captured[3]['document_created']);
+    self::assertSame($clientWork['uuid'], $captured[3]['entries'][0]['engagement_uuid'] ?? NULL);
     self::assertSame($approvedEntry->language()->getId(), $captured[3]['entries'][0]['langcode']);
     self::assertSame(['public_summary'], array_keys($captured[3]['entries'][0]['fields']));
     self::assertStringNotContainsString('Private source prose', $presentation['payload']);
@@ -494,6 +495,11 @@ final class TimeProviderTest extends KernelTestBase {
     $this->refuses(fn() => $commands->issueStatement('statement-key-001', $statementPins, 60, 'budget'), TimeProviderEvidenceFailure::class);
     self::assertSame($captures, $environment->captures);
     $db->insert('time_proof_presentation')->fields($presentation)->execute();
+    $project = function (array $document) use ($db): array {
+      self::assertTrue($db->inTransaction());
+      return ['uuid' => $document['uuid']];
+    };
+    self::assertSame(['uuid' => $statement['uuid']], $commands->readStatement($statement['id'], $project));
     $snapshot = $commands->readStatement($statement['id']);
     self::assertSame($statement['id'], $commands->listStatements($clientWork['id'])[0]['id']);
     self::assertSame([], $commands->listStatements($clientWork['id'], $statement['id']));
@@ -1068,6 +1074,16 @@ final class TimeProviderTest extends KernelTestBase {
     self::assertContains($nonbillable['id'], array_column($invoiceRows, 'id'));
     $invoiceRows = $commands->listUnbilledApprovedEntries($clientWork['id']);
     self::assertNotContains($nonbillable['id'], array_column($invoiceRows, 'id'));
+    $inspectPage = function (array $page) use ($db): array {
+      self::assertTrue($db->inTransaction());
+      return $page;
+    };
+    $firstPage = $commands->withUnbilledInvoicePage($clientWork['id'], 0, 1, $inspectPage);
+    self::assertTrue($firstPage['more']);
+    self::assertSame([$invoiceRows[0]], $firstPage['entries']);
+    $lastPage = $commands->withUnbilledInvoicePage($clientWork['id'], $invoiceRows[0]['id'], 1, $inspectPage);
+    self::assertFalse($lastPage['more']);
+    self::assertSame([$invoiceRows[1]], $lastPage['entries']);
     $invoicePins = array_map(static fn(array $row): array => ['id' => $row['id'], 'revision' => $row['revision']], $invoiceRows);
     $terms = [
       'merchant' => 'Example merchant',
@@ -1089,10 +1105,15 @@ final class TimeProviderTest extends KernelTestBase {
     $environment->mutateInvoiceClaim = FALSE;
     self::assertSame(0, (int) $db->select('agency_time_invoice_claim', 'c')->countQuery()->execute()->fetchField());
     $invoice = $commands->draftInvoice('invoice-draft-01', $clientWork['id'], $clientWork['revision'], $invoicePins, $terms);
+    $payload = $db->select('time_proof_presentation', 'p')->fields('p', ['payload'])->condition('uuid', $invoice['uuid'])->execute()->fetchField();
+    $entries = json_decode($payload, TRUE, 32, JSON_THROW_ON_ERROR)[3]['entries'];
+    self::assertSame(array_column($invoicePins, 'id'), array_column($entries, 'id'));
+    self::assertSame(array_fill(0, count($invoicePins), $clientWork['uuid']), array_column($entries, 'engagement_uuid'));
     $invoiceCaptures = $environment->captures;
     self::assertSame($invoice, $commands->draftInvoice('invoice-draft-01', $clientWork['id'], $clientWork['revision'], $invoicePins, $terms));
     self::assertSame($invoiceCaptures, $environment->captures);
     $originalInvoice = $commands->readInvoice($invoice['id']);
+    self::assertSame(['uuid' => $invoice['uuid']], $commands->readInvoice($invoice['id'], $project));
     self::assertSame(502, $originalInvoice['body']['total_minor']);
     self::assertSame([], $commands->listUnbilledApprovedEntries($clientWork['id']));
     $this->refuses(fn() => $commands->draftInvoice('invoice-duplicate', $clientWork['id'], $clientWork['revision'], $invoicePins, $terms), ConflictHttpException::class);
