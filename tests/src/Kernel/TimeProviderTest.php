@@ -67,6 +67,8 @@ final class TimeProviderTest extends KernelTestBase {
     // Dispose only the synthetic collision, then exercise the real update.
     $db->schema()->dropTable('agency_time_submission_revision');
     agency_engagement_update_11002();
+    agency_engagement_update_11012();
+    $this->refuses(static fn() => agency_engagement_update_11012(), UpdateException::class);
     $db->schema()->createTable('agency_statement_revision', [
       'fields' => ['retained' => ['type' => 'int', 'not null' => TRUE]],
     ]);
