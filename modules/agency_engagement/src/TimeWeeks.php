@@ -13,6 +13,138 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 trait TimeWeeks {
 
   /**
+   * Sets a personal preference without changing the engagement revision.
+   */
+  public function favoriteEngagement(string $key, int $id, bool $favorite): array {
+    return $this->command('engagement_favorite', $key, [$id, $favorite], 'record',
+      fn(TimeActor $actor) => $this->workForRead($id, $actor, 'contributor'),
+      function (TimeActor $actor) use ($id, $favorite): array {
+        $work = $this->workForRead($id, $actor, 'contributor');
+        $this->setWorkPreference($actor, $work->uuid(), ['favorite' => (int) $favorite]);
+        $receipt = $this->receipt($work);
+        $this->environment->evidence('engagement_favorite', $receipt + [
+          'entity_type' => 'agency_engagement',
+          'actor' => $actor->uid,
+        ]);
+        return $receipt;
+      });
+  }
+
+  /**
+   * Writes only the selected preference and verifies it through commit.
+   */
+  private function setWorkPreference(TimeActor $actor, string $work, array $fields): void {
+    $this->database->merge('agency_time_preference')->keys([
+      'tenant_uuid' => $actor->tenant,
+      'person_uuid' => $actor->person,
+      'engagement_uuid' => $work,
+    ])->fields($fields)->execute();
+    $read = fn() => $this->database->select('agency_time_preference', 'p')->fields('p', ['favorite', 'touched'])
+      ->condition('tenant_uuid', $actor->tenant)->condition('person_uuid', $actor->person)
+      ->condition('engagement_uuid', $work)->execute()->fetchAssoc();
+    $expected = $read();
+    $this->retainedChecks[] = function () use ($read, $expected): void {
+      if (!$expected || $read() !== $expected) {
+        throw new ConflictHttpException('Time preference changed during required evidence.');
+      }
+    };
+  }
+
+  /**
+   * Reads an actor's preferences for an authorized page of engagements.
+   */
+  private function workPreferences(TimeActor $actor, array $uuids): array {
+    $rows = array_fill_keys($uuids, ['favorite' => FALSE, 'recent' => 0]);
+    if ($rows) {
+      $query = $this->database->select('agency_time_preference', 'p')
+        ->fields('p', ['engagement_uuid', 'favorite', 'touched'])
+        ->condition('tenant_uuid', $actor->tenant)->condition('person_uuid', $actor->person)
+        ->condition('engagement_uuid', array_keys($rows), 'IN');
+      foreach ($query->execute() as $row) {
+        $rows[$row->engagement_uuid] = ['favorite' => (bool) $row->favorite, 'recent' => (int) $row->touched];
+      }
+    }
+    return $rows;
+  }
+
+  /**
+   * Projects civil-week work, own entries and scoped submissions atomically.
+   */
+  public function withWeekWorkspace(bool $review, ?int $engagement, ?string $week, int $workAfter, int $entryAfter, int $submissionAfter, \Closure $project): array {
+    if (min($workAfter, $entryAfter, $submissionAfter) < 0) {
+      throw new \InvalidArgumentException('Use nonnegative workspace cursors.');
+    }
+    $end = $week === NULL ? NULL : $this->civilMonday($week)->modify('+6 days')->format('Y-m-d');
+    $scope = $review ? 'reviewer' : 'contributor';
+    return $this->timeRead($this->readPermission($scope), function (TimeActor $actor) use ($review, $engagement, $week, $end, $scope, $workAfter, $entryAfter, $submissionAfter, $project): array {
+      $page = [
+        'work' => $this->engagementPage($actor, $workAfter, 51, $scope),
+        'selected_work' => NULL,
+        'entries' => [],
+        'submissions' => [],
+        'week_start' => $week,
+        'week_end' => $end,
+      ];
+      if ($engagement !== NULL) {
+        $work = $this->workForRead($engagement, $actor, $scope);
+        $page['selected_work'] = $this->timeProjection($work, $actor);
+        if (!$review && $week !== NULL) {
+          $query = $this->database->select('agency_time_entry', 'e')->fields('e', ['id'])
+            ->condition('e.tenant_uuid', $actor->tenant)->condition('e.person_uuid', $actor->person)
+            ->condition('e.status', ['drafted', 'submitted', 'accepted'], 'IN')
+            ->condition('e.entry_date', [$week, $end], 'BETWEEN');
+          $query->innerJoin('agency_assignment', 'a', 'a.uuid = e.assignment_uuid AND a.tenant_uuid = e.tenant_uuid AND a.person_uuid = e.person_uuid');
+          $query->condition('a.engagement_uuid', $work->uuid())->condition('a.capability', 'contributor')
+            ->condition('a.status', ['accepted', 'retained_active'], 'IN');
+          foreach ($this->pageIds($query, 'e', $entryAfter, 101) as $id) {
+            $entry = $this->timeProjection($this->ownEntry($id, $actor), $actor);
+            $entry['overlap'] = $this->ownIntervalOverlaps($actor, $entry);
+            $page['entries'][] = $entry;
+          }
+        }
+        $page['submissions'] = $this->submissionPage($actor, $engagement, $review, $submissionAfter, 51, TRUE, $week);
+      }
+      foreach (['work' => 50, 'entries' => 100, 'submissions' => 50] as $section => $limit) {
+        $cursor = $section === 'work' ? 'work_next' : $section . '_next';
+        $page[$cursor] = NULL;
+        if (count($page[$section]) > $limit) {
+          array_pop($page[$section]);
+          $page[$cursor] = $page[$section][$limit - 1]['id'];
+        }
+      }
+      $result = $project($page);
+      if ($engagement !== NULL) {
+        $this->workForRead($engagement, $actor, $scope);
+      }
+      return $result;
+    });
+  }
+
+  /**
+   * Compares only current intervals belonging to this contributor.
+   */
+  private function ownIntervalOverlaps(TimeActor $actor, array $entry): bool {
+    if ($entry['input_mode'] !== 'interval') {
+      return FALSE;
+    }
+    $query = $this->database->select('agency_time_entry', 'e')->fields('e', ['id'])
+      ->condition('e.tenant_uuid', $actor->tenant)->condition('e.person_uuid', $actor->person)
+      ->condition('e.id', $entry['id'], '<>')->condition('e.input_mode', 'interval')
+      ->condition('e.status', ['drafted', 'submitted', 'accepted'], 'IN')
+      ->condition('e.started_at', $entry['ended_at'], '<')->condition('e.ended_at', $entry['started_at'], '>');
+    $query->innerJoin('agency_assignment', 'a', 'a.uuid = e.assignment_uuid AND a.tenant_uuid = e.tenant_uuid AND a.person_uuid = e.person_uuid');
+    $query->innerJoin('agency_engagement', 'w', 'w.uuid = a.engagement_uuid AND w.tenant_uuid = a.tenant_uuid');
+    $query->condition('w.status', 'active');
+    $id = $query->condition('a.capability', 'contributor')->condition('a.status', ['accepted', 'retained_active'], 'IN')
+      ->orderBy('e.id')->range(0, 1)->execute()->fetchField();
+    if ($id === FALSE) {
+      return FALSE;
+    }
+    $this->assertTimeFields($this->ownEntry((int) $id, $actor), ['started_at', 'ended_at', 'input_mode', 'status'], $actor);
+    return TRUE;
+  }
+
+  /**
    * Selects Monday through Sunday by recorded date, not UTC interval bounds.
    */
   public function submitWeek(string $key, int $assignment, string $monday, array $entries): array {
