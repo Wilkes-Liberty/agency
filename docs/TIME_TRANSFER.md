@@ -516,3 +516,11 @@ provider checks the selected target revision, current work authority and field
 visibility in an owned transaction. A timer stop retains the owner's recovery
 access after assignment withdrawal. A timer start requires a current contributor
 assignment.
+
+### Public statement feed
+
+After verifying the client and every engagement in a frozen statement, a host
+can call `PublicStatementProjection::statement()` with its public document ID,
+creation timestamp and authorized snapshot. The result includes the frozen group
+titles, public summaries, dates, time quantities and recorded presentation
+language. The host owns authentication, field access, pagination and custody.
