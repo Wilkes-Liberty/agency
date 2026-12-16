@@ -131,10 +131,17 @@ trait TimeInvoices {
   /**
    * Reads an immutable draft under current invoice and assigned work authority.
    */
-  public function readInvoice(int $id): array {
-    return $this->timeRead('invoice', function (TimeActor $actor) use ($id): array {
+  public function readInvoice(int $id, ?\Closure $project = NULL): array {
+    return $this->timeRead('invoice', function (TimeActor $actor) use ($id, $project): array {
       $record = $this->invoiceRecord($id, $actor);
       $result = $this->invoiceProjection($record, $actor);
+      if ($project !== NULL) {
+        $display = $project($result);
+        if ($result !== $this->invoiceProjection($this->invoiceRecord($id, $actor), $actor)) {
+          throw new ConflictHttpException('Invoice changed during presentation.');
+        }
+        return $display;
+      }
       $this->invoiceRecord($id, $actor);
       return $result;
     });

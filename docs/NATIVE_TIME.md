@@ -321,6 +321,10 @@ retries. Exact retries never recapture labels, prose or recipient preferences.
 Each entry descriptor carries its verified `engagement_uuid`. Group descriptors
 by that UUID, preserving their order within each engagement, to align them with
 statement lines when the submitted revisions interleave different engagements.
+Staff reads of statements and invoices accept an optional presentation callback.
+It receives the authorized projection inside the provider transaction and must
+return an array. Use it for retained local presentation. Actor, record and
+field access are checked before returning. Callbacks must have no external effects.
 Source language may be `und`; it is never replaced by recipient locale.
 
 

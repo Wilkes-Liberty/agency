@@ -499,8 +499,8 @@ final class TimeRecords {
   /**
    * Reads frozen public prose under current publisher and reviewer authority.
    */
-  public function readStatement(int $id): array {
-    return $this->scope(function () use ($id): array {
+  public function readStatement(int $id, ?\Closure $project = NULL): array {
+    return $this->scope(function () use ($id, $project): array {
       $actor = $this->environment->actor('publish');
       $this->serialize();
       $record = $this->load('agency_statement', $id, $actor);
@@ -510,6 +510,11 @@ final class TimeRecords {
         'created' => (int) $record->get('created')->value,
         'body' => json_decode($record->get('body')->value, TRUE, 32, JSON_THROW_ON_ERROR),
       ];
+      if ($project !== NULL) {
+        $result = $project($result);
+        $record = $this->load('agency_statement', $id, $actor);
+        $this->assertTimeFields($record, ['id', 'uuid', 'revision_id', 'body', 'created'], $actor);
+      }
       $this->statementAuthority($record, $actor);
       $this->sameActor($actor, 'publish');
       return $result;

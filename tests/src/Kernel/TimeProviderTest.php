@@ -486,6 +486,11 @@ final class TimeProviderTest extends KernelTestBase {
     $this->refuses(fn() => $commands->issueStatement('statement-key-001', $statementPins, 60, 'budget'), TimeProviderEvidenceFailure::class);
     self::assertSame($captures, $environment->captures);
     $db->insert('time_proof_presentation')->fields($presentation)->execute();
+    $project = function (array $document) use ($db): array {
+      self::assertTrue($db->inTransaction());
+      return ['uuid' => $document['uuid']];
+    };
+    self::assertSame(['uuid' => $statement['uuid']], $commands->readStatement($statement['id'], $project));
     $snapshot = $commands->readStatement($statement['id']);
     self::assertSame($statement['id'], $commands->listStatements($clientWork['id'])[0]['id']);
     self::assertSame([], $commands->listStatements($clientWork['id'], $statement['id']));
@@ -1089,6 +1094,7 @@ final class TimeProviderTest extends KernelTestBase {
     self::assertSame($invoice, $commands->draftInvoice('invoice-draft-01', $clientWork['id'], $clientWork['revision'], $invoicePins, $terms));
     self::assertSame($invoiceCaptures, $environment->captures);
     $originalInvoice = $commands->readInvoice($invoice['id']);
+    self::assertSame(['uuid' => $invoice['uuid']], $commands->readInvoice($invoice['id'], $project));
     self::assertSame(502, $originalInvoice['body']['total_minor']);
     self::assertSame([], $commands->listUnbilledApprovedEntries($clientWork['id']));
     $this->refuses(fn() => $commands->draftInvoice('invoice-duplicate', $clientWork['id'], $clientWork['revision'], $invoicePins, $terms), ConflictHttpException::class);
