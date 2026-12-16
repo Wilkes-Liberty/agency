@@ -1045,13 +1045,20 @@ final class TimeProviderTest extends KernelTestBase {
       'seconds' => 120,
       'public_summary' => 'Additional approved work',
     ]));
+    $nonbillable = $commands->createEntry('invoice-nonbillable-entry', $clientOffer['id'], array_replace($input, [
+      'billable' => FALSE,
+    ]));
     $secondInvoiceSubmission = $commands->submitTime('invoice-second-submit', $clientOffer['id'], $start, $start + 86400, [
       ['id' => $secondInvoiceEntry['id'], 'revision' => $secondInvoiceEntry['revision']],
+      ['id' => $nonbillable['id'], 'revision' => $nonbillable['revision']],
     ]);
     $environment->uid = (int) $people['reviewer']->id();
     $commands->reviewSubmission('invoice-second-review', $secondInvoiceSubmission['id'], $secondInvoiceSubmission['revision'], TRUE);
     $environment->permissions[$environment->uid][] = 'invoice';
     $invoiceRows = $commands->listApprovedPublicEntries($clientWork['id'], 0, 50, 'invoice');
+    self::assertContains($nonbillable['id'], array_column($invoiceRows, 'id'));
+    $invoiceRows = $commands->listUnbilledApprovedEntries($clientWork['id']);
+    self::assertNotContains($nonbillable['id'], array_column($invoiceRows, 'id'));
     $invoicePins = array_map(static fn(array $row): array => ['id' => $row['id'], 'revision' => $row['revision']], $invoiceRows);
     $terms = [
       'merchant' => 'Example merchant',

@@ -38,7 +38,7 @@ trait TimeDocumentReads {
       $query->condition('a.engagement_uuid', $work->uuid())->condition('a.capability', 'contributor');
       if ($unbilled) {
         $query->leftJoin('agency_time_invoice_claim', 'c', 'c.entry_uuid = e.uuid AND c.tenant_uuid = e.tenant_uuid');
-        $query->isNull('c.entry_uuid');
+        $query->isNull('c.entry_uuid')->condition('e.billable', 1);
       }
       $result = [];
       foreach ($this->pageIds($query, 'e', $after, $limit) as $id) {
