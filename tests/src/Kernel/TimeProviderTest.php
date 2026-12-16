@@ -1113,6 +1113,14 @@ final class TimeProviderTest extends KernelTestBase {
     self::assertSame($invoice, $commands->draftInvoice('invoice-draft-01', $clientWork['id'], $clientWork['revision'], $invoicePins, $terms));
     self::assertSame($invoiceCaptures, $environment->captures);
     $originalInvoice = $commands->readInvoice($invoice['id']);
+    $workspace = $commands->withDocumentWorkspace('invoice', $clientWork['id'], $invoice['id'], 0, function (array $page) use ($db): array {
+      self::assertTrue($db->inTransaction());
+      return $page;
+    });
+    self::assertSame($clientWork['uuid'], $workspace['selected']['uuid']);
+    self::assertSame($invoice['uuid'], $workspace['documents'][0]['uuid']);
+    self::assertSame($invoice['uuid'], $workspace['prior']['uuid']);
+    self::assertSame(array_column($invoicePins, 'id'), array_column($workspace['prior']['entries'], 'id'));
     self::assertSame(['uuid' => $invoice['uuid']], $commands->readInvoice($invoice['id'], $project));
     self::assertSame(502, $originalInvoice['body']['total_minor']);
     self::assertSame([], $commands->listUnbilledApprovedEntries($clientWork['id']));

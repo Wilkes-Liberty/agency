@@ -324,6 +324,13 @@ retries. Exact retries never recapture labels, prose or recipient preferences.
 Each entry descriptor carries its verified `engagement_uuid`. Group descriptors
 by that UUID, preserving their order within each engagement, to align them with
 statement lines when the submitted revisions interleave different engagements.
+A host can use `withDocumentWorkspace()` to read the work selector, selected
+engagement, eligible revisions and document list within one native transaction.
+Statement and invoice views require their respective permissions and reviewer
+assignment. Amendment review requires its reviewer scope. Management requires
+coordination authority. A revision preview requires the current complete claim.
+The projection callback runs before the final authorization and integrity checks.
+
 The invoice workspace can request up to 100 approved, unclaimed billable entries
 with `withUnbilledInvoicePage()`. Its callback receives the inspected engagement
 revision, a page of public lines and a flag for another eligible line. The

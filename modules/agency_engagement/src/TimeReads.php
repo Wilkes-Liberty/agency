@@ -55,20 +55,28 @@ trait TimeReads {
    */
   public function listEngagements(int $after = 0, int $limit = 50, string $scope = 'coordinate'): array {
     $this->readPage($after, $limit);
-    return $this->timeRead($this->readPermission($scope), function (TimeActor $actor) use ($after, $limit, $scope): array {
-      $query = $this->database->select('agency_engagement', 'w')->fields('w', ['id'])
-        ->condition('w.tenant_uuid', $actor->tenant);
-      if ($scope !== 'coordinate') {
-        $query->innerJoin('agency_assignment', 'a', 'a.engagement_uuid = w.uuid AND a.tenant_uuid = w.tenant_uuid');
-        $query->condition('a.person_uuid', $actor->person)->condition('a.capability', $this->readCapability($scope))
-          ->condition('a.status', ['accepted', 'retained_active'], 'IN')->condition('w.status', 'active')->distinct();
-      }
-      $result = [];
-      foreach ($this->pageIds($query, 'w', $after, $limit) as $id) {
-        $result[] = $this->timeProjection($this->workForRead($id, $actor, $scope), $actor);
-      }
-      return $result;
-    });
+    return $this->timeRead($this->readPermission($scope), fn(TimeActor $actor): array => $this->engagementPage($actor, $after, $limit, $scope));
+  }
+
+  /**
+   * Collects engagement projections inside an authorized read.
+   */
+  private function engagementPage(TimeActor $actor, int $after, int $limit, string $scope, bool $activeOnly = FALSE): array {
+    $query = $this->database->select('agency_engagement', 'w')->fields('w', ['id'])
+      ->condition('w.tenant_uuid', $actor->tenant);
+    if ($activeOnly) {
+      $query->condition('w.status', 'active');
+    }
+    if ($scope !== 'coordinate') {
+      $query->innerJoin('agency_assignment', 'a', 'a.engagement_uuid = w.uuid AND a.tenant_uuid = w.tenant_uuid');
+      $query->condition('a.person_uuid', $actor->person)->condition('a.capability', $this->readCapability($scope))
+        ->condition('a.status', ['accepted', 'retained_active'], 'IN')->condition('w.status', 'active')->distinct();
+    }
+    $result = [];
+    foreach ($this->pageIds($query, 'w', $after, $limit) as $id) {
+      $result[] = $this->timeProjection($this->workForRead($id, $actor, $scope), $actor);
+    }
+    return $result;
   }
 
   /**
