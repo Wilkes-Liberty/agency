@@ -22,7 +22,10 @@ trait TimeWeeks {
         $work = $this->workForRead($id, $actor, 'contributor');
         $this->setWorkPreference($actor, $work->uuid(), ['favorite' => (int) $favorite]);
         $receipt = $this->receipt($work);
-        $this->environment->evidence('engagement_favorite', $receipt + ['entity_type' => 'agency_engagement', 'actor' => $actor->uid]);
+        $this->environment->evidence('engagement_favorite', $receipt + [
+          'entity_type' => 'agency_engagement',
+          'actor' => $actor->uid,
+        ]);
         return $receipt;
       });
   }
@@ -53,7 +56,8 @@ trait TimeWeeks {
   private function workPreferences(TimeActor $actor, array $uuids): array {
     $rows = array_fill_keys($uuids, ['favorite' => FALSE, 'recent' => 0]);
     if ($rows) {
-      $query = $this->database->select('agency_time_preference', 'p')->fields('p', ['engagement_uuid', 'favorite', 'touched'])
+      $query = $this->database->select('agency_time_preference', 'p')
+        ->fields('p', ['engagement_uuid', 'favorite', 'touched'])
         ->condition('tenant_uuid', $actor->tenant)->condition('person_uuid', $actor->person)
         ->condition('engagement_uuid', array_keys($rows), 'IN');
       foreach ($query->execute() as $row) {
