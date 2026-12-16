@@ -223,6 +223,13 @@ final class TimeProviderTest extends KernelTestBase {
     $this->refuses(fn() => $commands->readAssignment($offer['id'], NULL, 'contributor'), AccessDeniedHttpException::class);
     $environment->uid = (int) $people['contributor']->id();
     $entry = $commands->createEntry('entry-key-0001', $offer['id'], $input);
+    $admit = static fn(TimeActor $actor): array => ['source' => $entry, 'target' => $entry];
+    self::assertSame($entry, $commands->retainedCommandReceipt('entry_created', $admit));
+    $environment->uid = (int) $people['other']->id();
+    $this->refuses(fn() => $commands->retainedCommandReceipt('entry_created', $admit), AccessDeniedHttpException::class);
+    $environment->uid = (int) $people['contributor']->id();
+    $this->refuses(fn() => $commands->retainedCommandReceipt('entry_created',
+      static fn(): array => ['source' => $entry + ['note' => 'private'], 'target' => $entry]), ConflictHttpException::class);
     self::assertSame($entry, $commands->createEntry('entry-key-0001', $offer['id'], $input));
     $correction = $commands->correctEntry('correct-key-0001', $entry['id'], $entry['revision'], array_replace($input, ['seconds' => 3728]));
     self::assertGreaterThan($entry['revision'], $correction['revision']);

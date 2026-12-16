@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\agency_engagement;
 
 use Drupal\agency_engagement\Entity\TimeRecord;
+use Drupal\Component\Uuid\Uuid;
 use Drupal\Core\Database\Query\SelectInterface;
 use Drupal\Core\Entity\RevisionableStorageInterface;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
@@ -39,6 +40,54 @@ trait TimeReads {
       'entry_uuid', 'entry_revision', 'timezone', 'stop_reason',
     ],
   ];
+
+  /**
+   * Rechecks current authority before returning a verified original receipt.
+   *
+   * The adapter proves the original command arguments, population and revision
+   * mapping. An empty admission means the key has no retained owner.
+   */
+  public function retainedCommandReceipt(string $operation, \Closure $admit): array {
+    $permission = match ($operation) {
+      'engagement_created', 'assignment_offered' => 'coordinate',
+      'entry_created', 'timer_opened', 'timer_stopped' => 'record',
+      default => throw new \InvalidArgumentException('Unsupported retained command.'),
+    };
+    return $this->timeRead($permission, function (TimeActor $actor) use ($operation, $admit): array {
+      $pin = $admit($actor);
+      if ($pin === []) {
+        return [];
+      }
+      foreach (['source', 'target'] as $side) {
+        $identity = $pin[$side] ?? NULL;
+        if (!is_array($identity) || array_keys($identity) !== ['id', 'uuid', 'revision']
+          || !is_int($identity['id']) || $identity['id'] < 1 || !is_int($identity['revision']) || $identity['revision'] < 1
+          || !is_string($identity['uuid']) || !Uuid::isValid($identity['uuid'])) {
+          throw new ConflictHttpException('Invalid retained command receipt.');
+        }
+      }
+      $check = function () use ($pin, $operation, $actor, $admit): void {
+        if ($admit($actor) !== $pin) {
+          throw new ConflictHttpException('Retained command receipt changed.');
+        }
+        $target = $pin['target'];
+        $record = match ($operation) {
+          'engagement_created' => $this->workForRead($target['id'], $actor, 'coordinate'),
+          'assignment_offered' => $this->assignmentForRead($target['id'], $actor, 'coordinate'),
+          'entry_created' => $this->ownEntry($target['id'], $actor),
+          'timer_opened' => $this->ownTimer($target['id'], $actor),
+          'timer_stopped' => $this->timerOwner($target['id'], $actor),
+        };
+        $record = $this->readRevision($record, $target['revision']);
+        if ($this->receipt($record) !== $target) {
+          throw new ConflictHttpException('Retained command target changed.');
+        }
+        $this->assertTimeFields($record, ['id', 'uuid', 'revision_id'], $actor);
+      };
+      $this->retainedChecks[] = $check;
+      return $pin['source'];
+    });
+  }
 
   /**
    * Reads an inspected work version under explicit current scope.
