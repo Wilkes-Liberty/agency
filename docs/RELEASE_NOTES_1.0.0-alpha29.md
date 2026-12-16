@@ -12,7 +12,7 @@ requalify. Logout coverage follows alpha11's `user.logout` path.
 ## Upgrade
 
 Requirements match 1.0.0-alpha28 plus the OpenID Connect alpha11 writer
-requalification. Host cold pins (webcms#2169) can move to this exact release
+requalification. Host cold pins can move to this exact release
 after the tag exists.
 
 The full list of changes is in [CHANGELOG.md](../CHANGELOG.md).
