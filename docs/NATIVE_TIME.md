@@ -318,6 +318,9 @@ commit or replace the transaction, or perform external effects. An unavailable
 required adapter throws. A host requiring presentation must also use command
 completion to verify matching retained presentation on both new commands and
 retries. Exact retries never recapture labels, prose or recipient preferences.
+Each entry descriptor carries its verified `engagement_uuid`. Group descriptors
+by that UUID, preserving their order within each engagement, to align them with
+statement lines when the submitted revisions interleave different engagements.
 Source language may be `und`; it is never replaced by recipient locale.
 
 

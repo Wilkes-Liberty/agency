@@ -472,7 +472,7 @@ final class TimeRecords {
           $organization = $current;
           $works[$work->uuid()] = $work->uuid();
           $workSources[$work->uuid()] = $work;
-          $entrySources[] = $entry;
+          $entrySources[] = [$work->uuid(), $entry];
           $pins[] = $this->receipt($entry);
           $lines[] = $version + [
             'engagement' => (int) $work->id(),

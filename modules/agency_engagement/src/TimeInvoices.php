@@ -74,7 +74,7 @@ trait TimeInvoices {
           }
           $claims[(int) $entry->id()] = $claim === NULL ? NULL : $supersedes;
           $pins[] = $this->receipt($entry);
-          $sources[] = $entry;
+          $sources[] = [$entryWork->uuid(), $entry];
           $lines[] = [
             'id' => (int) $entry->id(),
             'revision' => (int) $entry->getRevisionId(),

@@ -478,6 +478,7 @@ final class TimeProviderTest extends KernelTestBase {
     $presentation = $db->select('time_proof_presentation', 'p')->fields('p')->condition('uuid', $statement['uuid'])->execute()->fetchAssoc();
     $captured = json_decode($presentation['payload'], TRUE, 32, JSON_THROW_ON_ERROR);
     self::assertSame((int) $db->select('agency_statement', 's')->fields('s', ['created'])->condition('id', $statement['id'])->execute()->fetchField(), $captured[3]['document_created']);
+    self::assertSame($clientWork['uuid'], $captured[3]['entries'][0]['engagement_uuid'] ?? NULL);
     self::assertSame($approvedEntry->language()->getId(), $captured[3]['entries'][0]['langcode']);
     self::assertSame(['public_summary'], array_keys($captured[3]['entries'][0]['fields']));
     self::assertStringNotContainsString('Private source prose', $presentation['payload']);
@@ -1080,6 +1081,10 @@ final class TimeProviderTest extends KernelTestBase {
     $environment->mutateInvoiceClaim = FALSE;
     self::assertSame(0, (int) $db->select('agency_time_invoice_claim', 'c')->countQuery()->execute()->fetchField());
     $invoice = $commands->draftInvoice('invoice-draft-01', $clientWork['id'], $clientWork['revision'], $invoicePins, $terms);
+    $payload = $db->select('time_proof_presentation', 'p')->fields('p', ['payload'])->condition('uuid', $invoice['uuid'])->execute()->fetchField();
+    $entries = json_decode($payload, TRUE, 32, JSON_THROW_ON_ERROR)[3]['entries'];
+    self::assertSame(array_column($invoicePins, 'id'), array_column($entries, 'id'));
+    self::assertSame(array_fill(0, count($invoicePins), $clientWork['uuid']), array_column($entries, 'engagement_uuid'));
     $invoiceCaptures = $environment->captures;
     self::assertSame($invoice, $commands->draftInvoice('invoice-draft-01', $clientWork['id'], $clientWork['revision'], $invoicePins, $terms));
     self::assertSame($invoiceCaptures, $environment->captures);
