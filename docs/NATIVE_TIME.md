@@ -324,6 +324,10 @@ retries. Exact retries never recapture labels, prose or recipient preferences.
 Each entry descriptor carries its verified `engagement_uuid`. Group descriptors
 by that UUID, preserving their order within each engagement, to align them with
 statement lines when the submitted revisions interleave different engagements.
+The invoice workspace can request up to 100 approved, unclaimed billable entries
+with `withUnbilledInvoicePage()`. Its callback receives the inspected engagement
+revision, a page of public lines and a flag for another eligible line. The
+selection and host label resolution share the authorized read transaction.
 Staff reads of statements and invoices accept an optional presentation callback.
 It receives the authorized projection inside the provider transaction and must
 return an array. Use it for retained local presentation. Actor, record and

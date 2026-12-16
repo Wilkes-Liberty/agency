@@ -1074,6 +1074,16 @@ final class TimeProviderTest extends KernelTestBase {
     self::assertContains($nonbillable['id'], array_column($invoiceRows, 'id'));
     $invoiceRows = $commands->listUnbilledApprovedEntries($clientWork['id']);
     self::assertNotContains($nonbillable['id'], array_column($invoiceRows, 'id'));
+    $inspectPage = function (array $page) use ($db): array {
+      self::assertTrue($db->inTransaction());
+      return $page;
+    };
+    $firstPage = $commands->withUnbilledInvoicePage($clientWork['id'], 0, 1, $inspectPage);
+    self::assertTrue($firstPage['more']);
+    self::assertSame([$invoiceRows[0]], $firstPage['entries']);
+    $lastPage = $commands->withUnbilledInvoicePage($clientWork['id'], $invoiceRows[0]['id'], 1, $inspectPage);
+    self::assertFalse($lastPage['more']);
+    self::assertSame([$invoiceRows[1]], $lastPage['entries']);
     $invoicePins = array_map(static fn(array $row): array => ['id' => $row['id'], 'revision' => $row['revision']], $invoiceRows);
     $terms = [
       'merchant' => 'Example merchant',
