@@ -173,7 +173,10 @@ permission and assignment. It never retries a denied scope as another role. A hi
 access and exact tenant, UUID, Person and assignment identity. Every retained
 entry pin must contain exactly its ID, UUID and submitted revision, match that
 assignment and Person, and resolve to retained history. Explicit submission reads also include the inspected immutable entry
-projections for the authorized owner or reviewer; list pages retain pins only. Civil-week return reasons are private authored prose exposed only in these
+projections for the authorized owner or reviewer; list pages retain pins only. The submission history reader combines the selected detail with the current revision
+and an ordered page of revision IDs and states. Its cursor is the last revision
+on the returned page. Contributor and reviewer screens must pass their own
+explicit scope. Civil-week return reasons are private authored prose exposed only in these
 currently authorized own/reviewer projections.
 
 `readOwnTimer()` selects the current open timer; supplying its ID reads retained
