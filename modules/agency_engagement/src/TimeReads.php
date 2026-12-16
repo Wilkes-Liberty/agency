@@ -174,6 +174,38 @@ trait TimeReads {
   }
 
   /**
+   * Reads selected detail and a revision cursor page under one route scope.
+   */
+  public function submissionHistory(int $id, bool $review, ?int $revision = NULL, int $after = 0, int $limit = 50): array {
+    $this->readPage($after, $limit);
+    return $this->timeRead($review ? 'review' : 'record', function (TimeActor $actor) use ($id, $review, $revision, $after, $limit): array {
+      $current = $this->submissionForRead($id, $actor, $review);
+      $this->assertTimeFields($current, ['revision_id'], $actor);
+      $detail = $this->submissionProjection($this->readRevision($current, $revision), $actor, TRUE);
+      $versions = $this->database->select('agency_time_submission_revision', 'r')
+        ->fields('r', ['revision_id'])->condition('id', $id)->condition('revision_id', $after, '>')
+        ->orderBy('revision_id')->range(0, $limit + 1)->execute()->fetchCol();
+      $history = [];
+      foreach ($versions as $version) {
+        $record = $this->readRevision($current, (int) $version);
+        $this->assertTimeFields($record, ['revision_id', 'status'], $actor);
+        $history[] = ['revision' => (int) $version, 'status' => $record->get('status')->value];
+      }
+      $next = NULL;
+      if (count($history) > $limit) {
+        array_pop($history);
+        $next = $history[$limit - 1]['revision'];
+      }
+      return [
+        'detail' => $detail,
+        'current_revision' => (int) $current->getRevisionId(),
+        'history' => $history,
+        'next' => $next,
+      ];
+    });
+  }
+
+  /**
    * Lists submissions under own or explicit engagement reviewer assignments.
    */
   public function listSubmissions(?int $engagement = NULL, bool $review = FALSE, int $after = 0, int $limit = 50): array {
