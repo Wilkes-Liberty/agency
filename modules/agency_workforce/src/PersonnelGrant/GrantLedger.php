@@ -38,7 +38,31 @@ final class GrantLedger {
     self::DISPOSITIONS,
   ];
 
-  public function __construct(private readonly Connection $database, private readonly GrantReceiptFormat $format = new GrantReceiptFormat()) {}
+  /**
+   * Qualified table bindings, keyed by the default custody table.
+   *
+   * @var array<string, string>
+   */
+  private readonly array $tables;
+
+  /**
+   * Binds all four operations to one installed, compatible table family.
+   */
+  public function __construct(
+    private readonly Connection $database,
+    private readonly GrantReceiptFormat $format = new GrantReceiptFormat(),
+    string $grantTable = self::GRANTS,
+  ) {
+    if (!preg_match('/^[a-z][a-z0-9_]{0,46}$/D', $grantTable)) {
+      throw new PersonnelGrantRefusal('configuration');
+    }
+    $this->tables = [
+      self::GRANTS => $grantTable,
+      self::ENROLLMENT => $grantTable . '_enrollment',
+      self::TERMINAL => $grantTable . '_terminal',
+      self::DISPOSITIONS => $grantTable . '_disposition',
+    ];
+  }
 
   /**
    * Requires the same transactional resource throughout the operation.
@@ -57,7 +81,7 @@ final class GrantLedger {
    */
   public function enrollment(): ?array {
     $this->assertTables();
-    $query = $this->database->select(self::ENROLLMENT, 'e')->fields('e')
+    $query = $this->database->select($this->tables[self::ENROLLMENT], 'e')->fields('e')
       ->condition('domain', GrantControl::DOMAIN)
       ->orderBy('generation', 'DESC')
       ->range(0, 1);
@@ -93,7 +117,7 @@ final class GrantLedger {
     $evidence = GrantEvidence::verify($baseline, 'baseline', $generation, $this->format);
     $digest = hash('sha256', $baseline);
     try {
-      $this->database->insert(self::ENROLLMENT)->fields([
+      $this->database->insert($this->tables[self::ENROLLMENT])->fields([
         'domain' => GrantControl::DOMAIN,
         'generation' => $generation,
         'provider' => $this->format->provider,
@@ -118,7 +142,7 @@ final class GrantLedger {
    */
   public function find(string $jti): ?RecordedGrant {
     $this->assertTables();
-    $query = $this->database->select(self::GRANTS, 'g')->fields('g')
+    $query = $this->database->select($this->tables[self::GRANTS], 'g')->fields('g')
       ->condition('grant_key', hash('sha256', $jti));
     $row = $this->currentRead($query)->execute()->fetchAssoc();
     if ($row === FALSE) {
@@ -139,7 +163,7 @@ final class GrantLedger {
    */
   public function live(int $cutoff): array {
     $this->assertTables();
-    $query = $this->database->select(self::GRANTS, 'g')->fields('g')
+    $query = $this->database->select($this->tables[self::GRANTS], 'g')->fields('g')
       ->condition('domain', GrantControl::DOMAIN)
       ->condition('expires_at', $cutoff, '>')->orderBy('jti')
       ->range(0, GrantControl::MAX_GRANTS + 1);
@@ -163,7 +187,7 @@ final class GrantLedger {
     $this->assertTables();
     GrantControl::assertGrant($grant, $this->format);
     try {
-      $this->database->insert(self::GRANTS)->fields([
+      $this->database->insert($this->tables[self::GRANTS])->fields([
         'grant_key' => hash('sha256', $grant->jti),
         'domain' => GrantControl::DOMAIN,
         'generation' => $generation,
@@ -191,7 +215,7 @@ final class GrantLedger {
    */
   public function killThrough(GrantCoordinates $grant): ?int {
     $this->assertTables();
-    $query = $this->database->select(self::TERMINAL, 't')->fields('t')
+    $query = $this->database->select($this->tables[self::TERMINAL], 't')->fields('t')
       ->condition('grant_key', hash('sha256', $grant->jti));
     $row = $this->currentRead($query)->execute()->fetchAssoc();
     if ($row === FALSE) {
@@ -213,7 +237,7 @@ final class GrantLedger {
       throw new PersonnelGrantRefusal('disposition');
     }
     try {
-      $this->database->insert(self::TERMINAL)->fields([
+      $this->database->insert($this->tables[self::TERMINAL])->fields([
         'grant_key' => hash('sha256', $grant->jti),
         'disposition' => $disposition,
         'kill_through' => $killThrough,
@@ -246,7 +270,7 @@ final class GrantLedger {
     }
     $digest = hash('sha256', $payload);
     try {
-      $this->database->insert(self::DISPOSITIONS)->fields([
+      $this->database->insert($this->tables[self::DISPOSITIONS])->fields([
         'domain' => GrantControl::DOMAIN,
         'generation' => $generation,
         'digest' => $digest,
@@ -267,7 +291,7 @@ final class GrantLedger {
    */
   public function dispositionDigest(int $generation): ?string {
     $this->assertTables();
-    $query = $this->database->select(self::DISPOSITIONS, 'd')->fields('d')
+    $query = $this->database->select($this->tables[self::DISPOSITIONS], 'd')->fields('d')
       ->condition('domain', GrantControl::DOMAIN)
       ->condition('generation', $generation);
     $row = $this->currentRead($query)->execute()->fetchAssoc();
@@ -330,7 +354,7 @@ final class GrantLedger {
    */
   private function assertTables(): void {
     $schema = $this->database->schema();
-    foreach (self::TABLES as $table) {
+    foreach ($this->tables as $table) {
       if (!$schema->tableExists($table)) {
         throw new PersonnelGrantRefusal('configuration');
       }

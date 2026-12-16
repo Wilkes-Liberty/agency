@@ -213,7 +213,12 @@ final class PersonnelGrantLedgerCustodyTest extends KernelTestBase {
     $this->assertSame(1900003600, $proof['observations'][self::JTI_A]->killThrough);
     $this->assertSame($payload, GrantEvidence::encode('baseline', 2, 1800000000, [$decision], $format));
 
-    $ledger = new GrantLedger($this->container->get('database'), $format);
+    $database = $this->container->get('database');
+    $table = 'fixture_personnel_grant';
+    foreach (GrantLedger::TABLES as $original) {
+      $database->schema()->renameTable($original, $table . substr($original, strlen(GrantLedger::GRANTS)));
+    }
+    $ledger = new GrantLedger($database, $format, $table);
     $rollback = GrantEvidence::encode('rollback', 2, $values[4], [
       [$coords, 1, 'baseline', 'preserved', PHP_INT_MAX, 1900003600],
     ], $format);
@@ -227,6 +232,13 @@ final class PersonnelGrantLedgerCustodyTest extends KernelTestBase {
     });
     $this->assertSame(hash('sha256', $payload), $ledger->enrollment()['baseline_digest']);
     $this->assertSame(hash('sha256', $rollback), $ledger->dispositionDigest(2));
+    $grant = $this->grant(self::JTI_A, method: NULL);
+    $this->inTransaction(function () use ($ledger, $grant): void {
+      $ledger->append($grant, 1, 'baseline');
+      $ledger->terminate($grant, 'revoked', 1900003600);
+    });
+    $this->assertSame(1900003600, $ledger->killThrough($grant));
+    $this->assertTrue($ledger->live(1800000000)[self::JTI_A]->matches($grant));
 
     $native = $values;
     $native[3] = GrantControl::PROVIDER;

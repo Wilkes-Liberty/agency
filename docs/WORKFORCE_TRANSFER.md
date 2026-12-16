@@ -641,3 +641,9 @@ verifies the original coordinate order, optional method and one-hour kill
 margin and stores the original payload and SHA-256 digest. The default ledger
 accepts Agency's original format. Both formats refuse a mismatched provider or
 mixed coordinate representation.
+
+The ledger also accepts the base table name of an installed grant table family
+from trusted service wiring. Its enrollment, registration, terminal and
+disposition operations then use those tables on the same database connection.
+An installation can adopt the ledger without copying or renaming its data.
+The installing module remains responsible for schema and uninstall protection.
