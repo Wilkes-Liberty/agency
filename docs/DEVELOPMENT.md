@@ -87,6 +87,8 @@ vendor/bin/phpunit -c "$PWD/web/core/phpunit.xml.dist" \
   "$PWD/web/modules/contrib/agency/modules/agency_expense/tests"
 vendor/bin/phpunit -c "$PWD/web/core/phpunit.xml.dist" \
   "$PWD/web/modules/contrib/agency/modules/agency_agreement/tests"
+vendor/bin/phpunit -c "$PWD/web/core/phpunit.xml.dist" \
+  "$PWD/web/modules/contrib/agency/modules/agency_workforce/modules/agency_roster/tests"
 ```
 
 The GitHub matrix installs the host identity/OAuth stack and Drush so
@@ -145,8 +147,9 @@ all named operation-journal cases, including real SQL faults and independent
 authority and retry workers. The same lanes run `modules/agency_host` unit and
 kernel tests. The 11.x lanes, including
 PostgreSQL 16, also run `modules/agency_recruiting`,
-`modules/agency_campaign`, `modules/agency_expense` and
-`modules/agency_agreement` kernel tests.
+`modules/agency_campaign`, `modules/agency_expense`,
+`modules/agency_agreement` and `modules/agency_workforce/modules/agency_roster`
+kernel tests.
 The PostgreSQL 16 leg must
 execute the deferred clean-origin COMMIT-fault cases; it must not skip them.
 smtp and postmark_webhooks cases may skip when those modules are absent.

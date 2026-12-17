@@ -116,7 +116,6 @@ final class OntologyContractTest extends TestCase {
     'Agreement',
     'CredentialVerification',
     'AvailabilityHold',
-    'RosterParticipation',
     'Solicitation',
     'ComplianceRequirement',
     'ProposalResponse',

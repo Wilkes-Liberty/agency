@@ -1,0 +1,26 @@
+services:
+  agency_roster.committer:
+    class: Drupal\agency_roster\TransactionCommitter
+  agency_roster.outbox:
+    class: Drupal\agency_roster\RosterOutbox
+    arguments: ['@database', '@audit_chain.logger', '@uuid', '@datetime.time']
+  agency_roster.authority:
+    class: Drupal\agency_roster\RosterAuthority
+    arguments:
+      - '@entity_type.manager'
+      - '@current_user'
+      - '@field_guard.explicit_permission_checker'
+  agency_roster.actions:
+    class: Drupal\agency_roster\RosterActions
+    arguments:
+      - '@database'
+      - '@entity_type.manager'
+      - '@agency_roster.authority'
+      - '@agency_roster.outbox'
+      - '@datetime.time'
+      - '@agency_roster.committer'
+  agency_roster.reads:
+    class: Drupal\agency_roster\RosterReads
+    arguments:
+      - '@entity_type.manager'
+      - '@agency_roster.authority'
