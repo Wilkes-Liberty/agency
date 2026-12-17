@@ -1,6 +1,6 @@
 # Agency ontology contract
 
-Status: draft v0.1.1. This is the canonical, tenant-neutral model Agency
+Status: draft v0.2.0. This is the canonical, tenant-neutral model Agency
 owns. Later slices implement a subset. YAML `proposed` is not a route,
 command, copier or authority transfer. `agency_recruiting` registers
 CareerPosting and Application storage; ontology YAML still marks those
@@ -11,7 +11,8 @@ JSON Schemas in `ontology/` validate object, link, action and Slice 2
 transfer-map lists.
 [`OntologyContractTest`](../tests/src/Unit/OntologyContractTest.php) checks
 those schemas, the markings and permission rules, the genericity rule,
-the Slice 2 recruiting kind, and the Slice 2 source-to-target map.
+the Slice 2 recruiting kind, the Slice 2 source-to-target map and the
+links named by submission criteria.
 
 This document does not replace the implemented Discovery service contract.
 Where a fact is already specified for Discovery, that contract wins.
@@ -34,12 +35,26 @@ removal. Recruiting actions are not shipped. Campaign launch is
 registered storage-and-action, not an ontology status flip. Expense
 recording is the same pattern in `agency_expense`.
 
-Expense, Credential, Availability and Campaign stay proposed for slice 5
-in YAML. `agency_campaign` and `agency_expense` register storage and the
-named actions without flipping that status. `agency_agreement`
-registers storage with empty ontology transitions and no action.
-Credential, Availability and Roster placement questions are in
-[Slice 5 remaining placement](S5_OPEN_QUESTIONS.md).
+All Slice 5 types stay proposed in YAML. `agency_campaign` and
+`agency_expense` register storage and the named actions without flipping
+that status. `agency_agreement` registers storage with empty ontology
+transitions and no action. Draft v0.2.0 records the Slice 5 decisions as
+contract only, with no storage or commands:
+
+| Capability | Owner | Types |
+| --- | --- | --- |
+| Credential | `agency_credential` (under workforce) | Credential claim, append-only CredentialVerification |
+| Availability | `agency_availability` (under workforce) | Availability offer, AvailabilityHold |
+| Roster | `agency_roster` (under workforce) | RosterParticipation; no Roster container type |
+| Expense | `agency_expense` | Expense with submit, approve, reject and reimbursement-request actions |
+| Proposal | `agency_proposal` | Solicitation, ComplianceRequirement, ProposalResponse, ProposalSubmission |
+| Personnel | `agency_personnel` (under workforce) | Arrangement |
+| Corrections | `agency` | One generic CorrectionRequest |
+
+Outgoing requests to vendors and partners are deferred; no type is
+defined for them. Assignment gains a proposed `declineAssignment` action and a proposed
+readiness criterion on `acceptAssignment`. The choices and their reasons
+are in [Slice 5 ontology decisions](S5_OPEN_QUESTIONS.md).
 Organization, Membership, ProfileEvidence, StaffInvitation and
 StaffOnboard are proposed for slice 2 under `agency_workforce`.
 CareerPosting and Application storage is registered in
@@ -123,7 +138,11 @@ forbidden there.
 
 ### Actions
 
-A write is a named action. Positive Discovery writes share a transaction
+A write is a named action. An action may list submission criteria. Each
+criterion has an id, a plain statement, the declared links it reads (or
+`input`) and a stable denial reason. Criteria are checked before the
+write; a failed criterion refuses the action with its denial reason and
+writes nothing. Criterion ids are unique within an action. Positive Discovery writes share a transaction
 with the required outbox insert. Access-reducing actions
 (`withdrawRelationship`, `revokeInvitation`, `suspendAccess`) commit denial
 and immutable local intent together before drain. A failed drain never
@@ -172,7 +191,8 @@ model as frozen.
 5. Approve participant authorization as an entitled principal rather than
    a Drupal permission.
 6. Approve the draft as ontology v0 for the ontology approval gate, with
-   slice-five types remaining proposed until that slice is designed.
+   slice-five types remaining proposed until each capability is
+   implemented.
    Ontology YAML still marks Slice 2 recruiting types as proposed.
    Storage registration does not close G-ONT.
 

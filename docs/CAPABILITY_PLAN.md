@@ -41,8 +41,10 @@ this plan or by installing the base module.
 Scaffolds contain metadata and a scope document only. They are deliberately hidden
 and experimental. They install no schema, routes, permissions, tools, configuration
 or authority adapters. A directory or installed scaffold is not readiness evidence.
-The optional credential, availability and roster boundaries settle package placement;
-they do not settle schemas, ontology ownership or authoritative source mappings.
+The optional credential, availability and roster boundaries settle package placement.
+Ontology ownership and proposed record contracts are in
+[Slice 5 ontology decisions](S5_OPEN_QUESTIONS.md); schemas and authoritative source
+mappings arrive with each implementation.
 
 ## Independent components
 

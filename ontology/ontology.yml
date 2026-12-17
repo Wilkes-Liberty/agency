@@ -1,4 +1,4 @@
-version: "0.1.1"
+version: "0.2.0"
 status: draft
 title: Agency ontology contract
 ships_tenant_defaults: false
@@ -36,7 +36,7 @@ rules:
   - id: implemented_discovery_matches_storage
     statement: Implemented Discovery storage matches the internal entities.
   - id: s5_types_remain_proposed
-    statement: Expense, Credential, Availability and Campaign stay proposed.
+    statement: Slice 5 types, including the credential, availability, roster, proposal, personnel and correction records, stay proposed.
   - id: compatibility_follows_semver
     statement: Compatibility follows semantic versioning and a deprecation cycle.
   - id: machine_names_use_agency_prefix
@@ -51,6 +51,8 @@ rules:
     statement: Implemented actions include the current Discovery commands.
   - id: s2_recruiting_application_kind
     statement: Relationship declares a proposed recruiting kind for Slice 2.
+  - id: submission_criteria_name_declared_links
+    statement: Each submission criterion names declared link ids or input, and criterion ids are unique within an action.
 s2_transfer_map:
   - source: profile_employee
     source_kind: profile_bundle
@@ -1511,6 +1513,9 @@ objects:
           to: accepted
           action: acceptAssignment
         - from: offered
+          to: declined
+          action: declineAssignment
+        - from: offered
           to: revoked
           action: revokeAssignment
         - from: accepted
@@ -2191,12 +2196,30 @@ objects:
           terminal: false
         - id: approved
           terminal: false
+          notes: Approved is not reimbursed and moves no money.
+        - id: rejected
+          terminal: true
+        - id: reimbursement_requested
+          terminal: false
         - id: reimbursed
           terminal: true
+          notes: Set only from the payment engine's normalized outcome. No Agency action marks an expense reimbursed.
       transitions:
         - from: none
           to: drafted
           action: recordExpense
+        - from: drafted
+          to: submitted
+          action: submitExpense
+        - from: submitted
+          to: approved
+          action: approveExpense
+        - from: submitted
+          to: rejected
+          action: rejectExpense
+        - from: approved
+          to: reimbursement_requested
+          action: requestReimbursement
     properties:
       - name: id
         type: integer
@@ -2222,15 +2245,16 @@ objects:
       - name: status
         type: string
         marking: internal
-    tenant_scope: *tenant_scope
+    tenant_scope: {isolation: tenant, cross_tenant_reads: denied}
     legacy_sources: []
+    notes: Storage fields for the submitter, reviewer and rejection reason are added by the change that implements these actions.
   - id: Credential
     machine_name: agency_credential
     label: Credential
     status: proposed
     slice: S5
     owning_submodule:
-      name: agency_workforce
+      name: agency_credential
       status: proposed
     identifiers:
       integer_id: true
@@ -2241,19 +2265,24 @@ objects:
       states:
         - id: submitted
           terminal: false
-        - id: verified
-          terminal: false
-        - id: expired
+          notes: The verification outcome is read from CredentialVerification records, not stored on the claim.
+        - id: superseded
           terminal: true
-        - id: revoked
+        - id: expired
           terminal: true
       transitions:
         - from: none
           to: submitted
-          action: verifyCredential
+          action: submitCredential
+        - from: none
+          to: submitted
+          action: renewCredential
         - from: submitted
-          to: verified
-          action: verifyCredential
+          to: superseded
+          action: renewCredential
+        - from: submitted
+          to: expired
+          action: expireCredential
     properties:
       - name: id
         type: integer
@@ -2276,22 +2305,107 @@ objects:
       - name: kind
         type: string
         marking: confidential
-      - name: status
+      - name: issuer
         type: string
         marking: confidential
-      - name: expires
+      - name: scope
+        type: string
+        marking: confidential
+      - name: valid_from
         type: timestamp
         marking: confidential
-    tenant_scope: *tenant_scope
+      - name: valid_until
+        type: timestamp
+        marking: confidential
+      - name: evidence_reference
+        type: string
+        marking: confidential
+        notes: File Gate object reference. Protected bytes never live on the claim.
+      - name: evidence_digest
+        type: string
+        marking: internal
+        notes: Version digest of the referenced evidence.
+      - name: authoritative_reference
+        type: string
+        marking: confidential
+        notes: For clearances, a reference to the authoritative system's answer. Clearance documents are never uploaded.
+      - name: supersedes_uuid
+        type: uuid
+        marking: internal
+      - name: status
+        type: string
+        marking: internal
+    tenant_scope: {isolation: tenant, cross_tenant_reads: denied}
     legacy_sources: []
-    notes: Verification is not readiness and not an access grant.
+    notes: A claim made by or for a person. Verification is not readiness and not an access grant. Lives in the agency_credential submodule under agency_workforce.
+  - id: CredentialVerification
+    machine_name: agency_credential_verification
+    label: Credential verification
+    status: proposed
+    slice: S5
+    owning_submodule:
+      name: agency_credential
+      status: proposed
+    identifiers:
+      integer_id: true
+      uuid: true
+      revision_id: false
+    revisionable: false
+    lifecycle:
+      states:
+        - id: verified
+          terminal: true
+        - id: rejected
+          terminal: true
+      transitions:
+        - from: none
+          to: verified
+          action: verifyCredential
+        - from: none
+          to: rejected
+          action: rejectCredential
+    properties:
+      - name: id
+        type: integer
+        marking: internal
+      - name: uuid
+        type: uuid
+        marking: internal
+      - name: created
+        type: timestamp
+        marking: internal
+      - name: credential_uuid
+        type: uuid
+        marking: internal
+      - name: decision
+        type: string
+        marking: internal
+      - name: source
+        type: string
+        marking: confidential
+      - name: verifier_uid
+        type: entity_reference
+        marking: internal
+      - name: scope
+        type: string
+        marking: confidential
+      - name: evidence_digest
+        type: string
+        marking: internal
+        notes: The evidence digest the decision ruled on.
+      - name: effective_at
+        type: timestamp
+        marking: internal
+    tenant_scope: {isolation: tenant, cross_tenant_reads: denied}
+    legacy_sources: []
+    notes: Append-only decision record. A new decision is a new record; earlier decisions are never edited.
   - id: Availability
     machine_name: agency_availability
     label: Availability
     status: proposed
     slice: S5
     owning_submodule:
-      name: agency_workforce
+      name: agency_availability
       status: proposed
     identifiers:
       integer_id: true
@@ -2310,6 +2424,9 @@ objects:
         - from: none
           to: offered
           action: offerAvailability
+        - from: offered
+          to: withdrawn
+          action: withdrawAvailability
     properties:
       - name: id
         type: integer
@@ -2332,12 +2449,22 @@ objects:
       - name: window_end
         type: timestamp
         marking: internal
+      - name: capacity
+        type: decimal
+        marking: internal
+      - name: timezone
+        type: string
+        marking: internal
+      - name: fresh_until
+        type: timestamp
+        marking: internal
+        notes: After this instant the offer reads as unknown, not as available.
       - name: status
         type: string
         marking: public
-    tenant_scope: *tenant_scope
+    tenant_scope: {isolation: tenant, cross_tenant_reads: denied}
     legacy_sources: []
-    notes: Availability is not a commitment and not an assignment.
+    notes: Written by the participant. Availability is not a commitment and not an assignment. Conflicts with holds and accepted assignments are a read projection and are never resolved automatically.
   - id: Campaign
     machine_name: agency_campaign
     label: Campaign
@@ -2392,6 +2519,589 @@ objects:
         marking: internal
     tenant_scope: *tenant_scope
     legacy_sources: []
+  - id: AvailabilityHold
+    machine_name: agency_availability_hold
+    label: Availability hold
+    status: proposed
+    slice: S5
+    owning_submodule:
+      name: agency_availability
+      status: proposed
+    identifiers:
+      integer_id: true
+      uuid: true
+      revision_id: false
+    revisionable: false
+    lifecycle:
+      states:
+        - id: placed
+          terminal: false
+        - id: released
+          terminal: true
+        - id: expired
+          terminal: true
+      transitions:
+        - from: none
+          to: placed
+          action: placeHold
+        - from: placed
+          to: released
+          action: releaseHold
+    properties:
+      - name: id
+        type: integer
+        marking: internal
+      - name: uuid
+        type: uuid
+        marking: internal
+      - name: created
+        type: timestamp
+        marking: internal
+      - name: changed
+        type: timestamp
+        marking: internal
+      - name: availability_uuid
+        type: uuid
+        marking: internal
+      - name: engagement_uuid
+        type: uuid
+        marking: internal
+      - name: opportunity_uuid
+        type: uuid
+        marking: internal
+      - name: reason
+        type: string
+        marking: confidential
+      - name: expires
+        type: timestamp
+        marking: internal
+      - name: coordinator_uid
+        type: entity_reference
+        marking: internal
+      - name: status
+        type: string
+        marking: internal
+    tenant_scope: {isolation: tenant, cross_tenant_reads: denied}
+    legacy_sources: []
+    notes: Written by a coordinator against one offer and exactly one engagement or opportunity. A hold is not an assignment and grants nothing.
+  - id: RosterParticipation
+    machine_name: agency_roster_participation
+    label: Roster participation
+    status: proposed
+    slice: S5
+    owning_submodule:
+      name: agency_roster
+      status: proposed
+    identifiers:
+      integer_id: true
+      uuid: true
+      revision_id: true
+    revisionable: true
+    lifecycle:
+      states:
+        - id: active
+          terminal: false
+        - id: paused
+          terminal: false
+          notes: Pause changes no access.
+        - id: departed
+          terminal: true
+          notes: Departure hands off to personnel offboarding. Open obligations stay open.
+      transitions:
+        - from: none
+          to: active
+          action: joinRoster
+        - from: active
+          to: paused
+          action: pauseParticipation
+        - from: paused
+          to: active
+          action: resumeParticipation
+        - from: active
+          to: departed
+          action: departRoster
+        - from: paused
+          to: departed
+          action: departRoster
+    properties:
+      - name: id
+        type: integer
+        marking: internal
+      - name: uuid
+        type: uuid
+        marking: internal
+      - name: created
+        type: timestamp
+        marking: internal
+      - name: changed
+        type: timestamp
+        marking: internal
+      - name: revision_id
+        type: integer
+        marking: internal
+      - name: person_uuid
+        type: uuid
+        marking: internal
+      - name: owner_uid
+        type: entity_reference
+        marking: internal
+        notes: Accountable owner.
+      - name: effective_from
+        type: timestamp
+        marking: internal
+      - name: effective_until
+        type: timestamp
+        marking: internal
+      - name: status
+        type: string
+        marking: internal
+      - name: revision_user
+        type: entity_reference
+        marking: internal
+      - name: revision_created
+        type: timestamp
+        marking: internal
+      - name: revision_log_message
+        type: string_long
+        marking: confidential
+    tenant_scope: {isolation: tenant, cross_tenant_reads: denied}
+    legacy_sources: []
+    notes: Continuing approved participation between engagements. Every transition appends a revision. There is no Roster container type; a roster is a read over participation records.
+  - id: Solicitation
+    machine_name: agency_solicitation
+    label: Solicitation
+    status: proposed
+    slice: S5
+    owning_submodule:
+      name: agency_proposal
+      status: proposed
+    identifiers:
+      integer_id: true
+      uuid: true
+      revision_id: true
+    revisionable: true
+    lifecycle:
+      states:
+        - id: open
+          terminal: false
+        - id: pursuing
+          terminal: false
+        - id: declined
+          terminal: true
+      transitions:
+        - from: open
+          to: pursuing
+          action: decideBid
+        - from: open
+          to: declined
+          action: decideBid
+    properties:
+      - name: id
+        type: integer
+        marking: internal
+      - name: uuid
+        type: uuid
+        marking: internal
+      - name: created
+        type: timestamp
+        marking: internal
+      - name: changed
+        type: timestamp
+        marking: internal
+      - name: revision_id
+        type: integer
+        marking: internal
+      - name: title
+        type: string
+        marking: internal
+      - name: issuer
+        type: string
+        marking: internal
+      - name: reference_number
+        type: string
+        marking: internal
+      - name: source_document_reference
+        type: string
+        marking: confidential
+        notes: File Gate object reference for the solicitation or amendment document.
+      - name: source_document_digest
+        type: string
+        marking: internal
+      - name: response_deadline
+        type: timestamp
+        marking: internal
+      - name: questions_deadline
+        type: timestamp
+        marking: internal
+      - name: bid_decision
+        type: string
+        marking: internal
+      - name: bid_decision_reason
+        type: string_long
+        marking: confidential
+      - name: status
+        type: string
+        marking: internal
+      - name: revision_user
+        type: entity_reference
+        marking: internal
+      - name: revision_created
+        type: timestamp
+        marking: internal
+    tenant_scope: {isolation: tenant, cross_tenant_reads: denied}
+    legacy_sources: []
+    notes: An amendment is a new revision that carries its source document digest and deadlines. Creation and amendment actions are not yet named.
+  - id: ComplianceRequirement
+    machine_name: agency_compliance_requirement
+    label: Compliance requirement
+    status: proposed
+    slice: S5
+    owning_submodule:
+      name: agency_proposal
+      status: proposed
+    identifiers:
+      integer_id: true
+      uuid: true
+      revision_id: false
+    revisionable: false
+    lifecycle:
+      states:
+        - id: recorded
+          terminal: false
+      transitions: []
+    properties:
+      - name: id
+        type: integer
+        marking: internal
+      - name: uuid
+        type: uuid
+        marking: internal
+      - name: created
+        type: timestamp
+        marking: internal
+      - name: changed
+        type: timestamp
+        marking: internal
+      - name: solicitation_uuid
+        type: uuid
+        marking: internal
+      - name: solicitation_revision_id
+        type: integer
+        marking: internal
+      - name: requirement
+        type: string_long
+        marking: internal
+      - name: mandatory
+        type: boolean
+        marking: internal
+      - name: source_section
+        type: string
+        marking: internal
+    tenant_scope: {isolation: tenant, cross_tenant_reads: denied}
+    legacy_sources: []
+    notes: Child of exactly one solicitation revision.
+  - id: ProposalResponse
+    machine_name: agency_proposal_response
+    label: Proposal response
+    status: proposed
+    slice: S5
+    owning_submodule:
+      name: agency_proposal
+      status: proposed
+    identifiers:
+      integer_id: true
+      uuid: true
+      revision_id: true
+    revisionable: true
+    lifecycle:
+      states:
+        - id: draft
+          terminal: false
+        - id: submitted
+          terminal: true
+      transitions:
+        - from: draft
+          to: submitted
+          action: submitResponse
+    properties:
+      - name: id
+        type: integer
+        marking: internal
+      - name: uuid
+        type: uuid
+        marking: internal
+      - name: created
+        type: timestamp
+        marking: internal
+      - name: changed
+        type: timestamp
+        marking: internal
+      - name: revision_id
+        type: integer
+        marking: internal
+      - name: solicitation_uuid
+        type: uuid
+        marking: internal
+      - name: author_uid
+        type: entity_reference
+        marking: internal
+      - name: content_reference
+        type: string
+        marking: confidential
+        notes: File Gate object reference for response artifacts.
+      - name: status
+        type: string
+        marking: internal
+      - name: revision_user
+        type: entity_reference
+        marking: internal
+      - name: revision_created
+        type: timestamp
+        marking: internal
+      - name: revision_log_message
+        type: string_long
+        marking: confidential
+    tenant_scope: {isolation: tenant, cross_tenant_reads: denied}
+    legacy_sources: []
+    notes: A revisionable draft. Drafting actions are not yet named.
+  - id: ProposalSubmission
+    machine_name: agency_proposal_submission
+    label: Proposal submission
+    status: proposed
+    slice: S5
+    owning_submodule:
+      name: agency_proposal
+      status: proposed
+    identifiers:
+      integer_id: true
+      uuid: true
+      revision_id: false
+    revisionable: false
+    lifecycle:
+      states:
+        - id: submitted
+          terminal: true
+      transitions:
+        - from: none
+          to: submitted
+          action: submitResponse
+    properties:
+      - name: id
+        type: integer
+        marking: internal
+      - name: uuid
+        type: uuid
+        marking: internal
+      - name: created
+        type: timestamp
+        marking: internal
+      - name: response_uuid
+        type: uuid
+        marking: internal
+      - name: response_revision_id
+        type: integer
+        marking: internal
+      - name: response_digest
+        type: string
+        marking: internal
+      - name: channel
+        type: string
+        marking: internal
+      - name: submitted_at
+        type: timestamp
+        marking: internal
+      - name: receipt_reference
+        type: string
+        marking: confidential
+      - name: late_reason
+        type: string_long
+        marking: confidential
+    tenant_scope: {isolation: tenant, cross_tenant_reads: denied}
+    legacy_sources: []
+    notes: Immutable. Pins the exact response revision and its digest.
+  - id: Arrangement
+    machine_name: agency_arrangement
+    label: Arrangement
+    status: proposed
+    slice: S5
+    owning_submodule:
+      name: agency_personnel
+      status: proposed
+    identifiers:
+      integer_id: true
+      uuid: true
+      revision_id: true
+    revisionable: true
+    lifecycle:
+      states:
+        - id: draft
+          terminal: false
+        - id: reviewed
+          terminal: false
+          notes: A named reviewer recorded a classification conclusion. Review is never automatic.
+        - id: ended
+          terminal: true
+      transitions:
+        - from: none
+          to: draft
+          action: proposeArrangement
+        - from: draft
+          to: draft
+          action: amendArrangement
+        - from: reviewed
+          to: draft
+          action: amendArrangement
+        - from: draft
+          to: reviewed
+          action: reviewArrangement
+        - from: draft
+          to: ended
+          action: endArrangement
+        - from: reviewed
+          to: ended
+          action: endArrangement
+    properties:
+      - name: id
+        type: integer
+        marking: internal
+      - name: uuid
+        type: uuid
+        marking: internal
+      - name: created
+        type: timestamp
+        marking: internal
+      - name: changed
+        type: timestamp
+        marking: internal
+      - name: revision_id
+        type: integer
+        marking: internal
+      - name: person_uuid
+        type: uuid
+        marking: internal
+      - name: kind
+        type: string
+        marking: confidential
+        notes: employee or consultant.
+      - name: effective_from
+        type: timestamp
+        marking: confidential
+      - name: effective_until
+        type: timestamp
+        marking: confidential
+      - name: owner_uid
+        type: entity_reference
+        marking: internal
+        notes: Accountable owner.
+      - name: agreement_uuid
+        type: uuid
+        marking: internal
+      - name: fact_sources
+        type: json
+        marking: confidential
+        notes: Source of each effective-dated fact.
+      - name: classification_conclusion
+        type: string
+        marking: confidential
+      - name: classification_reviewer_uid
+        type: entity_reference
+        marking: internal
+      - name: classification_reviewed_at
+        type: timestamp
+        marking: internal
+      - name: correction_uuid
+        type: uuid
+        marking: internal
+        notes: The correction request an amendment applies, when there is one.
+      - name: status
+        type: string
+        marking: internal
+      - name: revision_user
+        type: entity_reference
+        marking: internal
+      - name: revision_created
+        type: timestamp
+        marking: internal
+      - name: revision_log_message
+        type: string_long
+        marking: confidential
+    tenant_scope: {isolation: tenant, cross_tenant_reads: denied}
+    legacy_sources: []
+    notes: Effective-dated employment or consulting facts. An amendment is a new revision.
+  - id: CorrectionRequest
+    machine_name: agency_correction_request
+    label: Correction request
+    status: proposed
+    slice: S5
+    owning_submodule:
+      name: agency
+      status: existing
+    identifiers:
+      integer_id: true
+      uuid: true
+      revision_id: false
+    revisionable: false
+    lifecycle:
+      states:
+        - id: submitted
+          terminal: false
+        - id: applied
+          terminal: true
+        - id: declined
+          terminal: true
+      transitions:
+        - from: none
+          to: submitted
+          action: submitCorrection
+        - from: submitted
+          to: applied
+          action: amendArrangement
+        - from: submitted
+          to: declined
+          action: amendArrangement
+    properties:
+      - name: id
+        type: integer
+        marking: internal
+      - name: uuid
+        type: uuid
+        marking: internal
+      - name: created
+        type: timestamp
+        marking: internal
+      - name: changed
+        type: timestamp
+        marking: internal
+      - name: subject_person_uuid
+        type: uuid
+        marking: internal
+      - name: target_entity_type
+        type: string
+        marking: internal
+      - name: target_uuid
+        type: uuid
+        marking: internal
+      - name: target_revision_id
+        type: integer
+        marking: internal
+      - name: requested_change
+        type: string_long
+        marking: personal
+      - name: outcome
+        type: string
+        marking: internal
+      - name: outcome_reason
+        type: string_long
+        marking: confidential
+      - name: resolving_action
+        type: string
+        marking: internal
+      - name: status
+        type: string
+        marking: internal
+    tenant_scope: {isolation: tenant, cross_tenant_reads: denied}
+    legacy_sources: []
+    notes: One generic type for every correctable record. The target is named by type, id and revision, not by a typed link. The owning module applies or declines it through its own amend action, which cites the correction id. Arrangement is the first owner; other owners add their amend action to these transitions. TimeAmendment is unchanged.
 links:
   - id: person_principal
     from: Person
@@ -2631,6 +3341,115 @@ links:
     cardinality: "N:1"
     reference_owner: from
     reference_property: person_uuid
+    status: proposed
+    slice: S5
+  - id: credential_supersedes
+    from: Credential
+    to: Credential
+    cardinality: "1:1"
+    reference_owner: from
+    reference_property: supersedes_uuid
+    status: proposed
+    slice: S5
+    notes: A renewal claim names the claim it supersedes.
+  - id: credential_verification_credential
+    from: CredentialVerification
+    to: Credential
+    cardinality: "N:1"
+    reference_owner: from
+    reference_property: credential_uuid
+    status: proposed
+    slice: S5
+  - id: hold_availability
+    from: AvailabilityHold
+    to: Availability
+    cardinality: "N:1"
+    reference_owner: from
+    reference_property: availability_uuid
+    status: proposed
+    slice: S5
+  - id: hold_engagement
+    from: AvailabilityHold
+    to: Engagement
+    cardinality: "N:1"
+    reference_owner: from
+    reference_property: engagement_uuid
+    status: proposed
+    slice: S5
+    notes: Set when the hold is for an engagement. Exactly one of hold_engagement and hold_opportunity is set.
+  - id: hold_opportunity
+    from: AvailabilityHold
+    to: Opportunity
+    cardinality: "N:1"
+    reference_owner: from
+    reference_property: opportunity_uuid
+    status: proposed
+    slice: S5
+    notes: Set when the hold is for an opportunity. Exactly one of hold_engagement and hold_opportunity is set.
+  - id: roster_participation_person
+    from: RosterParticipation
+    to: Person
+    cardinality: "N:1"
+    reference_owner: from
+    reference_property: person_uuid
+    status: proposed
+    slice: S5
+  - id: requirement_solicitation
+    from: ComplianceRequirement
+    to: Solicitation
+    cardinality: "N:1"
+    reference_owner: from
+    reference_property: solicitation_uuid
+    status: proposed
+    slice: S5
+    notes: Pins one solicitation revision through solicitation_revision_id.
+  - id: response_solicitation
+    from: ProposalResponse
+    to: Solicitation
+    cardinality: "N:1"
+    reference_owner: from
+    reference_property: solicitation_uuid
+    status: proposed
+    slice: S5
+  - id: response_addresses_requirement
+    from: ProposalResponse
+    to: ComplianceRequirement
+    cardinality: "N:M"
+    reference_owner: join
+    status: proposed
+    slice: S5
+    notes: Each join row carries a coverage status for the requirement.
+  - id: submission_response
+    from: ProposalSubmission
+    to: ProposalResponse
+    cardinality: "N:1"
+    reference_owner: from
+    reference_property: response_uuid
+    status: proposed
+    slice: S5
+    notes: Pins one response revision through response_revision_id and response_digest.
+  - id: arrangement_person
+    from: Arrangement
+    to: Person
+    cardinality: "N:1"
+    reference_owner: from
+    reference_property: person_uuid
+    status: proposed
+    slice: S5
+  - id: arrangement_agreement
+    from: Arrangement
+    to: Agreement
+    cardinality: "N:1"
+    reference_owner: from
+    reference_property: agreement_uuid
+    status: proposed
+    slice: S5
+  - id: correction_subject
+    from: CorrectionRequest
+    to: Person
+    cardinality: "N:1"
+    reference_owner: from
+    reference_property: subject_person_uuid
     status: proposed
     slice: S5
 actions:
@@ -3269,6 +4088,36 @@ actions:
     evidence: *native_time_evidence
     idempotency_key: *native_time_idempotency
     reduces_access: false
+    submission_criteria:
+      - id: participant_ready_for_assignment
+        statement: The workforce readiness query, evaluated at acceptance, reports the person ready for this assignment. Readiness is never stored.
+        over: [assignment_person, assignment_engagement]
+        denial_reason: participant_not_ready
+    notes: participant_ready_for_assignment is a proposed criterion. The implemented command does not evaluate it yet.
+  - id: declineAssignment
+    target_type: Assignment
+    status: proposed
+    slice: S4
+    input_schema:
+      type: object
+    validation_rules:
+      - Only the intended current Person declines the exact current offer.
+      - Declining is terminal and creates no time.
+    permission:
+      id: agency_engagement.environment.participate
+      kind: entitled_principal
+      notes: The participant the offer names.
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Required local evidence commits atomically with the record; replay emits no duplicate event.
+      fields: [operation, id, uuid, revision, entity_type, actor]
+      forbidden: [note, seconds, billable, commercial_kind, commercial_state, default_billable, public_summary, task_label, tokens, credentials, file_bytes]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_-]{8,128}$'
+      fingerprint: current account, operation and SHA-256 of exact input
+    reduces_access: false
   - id: revokeAssignment
     target_type: Assignment
     status: implemented
@@ -3497,27 +4346,284 @@ actions:
       type: object
     validation_rules:
       - Amount is required and marked financial.
+      - The principal records expenses only for their own assignment.
     permission:
-      id: agency_engagement.coordinate
+      id: agency_expense.record
+      kind: entitled_principal
+      notes: Local expense permission held by an entitled principal for their own records. Replaces the borrowed agency_engagement.coordinate permission.
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [amount, currency, receipt, contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
+    reduces_access: false
+    submission_criteria:
+      - id: active_assignment_exists
+        statement: The expense names an accepted, current assignment of the acting principal.
+        over: [expense_assignment, assignment_person]
+        denial_reason: no_active_assignment
+  - id: submitExpense
+    target_type: Expense
+    status: proposed
+    slice: S5
+    input_schema:
+      type: object
+    validation_rules:
+      - Only a drafted expense owned by the acting principal is submitted.
+    permission:
+      id: agency_expense.record
+      kind: entitled_principal
+      notes: Own records only.
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [amount, currency, receipt, contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
+    reduces_access: false
+    submission_criteria:
+      - id: active_assignment_exists
+        statement: The expense names an accepted, current assignment of the acting principal.
+        over: [expense_assignment, assignment_person]
+        denial_reason: no_active_assignment
+  - id: approveExpense
+    target_type: Expense
+    status: proposed
+    slice: S5
+    input_schema:
+      type: object
+    validation_rules:
+      - Only a submitted expense is approved.
+      - Approval is not reimbursement and moves no money.
+    permission:
+      id: agency_expense.review
       kind: drupal_permission
     approval_rule: null
-    evidence: *discovery_evidence
-    idempotency_key: *discovery_idempotency
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [amount, currency, receipt, contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
     reduces_access: false
-  - id: verifyCredential
+    submission_criteria:
+      - id: approver_is_not_submitter
+        statement: The reviewer is not the principal who submitted the expense.
+        over: [expense_assignment, assignment_person, input]
+        denial_reason: self_review_denied
+      - id: approver_reviews_engagement
+        statement: The reviewer holds review authority on the engagement the expense's assignment belongs to.
+        over: [expense_assignment, assignment_engagement]
+        denial_reason: not_engagement_reviewer
+  - id: rejectExpense
+    target_type: Expense
+    status: proposed
+    slice: S5
+    input_schema:
+      type: object
+    validation_rules:
+      - Only a submitted expense is rejected.
+      - A rejection requires a reason.
+    permission:
+      id: agency_expense.review
+      kind: drupal_permission
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [amount, currency, receipt, contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
+    reduces_access: false
+    submission_criteria:
+      - id: approver_is_not_submitter
+        statement: The reviewer is not the principal who submitted the expense.
+        over: [expense_assignment, assignment_person, input]
+        denial_reason: self_review_denied
+      - id: approver_reviews_engagement
+        statement: The reviewer holds review authority on the engagement the expense's assignment belongs to.
+        over: [expense_assignment, assignment_engagement]
+        denial_reason: not_engagement_reviewer
+  - id: requestReimbursement
+    target_type: Expense
+    status: proposed
+    slice: S5
+    input_schema:
+      type: object
+    validation_rules:
+      - Only an approved expense is sent for reimbursement.
+      - The request hands off to the payment engine. Only the engine's normalized outcome marks the expense reimbursed.
+    permission:
+      id: agency_expense.review
+      kind: drupal_permission
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [amount, currency, receipt, contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
+    reduces_access: false
+    submission_criteria:
+      - id: approver_is_not_submitter
+        statement: The reviewer is not the principal who submitted the expense.
+        over: [expense_assignment, assignment_person, input]
+        denial_reason: self_review_denied
+      - id: approver_reviews_engagement
+        statement: The reviewer holds review authority on the engagement the expense's assignment belongs to.
+        over: [expense_assignment, assignment_engagement]
+        denial_reason: not_engagement_reviewer
+  - id: submitCredential
     target_type: Credential
     status: proposed
     slice: S5
     input_schema:
       type: object
     validation_rules:
+      - Evidence is a File Gate reference with a version digest. File bytes, data URIs and remote bodies are refused.
+      - A clearance is recorded only as a reference to the authoritative system's answer.
+    permission:
+      id: agency_credential.entitled_principal
+      kind: entitled_principal
+      notes: The entitled principal submits claims for their own person record.
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
+    reduces_access: false
+  - id: renewCredential
+    target_type: Credential
+    status: proposed
+    slice: S5
+    input_schema:
+      type: object
+    validation_rules:
+      - A renewal is a new claim that supersedes exactly one current claim of the same person.
+      - Evidence is a File Gate reference with a version digest.
+    permission:
+      id: agency_credential.entitled_principal
+      kind: entitled_principal
+      notes: Own records only.
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
+    reduces_access: false
+  - id: verifyCredential
+    target_type: CredentialVerification
+    status: proposed
+    slice: S5
+    input_schema:
+      type: object
+    validation_rules:
+      - Appends a verified decision with source, verifier, scope, ruled-on evidence digest and effective date.
       - Verification is not readiness and not an access grant.
     permission:
-      id: agency_workforce.coordinate
+      id: agency_credential.verify
       kind: drupal_permission
     approval_rule: optional verifier approval policy supplied by the host
-    evidence: *discovery_evidence
-    idempotency_key: *discovery_idempotency
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
+    reduces_access: false
+    submission_criteria:
+      - id: verifier_is_not_submitter
+        statement: The verifier is not the person who submitted the claim.
+        over: [credential_verification_credential, credential_person, input]
+        denial_reason: self_verification_denied
+      - id: evidence_digest_matches_current_claim
+        statement: The digest being ruled on matches the evidence digest of the current claim revision.
+        over: [credential_verification_credential, input]
+        denial_reason: evidence_digest_stale
+  - id: rejectCredential
+    target_type: CredentialVerification
+    status: proposed
+    slice: S5
+    input_schema:
+      type: object
+    validation_rules:
+      - Appends a rejected decision with source, verifier, scope, ruled-on evidence digest and effective date.
+    permission:
+      id: agency_credential.verify
+      kind: drupal_permission
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
+    reduces_access: false
+    submission_criteria:
+      - id: verifier_is_not_submitter
+        statement: The verifier is not the person who submitted the claim.
+        over: [credential_verification_credential, credential_person, input]
+        denial_reason: self_verification_denied
+      - id: evidence_digest_matches_current_claim
+        statement: The digest being ruled on matches the evidence digest of the current claim revision.
+        over: [credential_verification_credential, input]
+        denial_reason: evidence_digest_stale
+  - id: expireCredential
+    target_type: Credential
+    status: proposed
+    slice: S5
+    input_schema:
+      type: object
+    validation_rules:
+      - Expires only claims whose validity window has ended.
+      - Expiry changes no access by itself; readiness reads the expired state.
+    permission:
+      id: agency_credential.maintenance
+      kind: maintenance_permission
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
     reduces_access: false
   - id: offerAvailability
     target_type: Availability
@@ -3527,12 +4633,95 @@ actions:
       type: object
     validation_rules:
       - Availability is not a commitment.
+      - The offer names a window, capacity, timezone and fresh_until instant.
     permission:
-      id: agency_staff.entitled_principal
+      id: agency_availability.entitled_principal
       kind: entitled_principal
+      notes: The participant writes their own offers.
     approval_rule: null
-    evidence: *discovery_evidence
-    idempotency_key: *discovery_idempotency
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
+    reduces_access: false
+  - id: withdrawAvailability
+    target_type: Availability
+    status: proposed
+    slice: S5
+    input_schema:
+      type: object
+    validation_rules:
+      - Only the participant who made the offer withdraws it.
+      - Withdrawal does not release or resolve holds; conflicts surface in the read projection.
+    permission:
+      id: agency_availability.entitled_principal
+      kind: entitled_principal
+      notes: Own records only.
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
+    reduces_access: false
+  - id: placeHold
+    target_type: AvailabilityHold
+    status: proposed
+    slice: S5
+    input_schema:
+      type: object
+    validation_rules:
+      - The hold names one offer and exactly one engagement or opportunity, a reason and an expiry.
+      - A hold is not an assignment.
+    permission:
+      id: agency_availability.coordinate
+      kind: drupal_permission
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
+    reduces_access: false
+    submission_criteria:
+      - id: offer_is_current_and_not_withdrawn
+        statement: The offer is in the offered state and its fresh_until instant has not passed.
+        over: [hold_availability]
+        denial_reason: offer_not_current
+  - id: releaseHold
+    target_type: AvailabilityHold
+    status: proposed
+    slice: S5
+    input_schema:
+      type: object
+    validation_rules:
+      - Releases a placed hold. A hold on a withdrawn or stale offer can still be released.
+    permission:
+      id: agency_availability.coordinate
+      kind: drupal_permission
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
     reduces_access: false
   - id: launchCampaign
     target_type: Campaign
@@ -3549,6 +4738,285 @@ actions:
     evidence: *discovery_evidence
     idempotency_key: *discovery_idempotency
     reduces_access: false
+  - id: joinRoster
+    target_type: RosterParticipation
+    status: proposed
+    slice: S5
+    input_schema:
+      type: object
+    validation_rules:
+      - Names the person, an accountable owner and the effective date.
+      - Joining grants no access.
+    permission:
+      id: agency_roster.coordinate
+      kind: drupal_permission
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
+    reduces_access: false
+    submission_criteria:
+      - id: approved_relationship_or_current_arrangement
+        statement: The person has an approved workforce relationship or a current personnel arrangement.
+        over: [roster_participation_person, relationship_person, arrangement_person]
+        denial_reason: no_approved_relationship_or_arrangement
+  - id: pauseParticipation
+    target_type: RosterParticipation
+    status: proposed
+    slice: S5
+    input_schema:
+      type: object
+    validation_rules:
+      - Pause appends a revision and changes no access.
+    permission:
+      id: agency_roster.coordinate
+      kind: drupal_permission
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
+    reduces_access: false
+  - id: resumeParticipation
+    target_type: RosterParticipation
+    status: proposed
+    slice: S5
+    input_schema:
+      type: object
+    validation_rules:
+      - Resume appends a revision and changes no access.
+    permission:
+      id: agency_roster.coordinate
+      kind: drupal_permission
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
+    reduces_access: false
+  - id: departRoster
+    target_type: RosterParticipation
+    status: proposed
+    slice: S5
+    input_schema:
+      type: object
+    validation_rules:
+      - Departure appends a terminal revision and hands off to personnel offboarding.
+      - Open obligations such as time, expenses and assignments stay open with their owners.
+    permission:
+      id: agency_roster.coordinate
+      kind: drupal_permission
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
+    reduces_access: false
+    notes: Access changes belong to the offboarding workflow, not to this action.
+  - id: decideBid
+    target_type: Solicitation
+    status: proposed
+    slice: S5
+    input_schema:
+      type: object
+      required:
+        - decision
+        - reason
+    validation_rules:
+      - The decision is pursue or decline and always carries a recorded reason.
+      - The decision names the solicitation revision it was made on.
+    permission:
+      id: agency_proposal.coordinate
+      kind: drupal_permission
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
+    reduces_access: false
+  - id: submitResponse
+    target_type: ProposalSubmission
+    status: proposed
+    slice: S5
+    input_schema:
+      type: object
+    validation_rules:
+      - Records an immutable submission with the response revision digest, channel, time and receipt reference.
+      - The response revision is frozen by the submission.
+    permission:
+      id: agency_proposal.approve
+      kind: drupal_permission
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
+    reduces_access: false
+    submission_criteria:
+      - id: approver_is_not_author
+        statement: The approving principal is not the author of the response revision.
+        over: [submission_response, input]
+        denial_reason: self_approval_denied
+      - id: mandatory_requirements_covered
+        statement: Every mandatory requirement of the pinned solicitation revision is addressed with a covered status.
+        over: [submission_response, response_solicitation, requirement_solicitation, response_addresses_requirement]
+        denial_reason: mandatory_requirement_uncovered
+      - id: before_deadline_or_reason_recorded
+        statement: The submission is before the response deadline, or a late reason is recorded.
+        over: [submission_response, response_solicitation, input]
+        denial_reason: deadline_passed_without_reason
+  - id: proposeArrangement
+    target_type: Arrangement
+    status: proposed
+    slice: S5
+    input_schema:
+      type: object
+    validation_rules:
+      - Records kind, effective dates, accountable owner, agreement link and a source for each fact.
+      - Proposing records no classification conclusion.
+    permission:
+      id: agency_personnel.administer
+      kind: drupal_permission
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
+    reduces_access: false
+  - id: amendArrangement
+    target_type: Arrangement
+    status: proposed
+    slice: S5
+    input_schema:
+      type: object
+    validation_rules:
+      - An amendment is a new revision with a source for each changed fact.
+      - When it cites a correction request, the correction must target this arrangement, and the applied or declined outcome is recorded on the correction.
+    permission:
+      id: agency_personnel.administer
+      kind: drupal_permission
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
+    reduces_access: false
+  - id: reviewArrangement
+    target_type: Arrangement
+    status: proposed
+    slice: S5
+    input_schema:
+      type: object
+    validation_rules:
+      - Records a classification conclusion by a named reviewer on the exact revision reviewed.
+      - Review is never automatic or inferred from other records.
+    permission:
+      id: agency_personnel.review
+      kind: drupal_permission
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
+    reduces_access: false
+  - id: endArrangement
+    target_type: Arrangement
+    status: proposed
+    slice: S5
+    input_schema:
+      type: object
+    validation_rules:
+      - Records the end date and its source. Open obligations stay open.
+    permission:
+      id: agency_personnel.administer
+      kind: drupal_permission
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
+    reduces_access: false
+    notes: Access changes belong to the offboarding workflow, not to this action.
+  - id: submitCorrection
+    target_type: CorrectionRequest
+    status: proposed
+    slice: S5
+    input_schema:
+      type: object
+    validation_rules:
+      - Names the target by entity type, id and revision.
+      - Submitting a correction changes nothing on the target.
+    permission:
+      id: agency.correction.subject
+      kind: entitled_principal
+      notes: The entitled principal who is the subject of the target record.
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
+    reduces_access: false
+    submission_criteria:
+      - id: requester_is_subject
+        statement: The acting principal is the person the target record is about.
+        over: [correction_subject, input]
+        denial_reason: not_record_subject
 projections:
   - audience: participant_workspace
     object: Relationship

@@ -29,8 +29,8 @@ The four product loops are journeys across domains. Final package boundaries sho
 follow cohesive responsibilities and dependency direction, not the four loop names.
 
 Slice 5 credential, availability and roster module placement is scaffolded;
-record and action contracts remain proposed;
-see [Slice 5 remaining placement](S5_OPEN_QUESTIONS.md). Transfer tables
+record and action contracts are decided and remain proposed;
+see [Slice 5 ontology decisions](S5_OPEN_QUESTIONS.md). Transfer tables
 and the unchanged alpha7 pin are in
 [Slice 5 transfer inventory](S5_TRANSFER.md).
 
