@@ -21,7 +21,7 @@ Where a fact is already specified for Discovery, that contract wins.
 
 | Status | Meaning |
 | --- | --- |
-| Implemented | Present in current storage and commands. Discovery types live in `agency_staff`. Posting and application storage live in `agency_recruiting`. Campaign storage and launch live in `agency_campaign`. Expense storage and recordExpense live in `agency_expense`. Agreement storage lives in `agency_agreement` with no write action. YAML status for those Slice 5 types stays proposed. |
+| Implemented | Present in current storage and commands. Discovery types live in `agency_staff`. Posting and application storage live in `agency_recruiting`. Campaign storage and launch live in `agency_campaign`. Expense storage and recordExpense live in `agency_expense`. Agreement storage lives in `agency_agreement` with no write action. YAML status for those Slice 5 types stays proposed. Availability and AvailabilityHold, with their four actions, are implemented in `agency_availability` and marked implemented in YAML. |
 | Proposed | Design for a later slice. Not a route, command, copier or authority transfer. |
 
 Implemented object types are the five internal Discovery records
@@ -35,7 +35,9 @@ removal. Recruiting actions are not shipped. Campaign launch is
 registered storage-and-action, not an ontology status flip. Expense
 recording is the same pattern in `agency_expense`.
 
-All Slice 5 types stay proposed in YAML. `agency_campaign` and
+Availability and AvailabilityHold are the first Slice 5 types marked
+implemented in YAML; see the `agency_availability` README. Other Slice 5
+types stay proposed in YAML. `agency_campaign` and
 `agency_expense` register storage and the named actions without flipping
 that status. `agency_agreement` registers storage with empty ontology
 transitions and no action. Draft v0.2.0 records the Slice 5 decisions as
@@ -44,7 +46,7 @@ contract only, with no storage or commands:
 | Capability | Owner | Types |
 | --- | --- | --- |
 | Credential | `agency_credential` (under workforce) | Credential claim, append-only CredentialVerification |
-| Availability | `agency_availability` (under workforce) | Availability offer, AvailabilityHold |
+| Availability | `agency_availability` (under workforce), implemented | Availability offer, AvailabilityHold |
 | Roster | `agency_roster` (under workforce) | RosterParticipation; no Roster container type |
 | Expense | `agency_expense` | Expense with submit, approve, reject and reimbursement-request actions |
 | Proposal | `agency_proposal` | Solicitation, ComplianceRequirement, ProposalResponse, ProposalSubmission |

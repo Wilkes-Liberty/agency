@@ -96,7 +96,7 @@ final class SliceFiveTransitionTest extends TestCase {
   }
 
   /**
-   * Campaign, expense, agreement, credential and availability stay proposed.
+   * Campaign, expense, agreement and credential stay proposed.
    */
   public function testSliceFiveTypesRemainProposed(): void {
     $objects = $this->objects();
@@ -105,7 +105,6 @@ final class SliceFiveTransitionTest extends TestCase {
       'Expense',
       'Agreement',
       'Credential',
-      'Availability',
     ] as $id) {
       $this->assertArrayHasKey($id, $objects, $id);
       $this->assertSame('proposed', $objects[$id]['status'], $id);
@@ -160,27 +159,33 @@ final class SliceFiveTransitionTest extends TestCase {
   }
 
   /**
-   * Credential and availability actions stay proposed. They are not registered.
+   * Credential actions stay proposed. Availability types and actions ship.
    */
-  public function testCredentialAndAvailabilityStayProposedActions(): void {
+  public function testCredentialStaysProposedAndAvailabilityIsImplemented(): void {
     $by_id = [];
     foreach ($this->contract()['actions'] as $action) {
       $by_id[$action['id']] = $action;
     }
     $this->assertSame('proposed', $by_id['verifyCredential']['status']);
-    $this->assertSame('proposed', $by_id['offerAvailability']['status']);
     $this->assertSame('S5', $by_id['verifyCredential']['slice']);
-    $this->assertSame('S5', $by_id['offerAvailability']['slice']);
+    foreach (['offerAvailability', 'withdrawAvailability', 'placeHold', 'releaseHold'] as $id) {
+      $this->assertSame('implemented', $by_id[$id]['status'], $id);
+      $this->assertSame('S5', $by_id[$id]['slice'], $id);
+    }
+    $objects = $this->objects();
+    foreach (['Availability', 'AvailabilityHold'] as $id) {
+      $this->assertSame('implemented', $objects[$id]['status'], $id);
+      $this->assertSame('existing', $objects[$id]['owning_submodule']['status'], $id);
+    }
   }
 
   /**
-   * Credential, availability and roster have no submodule on disk.
+   * Credential and roster have no top-level submodule on disk.
    */
   public function testCredentialAvailabilityRosterModulesAreAbsent(): void {
     $root = dirname(__DIR__, 3) . '/modules';
     foreach ([
       'agency_credential',
-      'agency_availability',
       'agency_roster',
     ] as $module) {
       $this->assertFalse(is_dir($root . '/' . $module), $module);
@@ -197,9 +202,7 @@ final class SliceFiveTransitionTest extends TestCase {
   public function testPackageServicesOmitUnregisteredSliceFiveWrites(): void {
     $needles = [
       'verifyCredential',
-      'offerAvailability',
       'agency_credential',
-      'agency_availability',
       'agency_roster',
     ];
     $files = $this->serviceDefinitionFiles();
@@ -216,15 +219,13 @@ final class SliceFiveTransitionTest extends TestCase {
   /**
    * Production routing, permissions, info, install and PHP omit those ids.
    *
-   * Ontology YAML may still name proposed Credential and Availability.
+   * Ontology YAML may still name proposed Credential.
    * Tests and docs may mention the ids as absence proofs.
    */
   public function testPackageSurfaceOmitsUnregisteredSliceFiveIds(): void {
     $needles = [
       'verifyCredential',
-      'offerAvailability',
       'agency_credential',
-      'agency_availability',
       'agency_roster',
     ];
     $root = dirname(__DIR__, 3);

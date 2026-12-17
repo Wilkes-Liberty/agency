@@ -399,7 +399,7 @@ jobs:
               "testCampaignPauseAndCompleteHaveNoAction",
               "testExpenseReimbursedHasNoAgencyAction",
               "testAgreementHasEmptyTransitions",
-              "testCredentialAndAvailabilityStayProposedActions",
+              "testCredentialStaysProposedAndAvailabilityIsImplemented",
               "testCredentialAvailabilityRosterModulesAreAbsent",
               "testPackageServicesOmitUnregisteredSliceFiveWrites",
               "testPackageSurfaceOmitsUnregisteredSliceFiveIds",
@@ -1695,6 +1695,77 @@ jobs:
               "testLoadedClassesDoNotExtendCommandTypes",
             ];
             echo "Executed agreement boundaries: " . count(array_intersect($required, $executed)) . "\n";
+            if (array_diff($required, $executed)) { exit(1); }
+          '
+      - name: Run agency_availability kernel tests
+        working-directory: drupal
+        env:
+          SIMPLETEST_DB: ${{ matrix.driver }}://agency_test:test_only@127.0.0.1/agency_test
+          SYMFONY_DEPRECATIONS_HELPER: disabled
+        run: |
+          availability="$PWD/web/modules/contrib/agency/modules/agency_workforce/modules/agency_availability/tests/src"
+          test -d "$availability/Kernel"
+          # Drupal 10.6's PHPUnit 9 runner is the unit suite. Availability
+          # kernel proofs use PHPUnit 10 attributes and run on 11.x,
+          # including PostgreSQL 16.
+          if [ "${{ matrix.minor }}" = "10.6" ]; then
+            echo "Skipping agency_availability kernel tests on Drupal 10.6"
+            exit 0
+          fi
+          export BROWSERTEST_OUTPUT_DIRECTORY="$PWD/web/sites/simpletest/browser_output"
+          vendor/bin/phpunit -c "$PWD/web/core/phpunit.xml.dist" \
+            --log-junit "$PWD/agency-availability-junit.xml" \
+            "$availability/Kernel"
+          # PHP expressions are intentionally passed literally to PHP.
+          # shellcheck disable=SC2016
+          php -r '
+            $xml = simplexml_load_file("agency-availability-junit.xml");
+            if ($xml === false) { exit(1); }
+            $executed = [];
+            $skipped = [];
+            foreach ($xml->xpath("//testcase") as $case) {
+              $name = (string) $case["name"];
+              if (isset($case->failure) || isset($case->error)) { exit(1); }
+              if (isset($case->skipped)) {
+                $skipped[] = $name;
+                continue;
+              }
+              $executed[] = $name;
+            }
+            echo "Executed agency_availability tests: " . count($executed) . "\n";
+            echo "Skipped agency_availability tests: " . count($skipped) . "\n";
+            if ($skipped) { exit(1); }
+            $required = [
+              "testInstallRegistersEntityTypes",
+              "testEnablementCreatesNoBusinessRecords",
+              "testHoldPermissionMatchesOntology",
+              "testEmptyModuleCanBeUninstalled",
+              "testSchemaMatchesOntologyPropertiesAndMarkings",
+              "testExplicitIdentifiersArePreserved",
+              "testOccupiedIdentifiersAreRefused",
+              "testDefaultAccessDeniesEverything",
+              "testAccessCheckedQueryReturnsNothing",
+              "testOfferHoldReleaseWithdrawJourney",
+              "testWithdrawalKeepsHoldsAndSurfacesThem",
+              "testHoldOnStaleOfferIsRefused",
+              "testHoldOnWithdrawnOfferIsRefused",
+              "testParticipantCannotPlaceOrReleaseHolds",
+              "testCoordinatorGrantAndEligibilityAreRequired",
+              "testCrossPersonWithdrawIsNotFound",
+              "testParticipantIdentityIsRequired",
+              "testWindowAndTimezoneValidation",
+              "testHoldInputValidation",
+              "testTerminalStatesAreNotReopened",
+              "testReplayReturnsOriginalReceipts",
+              "testReplayWithDriftedPayloadIsRefused",
+              "testReplayRechecksAuthority",
+              "testEvidenceFailureRollsBackEveryWrite",
+              "testHoldReadsCommittedOfferNotCache",
+              "testDrainDeliversCommittedEvidenceOnce",
+              "testCompetingHoldsAreSurfacedNotResolved",
+              "testFreshnessAndExpiryAreComputed",
+            ];
+            echo "Executed availability boundaries: " . count(array_intersect($required, $executed)) . "\n";
             if (array_diff($required, $executed)) { exit(1); }
           '
       - name: Run instruction dispatch kernel proof on the Drupal 10 floor

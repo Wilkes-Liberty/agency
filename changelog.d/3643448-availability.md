@@ -1,0 +1,4 @@
+---
+section: Added
+---
+New optional `agency_availability` submodule stores participant availability offers and coordinator holds. Participants offer a window with capacity, timezone and a freshness instant, and withdraw their own offers. Coordinators with the `agency_availability.coordinate` permission place holds on current offers for one engagement or opportunity and release them. A stale offer reads as unknown, an ended window as expired, and competing holds or holds on withdrawn or stale offers are surfaced by a capacity read service, never resolved automatically. A hold is not an assignment. Each action is idempotent and writes minimized Audit Chain evidence in the same transaction. The ontology marks Availability, AvailabilityHold and their actions as implemented. Enabling the module creates no records.

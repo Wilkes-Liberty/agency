@@ -11,9 +11,9 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
- * Runtime proof that credential, availability and roster stay unregistered.
+ * Runtime proof that credential and roster stay unregistered.
  *
- * YAML still names Credential and Availability on agency_workforce. Enabling
+ * YAML still names Credential on agency_workforce. Enabling
  * that module with registered Slice 5 storage must not park those types.
  *
  * @group agency
@@ -27,7 +27,6 @@ final class SliceFiveUnregisteredRuntimeTest extends KernelTestBase {
    */
   private const UNREGISTERED_MODULES = [
     'agency_credential',
-    'agency_availability',
     'agency_roster',
   ];
 
@@ -36,7 +35,6 @@ final class SliceFiveUnregisteredRuntimeTest extends KernelTestBase {
    */
   private const UNREGISTERED_TYPES = [
     'agency_credential',
-    'agency_availability',
     'agency_roster',
   ];
 
@@ -45,10 +43,8 @@ final class SliceFiveUnregisteredRuntimeTest extends KernelTestBase {
    */
   private const UNREGISTERED_SERVICE_FRAGMENTS = [
     'agency_credential',
-    'agency_availability',
     'agency_roster',
     'verifyCredential',
-    'offerAvailability',
   ];
 
   /**

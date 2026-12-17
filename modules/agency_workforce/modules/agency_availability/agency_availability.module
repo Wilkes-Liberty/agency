@@ -1,0 +1,31 @@
+<?php
+
+/**
+ * @file
+ * Access-checked availability queries return no rows.
+ */
+
+use Drupal\Core\Database\Query\AlterableInterface;
+use Drupal\Core\Database\Query\SelectInterface;
+
+/**
+ * Implements hook_query_TAG_alter() for agency_availability_access.
+ */
+function agency_availability_query_agency_availability_access_alter(
+  AlterableInterface $query,
+): void {
+  if ($query instanceof SelectInterface) {
+    $query->where('1 = 0');
+  }
+}
+
+/**
+ * Implements hook_query_TAG_alter() for agency_availability_hold_access.
+ */
+function agency_availability_query_agency_availability_hold_access_alter(
+  AlterableInterface $query,
+): void {
+  if ($query instanceof SelectInterface) {
+    $query->where('1 = 0');
+  }
+}

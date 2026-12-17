@@ -111,11 +111,9 @@ final class OntologyContractTest extends TestCase {
   private const SLICE_FIVE_TYPES = [
     'Expense',
     'Credential',
-    'Availability',
     'Campaign',
     'Agreement',
     'CredentialVerification',
-    'AvailabilityHold',
     'RosterParticipation',
     'Solicitation',
     'ComplianceRequirement',

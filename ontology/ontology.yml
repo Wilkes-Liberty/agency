@@ -36,7 +36,7 @@ rules:
   - id: implemented_discovery_matches_storage
     statement: Implemented Discovery storage matches the internal entities.
   - id: s5_types_remain_proposed
-    statement: Slice 5 types, including the credential, availability, roster, proposal, personnel and correction records, stay proposed.
+    statement: Slice 5 types, including the credential, roster, proposal, personnel and correction records, stay proposed until their capability ships. Availability and AvailabilityHold are implemented in agency_availability.
   - id: compatibility_follows_semver
     statement: Compatibility follows semantic versioning and a deprecation cycle.
   - id: machine_names_use_agency_prefix
@@ -2402,11 +2402,11 @@ objects:
   - id: Availability
     machine_name: agency_availability
     label: Availability
-    status: proposed
+    status: implemented
     slice: S5
     owning_submodule:
       name: agency_availability
-      status: proposed
+      status: existing
     identifiers:
       integer_id: true
       uuid: true
@@ -2522,11 +2522,11 @@ objects:
   - id: AvailabilityHold
     machine_name: agency_availability_hold
     label: Availability hold
-    status: proposed
+    status: implemented
     slice: S5
     owning_submodule:
       name: agency_availability
-      status: proposed
+      status: existing
     identifiers:
       integer_id: true
       uuid: true
@@ -3341,7 +3341,7 @@ links:
     cardinality: "N:1"
     reference_owner: from
     reference_property: person_uuid
-    status: proposed
+    status: implemented
     slice: S5
   - id: credential_supersedes
     from: Credential
@@ -3366,7 +3366,7 @@ links:
     cardinality: "N:1"
     reference_owner: from
     reference_property: availability_uuid
-    status: proposed
+    status: implemented
     slice: S5
   - id: hold_engagement
     from: AvailabilityHold
@@ -3374,7 +3374,7 @@ links:
     cardinality: "N:1"
     reference_owner: from
     reference_property: engagement_uuid
-    status: proposed
+    status: implemented
     slice: S5
     notes: Set when the hold is for an engagement. Exactly one of hold_engagement and hold_opportunity is set.
   - id: hold_opportunity
@@ -3383,7 +3383,7 @@ links:
     cardinality: "N:1"
     reference_owner: from
     reference_property: opportunity_uuid
-    status: proposed
+    status: implemented
     slice: S5
     notes: Set when the hold is for an opportunity. Exactly one of hold_engagement and hold_opportunity is set.
   - id: roster_participation_person
@@ -4627,7 +4627,7 @@ actions:
     reduces_access: false
   - id: offerAvailability
     target_type: Availability
-    status: proposed
+    status: implemented
     slice: S5
     input_schema:
       type: object
@@ -4651,7 +4651,7 @@ actions:
     reduces_access: false
   - id: withdrawAvailability
     target_type: Availability
-    status: proposed
+    status: implemented
     slice: S5
     input_schema:
       type: object
@@ -4675,7 +4675,7 @@ actions:
     reduces_access: false
   - id: placeHold
     target_type: AvailabilityHold
-    status: proposed
+    status: implemented
     slice: S5
     input_schema:
       type: object
@@ -4703,7 +4703,7 @@ actions:
         denial_reason: offer_not_current
   - id: releaseHold
     target_type: AvailabilityHold
-    status: proposed
+    status: implemented
     slice: S5
     input_schema:
       type: object
