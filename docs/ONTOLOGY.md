@@ -21,7 +21,7 @@ Where a fact is already specified for Discovery, that contract wins.
 
 | Status | Meaning |
 | --- | --- |
-| Implemented | Present in current storage and commands. Discovery types live in `agency_staff`. Posting and application storage live in `agency_recruiting`. Campaign storage and launch live in `agency_campaign`. Expense storage and recordExpense live in `agency_expense`. Agreement storage lives in `agency_agreement` with no write action. YAML status for those Slice 5 types stays proposed. RosterParticipation and its four actions are implemented in `agency_roster`. Availability and AvailabilityHold, with their four actions, are implemented in `agency_availability`. |
+| Implemented | Present in current storage and commands. Discovery types live in `agency_staff`. Posting and application storage live in `agency_recruiting`. Campaign storage and launch live in `agency_campaign`. Expense storage and recordExpense live in `agency_expense`. Agreement storage lives in `agency_agreement` with no write action. YAML status for those Slice 5 types stays proposed. RosterParticipation and its four actions are implemented in `agency_roster`. Availability and AvailabilityHold, with their four actions, are implemented in `agency_availability`. Credential claims, verification decisions and their five actions are implemented in `agency_credential`. |
 | Proposed | Design for a later slice. Not a route, command, copier or authority transfer. |
 
 Implemented object types are the five internal Discovery records
@@ -46,6 +46,11 @@ Availability and AvailabilityHold, their four links and
 `offerAvailability`, `withdrawAvailability`, `placeHold` and
 `releaseHold` are implemented in `agency_availability` (under workforce);
 see its README.
+
+Credential and CredentialVerification are implemented in
+`agency_credential`, with the credential links and the submit, renew,
+verify, reject and expire actions. Credential kind is a taxonomy term
+reference to the shipped `agency_credential_kind` vocabulary.
 
 The other Slice 5 types stay proposed in YAML. `agency_campaign` and
 `agency_expense` register storage and the named actions without flipping

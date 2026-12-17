@@ -96,7 +96,7 @@ final class SliceFiveTransitionTest extends TestCase {
   }
 
   /**
-   * Campaign, expense, agreement and credential stay proposed.
+   * Campaign, expense and agreement stay proposed.
    */
   public function testSliceFiveTypesRemainProposed(): void {
     $objects = $this->objects();
@@ -104,7 +104,6 @@ final class SliceFiveTransitionTest extends TestCase {
       'Campaign',
       'Expense',
       'Agreement',
-      'Credential',
     ] as $id) {
       $this->assertArrayHasKey($id, $objects, $id);
       $this->assertSame('proposed', $objects[$id]['status'], $id);
@@ -159,15 +158,13 @@ final class SliceFiveTransitionTest extends TestCase {
   }
 
   /**
-   * Credential actions stay proposed. Availability types and actions ship.
+   * Availability types and actions ship in agency_availability.
    */
-  public function testCredentialStaysProposedAndAvailabilityIsImplemented(): void {
+  public function testAvailabilityIsImplemented(): void {
     $by_id = [];
     foreach ($this->contract()['actions'] as $action) {
       $by_id[$action['id']] = $action;
     }
-    $this->assertSame('proposed', $by_id['verifyCredential']['status']);
-    $this->assertSame('S5', $by_id['verifyCredential']['slice']);
     foreach (['offerAvailability', 'withdrawAvailability', 'placeHold', 'releaseHold'] as $id) {
       $this->assertSame('implemented', $by_id[$id]['status'], $id);
       $this->assertSame('S5', $by_id[$id]['slice'], $id);
@@ -180,12 +177,35 @@ final class SliceFiveTransitionTest extends TestCase {
   }
 
   /**
-   * Credential has no submodule at the package root.
+   * Credential types, links and actions are implemented by one service.
+   */
+  public function testCredentialIsImplementedByItsOwnModule(): void {
+    $objects = $this->objects();
+    foreach (['Credential', 'CredentialVerification'] as $id) {
+      $this->assertSame('implemented', $objects[$id]['status'], $id);
+      $this->assertSame('agency_credential', $objects[$id]['owning_submodule']['name']);
+    }
+    foreach ($this->contract()['actions'] as $action) {
+      if (in_array($action['target_type'], ['Credential', 'CredentialVerification'], TRUE)) {
+        $this->assertSame('implemented', $action['status'], $action['id']);
+        $this->assertSame('agency_credential.commands', $action['owning_service'] ?? NULL, $action['id']);
+      }
+    }
+    $module = dirname(__DIR__, 3) . '/modules/agency_workforce/modules/agency_credential';
+    $this->assertFileExists($module . '/agency_credential.services.yml');
+    $this->assertFileDoesNotExist($module . '/agency_credential.routing.yml');
+  }
+
+  /**
+   * Credential and availability have no submodule at the package root.
+   *
+   * Both live under agency_workforce.
    */
   public function testCredentialAvailabilityRosterModulesAreAbsent(): void {
     $root = dirname(__DIR__, 3) . '/modules';
     foreach ([
       'agency_credential',
+      'agency_availability',
     ] as $module) {
       $this->assertFalse(is_dir($root . '/' . $module), $module);
       $this->assertFalse(
@@ -196,13 +216,34 @@ final class SliceFiveTransitionTest extends TestCase {
   }
 
   /**
-   * Service YAML omits unregistered Slice 5 writes and module ids.
+   * Proposed Slice 5 write ids that no module may register yet.
+   *
+   * Campaign and expense register storage and their named actions without
+   * flipping YAML status, so their ids are not needles.
+   *
+   * @return list<string>
+   *   Action identifiers.
+   */
+  private function unregisteredSliceFiveWrites(): array {
+    $registered_while_proposed = ['Campaign', 'Expense', 'Agreement'];
+    $needles = [];
+    foreach ($this->contract()['actions'] as $action) {
+      if (($action['slice'] ?? NULL) !== 'S5' || $action['status'] !== 'proposed') {
+        continue;
+      }
+      if (in_array($action['target_type'], $registered_while_proposed, TRUE)) {
+        continue;
+      }
+      $needles[] = $action['id'];
+    }
+    return $needles;
+  }
+
+  /**
+   * Service YAML omits unregistered Slice 5 writes.
    */
   public function testPackageServicesOmitUnregisteredSliceFiveWrites(): void {
-    $needles = [
-      'verifyCredential',
-      'agency_credential',
-    ];
+    $needles = $this->unregisteredSliceFiveWrites();
     $files = $this->serviceDefinitionFiles();
     $this->assertNotEmpty($files);
     foreach ($files as $path) {
@@ -217,14 +258,11 @@ final class SliceFiveTransitionTest extends TestCase {
   /**
    * Production routing, permissions, info, install and PHP omit those ids.
    *
-   * Ontology YAML may still name proposed Credential.
+   * Ontology YAML may still name proposed actions.
    * Tests and docs may mention the ids as absence proofs.
    */
   public function testPackageSurfaceOmitsUnregisteredSliceFiveIds(): void {
-    $needles = [
-      'verifyCredential',
-      'agency_credential',
-    ];
+    $needles = $this->unregisteredSliceFiveWrites();
     $root = dirname(__DIR__, 3);
     $skip = [
       $root . '/ontology',

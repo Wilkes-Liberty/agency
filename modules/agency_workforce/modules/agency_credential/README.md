@@ -1,45 +1,118 @@
 # Agency Credential
 
-**Development scaffold, not an implemented capability.** This optional module
-is hidden from Extend. Its only dependency is the Agency foundation. Installing
-it creates no domain data, authority, route, permission or provider connection.
-No credential storage, verification action or access grant is registered.
+This module stores credential claims and append-only verification
+decisions, and registers the five credential actions. Enabling it creates
+no claims, kind terms, routes, forms or menu links. It grants no
+readiness, assignment, roster or access authority.
 
-## Intended outcome
+Verification is not readiness and not access. A later readiness check
+reads `currentVerification()`; it is not implemented here.
 
-Credential evidence, verification source, scope, validity and renewal workflow.
+## Record types
 
-## Ownership and compatibility
+| Ontology row | Machine name | Lifecycle field | Values |
+| --- | --- | --- | --- |
+| Credential | `agency_credential` (revisionable) | `status` | `submitted`, `superseded`, `expired` |
+| CredentialVerification | `agency_credential_verification` (append-only) | `decision` | `verified`, `rejected` |
 
-Verification is not readiness or access. Keep unknown, pending, rejected and expired distinct. Authoritative verification providers and policy are explicit. Existing ontology ownership remains unchanged until a reviewed schema increment.
+Lifecycle values are closed list fields. Only the actions below change
+them; each action declares its from and to states and checks them inside
+its transaction. Views and filters can use the list fields directly.
 
-The directory reserves this machine name within the Agency package only. It
-is not a separate Drupal.org project or a registry-level namespace reservation.
+Entity access is denied by default, including for user 1, and
+access-checked queries return no rows. Storage refuses deletes, refuses a
+claim edit that is not a new revision, and refuses any edit of a
+verification decision. Every claim revision records its author and time.
 
-## Integration requirements before implementation
+A claim stores a File Gate object reference and a version digest of the
+evidence, never file bytes, data URIs or URLs. A clearance is recorded
+only as `authoritative_reference`, a reference to the authoritative
+system's answer; clearance documents are never uploaded. Each claim
+carries exactly one of the two references.
 
-- **File Gate:** protected attachments must use its authorized delivery contract;
-  record references, not copied file bytes or public URLs. A scan, upload or
-  signed link is not permission to disclose a document.
-- **Field Guard:** entity access and explicit field grants apply to reads, writes,
-  queries, serialization, exports and tools. Audience projections must not leak
-  restricted fields through errors, caches or relationship expansion.
-- **Audit Chain:** consequential actions require minimized evidence through the
-  existing durable outbox and public logger contract. Persist business state and
-  required intent together; retries use stable event identities. Evidence excludes
-  document bodies, private field values, credentials and payment instruments.
+## Credential kind vocabulary
 
-These are implementation acceptance criteria, not installed integrations. Declare
-runtime dependencies only in the module that actually calls their contracts;
-missing required providers must refuse the affected operation.
+`kind` references a term in the `agency_credential_kind` taxonomy
+vocabulary. The module ships the vocabulary as optional configuration and
+no terms; each site adds its own kinds. Only published terms of that
+vocabulary are accepted.
 
-## First complete slice
+## Actions
 
-Specify one actor journey with its record owner, states, grants, tenant boundary,
-input/output contract, provider dependencies and recovery path. Demonstrate success,
-unauthorized and cross-tenant denial, stale input, duplicate/replayed requests,
-provider outage and required-evidence failure where relevant. Reuse existing
-integration proofs for unchanged behavior. Do not add a generic CRUD bypass.
+All actions run in `agency_credential.commands`. Each refuses a
+caller-supplied `tenant`, unknown fields, a passed `not_after` deadline
+and a malformed idempotency key before any read. The same account, key
+and payload returns the original receipt; a changed payload on a reused
+key is refused. The write and its minimized evidence commit in one
+transaction.
 
-See the [capability plan](../../../../docs/CAPABILITY_PLAN.md)
-and its shared integration and release conditions.
+| Action | Authority | Result |
+| --- | --- | --- |
+| `submitCredential` | Entitled principal, own person only | New `submitted` claim. |
+| `renewCredential` | Entitled principal, own claims only | New claim with `supersedes_uuid`. A submitted predecessor becomes `superseded` in a new revision; an expired one stays `expired`. |
+| `verifyCredential` | `verify agency credentials` | Appends a `verified` decision. |
+| `rejectCredential` | `verify agency credentials` | Appends a `rejected` decision. |
+| `expireCredential` | `expire agency credentials` | `submitted` to `expired` in a new revision, only after `valid_until`. |
+
+The ontology names the verify permission `agency_credential.verify` and
+the maintenance permission `agency_credential.maintenance`. This module
+uses readable local permission names, mapped in the ontology. User 1 and
+administrator roles do not satisfy them; the grant must be explicit.
+
+Submission criteria for verify and reject:
+
+- `verifier_is_not_submitter`: the verifier is neither the submitting
+  account nor bound to the claim's person. Refusal: `self_verification_denied`.
+- `evidence_digest_matches_current_claim`: the digest ruled on equals the
+  claim's evidence digest, and the claim was not replaced by a renewal.
+  Refusal: `evidence_digest_stale`.
+
+Only one claim per person and kind is current. A second submission of the
+same kind is refused as `conflict`; use renewal. A per-person-and-kind
+fence row serializes writers, so a writer whose claim was replaced after
+it read the claim is refused as `conflict`.
+
+Evidence metadata is limited to event id, entity type, entity id,
+revision id, operation, actor hash, state and effective time. Kinds,
+issuers, scopes, references, digests and person ids are not in evidence.
+
+Refusal reasons: `forbidden`, `invalid`, `timeout`, `not_found`,
+`collision`, `conflict`, `self_verification_denied`,
+`evidence_digest_stale`, `failed`.
+
+## Entitled principal
+
+Submit and renew resolve the caller's person through the
+`agency_credential.principal` service
+(`CredentialPrincipalInterface::personFor()`). The package default refuses
+every account. A host binds its verified identity mapping there; request
+parameters and roles cannot supply it.
+
+## currentVerification
+
+`agency_credential.reads` computes, on each call, the state of a person's
+current claim for a kind: `unknown`, `pending`, `not_yet_valid`,
+`verified`, `rejected` or `expired`. Only decisions on the claim's current
+evidence digest count; the latest effective decision wins. A claim past
+`valid_until` reads `expired` before `expireCredential` runs. The result
+contains ids and dates only, not issuer, scope or evidence references.
+The read has no route and makes no access decision; callers enforce their
+own audience.
+
+## Authority
+
+| Domain | Authority | Source today | Import | Switch-over |
+| --- | --- | --- | --- | --- |
+| Credentials | Agency | none | none | none |
+
+## Limitations
+
+- The File Gate reference is validated in form only. This module does not
+  call File Gate to confirm the object exists or that the submitter may
+  disclose it.
+- Outbox rows are drained by `CredentialOutbox::drain()`; no cron or
+  queue worker is registered, matching the other Agency outboxes.
+- No admin listing ships. Records are denied to generic entity access.
+
+See the [capability plan](../../../../docs/CAPABILITY_PLAN.md) for the
+shared File Gate, Field Guard and Audit Chain integration conditions.
