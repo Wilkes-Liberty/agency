@@ -142,7 +142,10 @@ final class ArrangementCommands {
     ];
     return $this->run('amendArrangement', self::COORDINATE, $uuid, $semantic, $key,
       function (UserInterface $account, string $actor) use ($uuid, $revision, $facts, $sources, $correction): array {
-        $arrangement = $this->lock($uuid, $revision, ['draft', 'reviewed']);
+        // A pending correction on an ended arrangement can still be
+        // declined so it closes. It is never applied.
+        $declining = $correction !== NULL && $correction['outcome'] === 'declined';
+        $arrangement = $this->lock($uuid, $revision, $declining ? ['draft', 'reviewed', 'ended'] : ['draft', 'reviewed']);
         if ($correction !== NULL) {
           $this->corrections->recordOutcome(
             $this->target,
@@ -153,7 +156,7 @@ final class ArrangementCommands {
             $actor,
           );
         }
-        if ($correction !== NULL && $correction['outcome'] === 'declined') {
+        if ($declining) {
           return $this->receipt($arrangement, $this->outbox->recordRequired(
             'agency_arrangement',
             $uuid,
@@ -200,11 +203,7 @@ final class ArrangementCommands {
     return $this->run('reviewArrangement', self::REVIEW, $uuid, $semantic, $key,
       function (UserInterface $account, string $actor) use ($uuid, $revision, $conclusion): array {
         $arrangement = $this->lock($uuid, $revision, ['draft']);
-        $authors = [
-          (int) $arrangement->getRevisionUserId(),
-          $this->proposer((int) $arrangement->id()),
-        ];
-        if (in_array((int) $account->id(), $authors, TRUE)) {
+        if (in_array((int) $account->id(), $this->authorsSinceReview((int) $arrangement->id()), TRUE)) {
           throw new ArrangementRefusal('self_review_denied');
         }
         $arrangement->set('status', 'reviewed');
@@ -566,15 +565,35 @@ final class ArrangementCommands {
   }
 
   /**
-   * Returns the author of the first revision.
+   * Returns everyone who may not review the current revision.
+   *
+   * That is the proposer, and the author of every revision after the most
+   * recent review. Before the first review, every author since the
+   * proposal.
+   *
+   * @return int[]
+   *   User ids.
    */
-  private function proposer(int $id): int {
-    $query = $this->database->select('agency_arrangement_revision', 'r')
+  private function authorsSinceReview(int $id): array {
+    $last = $this->database->select('agency_arrangement_revision', 'r')
+      ->condition('id', $id)
+      ->condition('status', 'reviewed');
+    $last->addExpression('MAX(revision_id)');
+    $since = (int) $last->execute()->fetchField();
+    $authors = $this->database->select('agency_arrangement_revision', 'r')
+      ->fields('r', ['revision_user'])
+      ->condition('id', $id)
+      ->condition('revision_id', $since, '>')
+      ->execute()
+      ->fetchCol();
+    $proposer = $this->database->select('agency_arrangement_revision', 'r')
       ->fields('r', ['revision_user'])
       ->condition('id', $id)
       ->orderBy('revision_id')
-      ->range(0, 1);
-    return (int) $query->execute()->fetchField();
+      ->range(0, 1)
+      ->execute()
+      ->fetchField();
+    return array_map('intval', [...$authors, $proposer]);
   }
 
   /**

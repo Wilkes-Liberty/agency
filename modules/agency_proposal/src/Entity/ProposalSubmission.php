@@ -51,6 +51,7 @@ final class ProposalSubmission extends ProposalRecord {
     'response_digest' => 'string',
     'channel' => 'term:agency_submission_channel',
     'submitted_at' => 'timestamp',
+    'delivered_at' => 'timestamp',
     'receipt_reference' => 'uuid_string',
     'late_reason' => 'string_long',
   ];
@@ -67,6 +68,7 @@ final class ProposalSubmission extends ProposalRecord {
     'response_digest' => 'internal',
     'channel' => 'internal',
     'submitted_at' => 'internal',
+    'delivered_at' => 'internal',
     'receipt_reference' => 'confidential',
     'late_reason' => 'confidential',
   ];

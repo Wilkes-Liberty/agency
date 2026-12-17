@@ -26,6 +26,11 @@ final class ReimbursementObligations {
    */
   private const ENGINE_ACTOR = 'payment_engine';
 
+  /**
+   * Normalized outcome states. Only settled reimburses the expense.
+   */
+  public const OUTCOME_STATES = ['settled', 'refused', 'failed'];
+
   public function __construct(
     private readonly Connection $database,
     private readonly EntityTypeManagerInterface $entities,
@@ -93,15 +98,17 @@ final class ReimbursementObligations {
   }
 
   /**
-   * Applies a normalized settled outcome: the expense becomes reimbursed.
+   * Records a normalized payment outcome on its obligation.
    *
-   * The same outcome id returns the original receipt with no second
-   * revision or event. A different outcome for a settled obligation is a
-   * collision.
+   * A settled outcome makes the expense reimbursed. A refused or failed
+   * outcome is kept on the obligation, closes it and leaves the expense
+   * reimbursement_requested. The same outcome id and state return the
+   * original receipt with no second revision or event. Any other outcome
+   * for an obligation that already has one is a collision.
    *
    * @param array<string, mixed> $outcome
    *   Exactly obligation_id (UUID), outcome_id (engine key) and state
-   *   'settled'.
+   *   (settled, refused or failed).
    *
    * @return array<string, mixed>
    *   Minimal committed receipt.
@@ -114,7 +121,7 @@ final class ReimbursementObligations {
       || !Uuid::isValid($outcome['obligation_id'])
       || !is_string($outcome['outcome_id'])
       || !preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:-]{7,127}$/D', $outcome['outcome_id'])
-      || $outcome['state'] !== 'settled') {
+      || !in_array($outcome['state'], self::OUTCOME_STATES, TRUE)) {
       throw new ExpenseRefusal('invalid');
     }
     $transaction = $this->database->startTransaction();
@@ -128,7 +135,9 @@ final class ReimbursementObligations {
         throw new ExpenseRefusal('not_found');
       }
       if ($row['outcome_id'] !== NULL) {
-        if (!hash_equals((string) $row['outcome_id'], $outcome['outcome_id'])) {
+        if (!hash_equals((string) $row['outcome_id'], $outcome['outcome_id'])
+          // Rows written before outcome states were stored were settled.
+          || ($row['outcome_state'] ?? 'settled') !== $outcome['state']) {
           throw new ExpenseRefusal('collision');
         }
         $receipt = json_decode(
@@ -142,28 +151,34 @@ final class ReimbursementObligations {
         return ['outcome' => 'committed', 'receipt' => $receipt];
       }
       $expense = $this->requestedExpense($row);
-      $expense->setNewRevision(TRUE);
-      $expense->set('status', 'reimbursed');
-      $expense->set('revision_created', $this->time->getCurrentTime());
-      $expense->save();
+      $state = 'reimbursement_requested';
+      if ($outcome['state'] === 'settled') {
+        $state = 'reimbursed';
+        $expense->setNewRevision(TRUE);
+        $expense->set('status', $state);
+        $expense->set('revision_created', $this->time->getCurrentTime());
+        $expense->save();
+      }
       $revision = (int) $expense->getRevisionId();
       $now = $this->time->getCurrentTime();
       $receipt = [
         'id' => $this->outbox->recordRequired(
           $expense->uuid(),
           hash('sha256', self::ENGINE_ACTOR),
-          'reimbursed',
+          $state,
           $revision,
           'recordPaymentOutcome',
         ),
         'expense_id' => $expense->uuid(),
         'revision_id' => $revision,
         'obligation_id' => $outcome['obligation_id'],
+        'outcome_state' => $outcome['state'],
         'effective_at' => $now,
-        'state' => 'reimbursed',
+        'state' => $state,
       ];
       $this->database->update('agency_expense_obligation')->fields([
         'outcome_id' => $outcome['outcome_id'],
+        'outcome_state' => $outcome['state'],
         'outcome_recorded' => $now,
         'outcome_receipt' => json_encode($receipt, JSON_THROW_ON_ERROR),
       ])->condition('id', $outcome['obligation_id'])->execute();

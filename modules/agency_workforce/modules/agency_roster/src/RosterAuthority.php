@@ -18,7 +18,7 @@ final class RosterAuthority {
   /**
    * Drupal permission named by the ontology for every roster action.
    */
-  public const PERMISSION = 'agency_roster.coordinate';
+  public const PERMISSION = 'coordinate agency roster';
 
   public function __construct(
     private readonly EntityTypeManagerInterface $entities,

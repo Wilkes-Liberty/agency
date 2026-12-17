@@ -162,6 +162,10 @@ final class AvailabilityDenialTest extends AvailabilityKernelTestBase {
       'neither' => $neither,
       'blank-reason' => $this->holdInput($offer, ['reason' => '  ']),
       'past-expiry' => $this->holdInput($offer, ['expires' => self::NOW]),
+      'no-quantity' => $this->holdInput($offer, ['quantity' => NULL]),
+      'zero-quantity' => $this->holdInput($offer, ['quantity' => '0']),
+      'negative-quantity' => $this->holdInput($offer, ['quantity' => '-1']),
+      'float-quantity' => $this->holdInput($offer, ['quantity' => 1.5]),
       'bad-offer' => $this->holdInput('not-a-uuid'),
       'unknown-field' => $this->holdInput($offer, ['assignment_uuid' => $offer]),
     ];
@@ -171,6 +175,31 @@ final class AvailabilityDenialTest extends AvailabilityKernelTestBase {
     $this->assertRefused('not_found', fn () => $holds
       ->place($this->holdInput('00000000-0000-4000-8000-0000000000fe'), 'shape-missing-key'));
     $this->assertSame(0, $this->rows('agency_availability_hold'));
+  }
+
+  /**
+   * A hold reserves hours; one that exceeds the remaining capacity is refused.
+   *
+   * Failure modes: holds overcommit an offer, a refused hold is stored, or
+   * released and expired holds keep reserving capacity.
+   */
+  public function testHoldBeyondRemainingCapacityIsRefused(): void {
+    $offer = $this->offer('reserve-offer-key');
+    $first = $this->hold('reserve-first-key', $offer, ['quantity' => '12']);
+    $this->assertRefused('capacity_exceeded', fn () => $this->hold('reserve-over-key', $offer, ['quantity' => '8.0001']));
+    $this->assertSame(1, $this->rows('agency_availability_hold'));
+    $this->hold('reserve-exact-key', $offer, ['quantity' => '8']);
+    $this->assertRefused('capacity_exceeded', fn () => $this->hold('reserve-full-key', $offer, ['quantity' => '0.0001']));
+
+    // Releasing a hold frees its hours.
+    $this->container->get('agency_availability.holds')
+      ->release(['hold_uuid' => $first], 'reserve-release-key');
+    $this->hold('reserve-after-release-key', $offer, ['quantity' => '12', 'expires' => self::NOW + 3600]);
+
+    // An expired hold reserves nothing.
+    $this->clock->now = self::NOW + 7200;
+    $this->hold('reserve-after-expiry-key', $offer, ['quantity' => '12']);
+    $this->assertSame(4, $this->rows('agency_availability_hold'));
   }
 
   /**

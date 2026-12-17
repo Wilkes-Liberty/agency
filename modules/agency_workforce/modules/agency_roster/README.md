@@ -25,7 +25,7 @@ adds no route, form or menu item.
 ## Actions
 
 Service `agency_roster.actions`. Every action requires the explicit
-`agency_roster.coordinate` permission on a fresh, active account; user 1 is
+`coordinate agency roster` permission on a fresh, active account; user 1 is
 refused without it. Each action takes an idempotency key: a replay with the
 same payload returns the original receipt; a different payload is refused.
 Each action queues minimized Audit Chain evidence in the same transaction as
@@ -55,11 +55,26 @@ Refusal reasons: `forbidden`, `invalid`, `timeout`, `not_found`,
 `collision`, `stale`, `invalid_state`,
 `no_approved_relationship_or_arrangement` and `failed`.
 
+### Later suspension or revocation
+
+Joining needs the active entitlement. A later suspension or revocation of
+that entitlement does not remove the participation or write a revision.
+`agency_roster.reads` `activeRoster()` returns `access_suspended: TRUE`
+for such a row. The flag is computed from Discovery records on each read
+and never stored; it clears when the entitlement is active again.
+
 ### Departure
 
 Departure ends the participation and queues an offboarding handoff intent in
 the outbox. It does not offboard anyone, revoke access, or close time,
 expenses or assignments; those stay open with their owners.
+
+## Uninstall
+
+The base `agency` uninstall validator refuses to uninstall this module
+while it holds any record, history row, idempotency receipt or evidence
+intent: "Agency recovery or evidence records must be retained". An empty
+install uninstalls normally.
 
 ## Reason codes
 
@@ -73,7 +88,8 @@ required.
 
 Outbox rows carry only `event_id`, `entity_type`, `entity_uuid`,
 `revision_id`, `operation`, `actor_hash`, `state` and `effective_at`. They
-never carry the reason, the person or contact data. `RosterOutbox::drain()`
+never carry the reason, the person or contact data. The base
+`MinimizedOutbox::drain()` on `agency_roster.outbox`
 delivers queued rows through Audit Chain after the domain transaction commits.
 
 ## Capability planning

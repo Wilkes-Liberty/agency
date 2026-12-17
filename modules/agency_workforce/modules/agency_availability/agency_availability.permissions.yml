@@ -1,4 +1,4 @@
-agency_availability.coordinate:
+coordinate agency availability holds:
   title: 'Coordinate availability holds'
   description: 'Explicit grant to place and release holds and read offered capacity. A hold is not an assignment and grants nothing else.'
   restrict access: true

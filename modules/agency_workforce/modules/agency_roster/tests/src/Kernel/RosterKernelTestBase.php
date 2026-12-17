@@ -70,7 +70,7 @@ abstract class RosterKernelTestBase extends KernelTestBase {
     Role::create([
       'id' => 'roster_coordinator',
       'label' => 'Roster coordinator',
-      'permissions' => ['agency_roster.coordinate'],
+      'permissions' => ['coordinate agency roster'],
     ])->save();
     $this->coordinator = $this->coordinatorAccount('example-roster-coordinator');
     $this->container->get('current_user')->setAccount($this->coordinator);

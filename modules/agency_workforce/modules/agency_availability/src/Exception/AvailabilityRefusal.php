@@ -22,6 +22,7 @@ final class AvailabilityRefusal extends \RuntimeException {
       'timeout',
       'not_found',
       'offer_not_current',
+      'capacity_exceeded',
       'failed',
     ], TRUE) ? $reason : 'failed';
     parent::__construct($this->reason);

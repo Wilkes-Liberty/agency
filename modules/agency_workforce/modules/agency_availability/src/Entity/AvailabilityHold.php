@@ -10,6 +10,10 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
 /**
  * A coordinator's tentative hold on one offer. Not an assignment.
  *
+ * A hold reserves a quantity of the offer's capacity, in hours. A hold
+ * stored before holds carried a quantity has none and reserves the whole
+ * offer.
+ *
  * Stored status is placed or released. Expired is computed on read.
  */
 #[ContentEntityType(
@@ -33,6 +37,7 @@ final class AvailabilityHold extends AvailabilityRecord {
     'availability_uuid' => 'uuid_string',
     'engagement_uuid' => 'uuid_string',
     'opportunity_uuid' => 'uuid_string',
+    'quantity' => 'decimal',
     'reason' => 'string',
     'expires' => 'timestamp',
     'coordinator_uid' => 'entity_reference',
@@ -55,11 +60,20 @@ final class AvailabilityHold extends AvailabilityRecord {
     'availability_uuid' => 'internal',
     'engagement_uuid' => 'internal',
     'opportunity_uuid' => 'internal',
+    'quantity' => 'internal',
     'reason' => 'confidential',
     'expires' => 'internal',
     'coordinator_uid' => 'internal',
     'status' => 'internal',
   ];
+
+  /**
+   * Hours this hold reserves from an offer with the given capacity.
+   */
+  public function reservedHours(string $capacity): string {
+    $quantity = $this->scalar('quantity');
+    return $quantity === '' ? $capacity : $quantity;
+  }
 
   /**
    * Computes the read state at an instant.

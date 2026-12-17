@@ -111,6 +111,12 @@ function agency_expense_schema(): array {
           'length' => 128,
           'not null' => FALSE,
         ],
+        'outcome_state' => [
+          'type' => 'varchar',
+          'length' => 16,
+          'not null' => FALSE,
+          'description' => 'Normalized outcome: settled, refused or failed.',
+        ],
         'outcome_recorded' => [
           'type' => 'int',
           'size' => 'big',
@@ -169,10 +175,15 @@ function agency_expense_update_11001(): string {
     _agency_expense_status_to_list($definitions['status']);
   }
   $schema = \Drupal::database()->schema();
+  $obligation = agency_expense_schema()['agency_expense_obligation'];
   if (!$schema->tableExists('agency_expense_obligation')) {
-    $schema->createTable(
+    $schema->createTable('agency_expense_obligation', $obligation);
+  }
+  elseif (!$schema->fieldExists('agency_expense_obligation', 'outcome_state')) {
+    $schema->addField(
       'agency_expense_obligation',
-      agency_expense_schema()['agency_expense_obligation'],
+      'outcome_state',
+      $obligation['fields']['outcome_state'],
     );
   }
   if (!\Drupal::entityTypeManager()->hasDefinition('taxonomy_vocabulary')

@@ -14,6 +14,9 @@ use Drupal\Core\Entity\EntityTypeManagerInterface;
 /**
  * Coordinator read of offered capacity, holds and surfaced conflicts.
  *
+ * Capacity and hold quantities are hours. A placed, unexpired hold
+ * reserves its quantity; reserved is their sum.
+ *
  * Freshness, expiry and conflicts are computed at read time and never
  * stored. Nothing here releases, resolves or reorders holds. Hold reasons
  * are confidential and are not projected.
@@ -78,8 +81,10 @@ final class AvailabilityCapacity {
    */
   private function project(Availability $offer, int $now): array {
     $state = $offer->readState($now);
+    $capacity = $offer->scalar('capacity');
     $holds = [];
     $active = [];
+    $reserved = [];
     foreach ($this->load('agency_availability_hold', ['availability_uuid' => $offer->uuid()]) as $hold) {
       if (!$hold instanceof AvailabilityHold) {
         continue;
@@ -91,10 +96,14 @@ final class AvailabilityCapacity {
         'offer_state' => $state,
         'engagement_id' => $hold->scalar('engagement_uuid') ?: NULL,
         'opportunity_id' => $hold->scalar('opportunity_uuid') ?: NULL,
+        'quantity' => $hold->scalar('quantity') === ''
+          ? NULL
+          : Hours::format(Hours::sum([$hold->scalar('quantity')])),
         'expires' => (int) $hold->scalar('expires'),
       ];
       if ($hold_state === 'placed') {
         $active[] = $hold->uuid();
+        $reserved[] = $hold->reservedHours($capacity);
       }
     }
     usort($holds, static fn (array $a, array $b): int => [
@@ -103,8 +112,9 @@ final class AvailabilityCapacity {
     ] <=> [$b['expires'], $b['hold_id']]);
     sort($active);
     $conflicts = [];
-    if (count($active) > 1) {
-      $conflicts[] = ['kind' => 'competing_holds', 'hold_ids' => $active];
+    $total = Hours::sum($reserved);
+    if (Hours::exceeds($total, $capacity)) {
+      $conflicts[] = ['kind' => 'holds_exceed_capacity', 'hold_ids' => $active];
     }
     if ($active && $state !== 'offered') {
       $conflicts[] = ['kind' => 'offer_' . $state, 'hold_ids' => $active];
@@ -119,6 +129,7 @@ final class AvailabilityCapacity {
       'capacity' => $offer->scalar('capacity'),
       'fresh_until' => (int) $offer->scalar('fresh_until'),
       'active_holds' => count($active),
+      'reserved' => Hours::format($total),
       'holds' => $holds,
       'conflicts' => $conflicts,
     ];

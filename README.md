@@ -16,9 +16,9 @@ engines remain independent dependencies.
 ## Capability plan
 
 The [capability inventory](docs/CAPABILITY_PLAN.md) distinguishes existing behavior
-from hidden experimental scaffolds for proposals/RFPs, API, MCP, CRM, billing,
-time, personnel, credentials, availability, roster, portal, JSON:API and GraphQL.
-All remain in
+from hidden experimental scaffolds for API, MCP, CRM, billing, time, portal,
+JSON:API and GraphQL. Proposals, personnel, credentials, availability and
+roster are implemented. All remain in
 one project. Scaffolds do not register endpoints or business records. Existing
 module identifiers and storage owners are preserved.
 
@@ -59,8 +59,10 @@ consumption and evidence intent together. The host supplies storage, policy,
 provisioning and writer-boundary adapters; all four default to refusal. Enabling
 the module supplies no public route, sends no mail and transfers no authority.
 See the [invitation adapter guide](modules/agency_workforce/README.md).
-Routine uninstall preserves populated migration and invitation recovery stores;
-retiring an installation requires a reviewed retention and recovery procedure.
+Routine uninstall preserves populated migration and invitation recovery stores,
+and the Slice 5 roster, availability, credential, expense, personnel, proposal
+and correction records; retiring an installation requires a reviewed retention
+and recovery procedure. An empty install still uninstalls.
 
 `agency_recruiting` stores `agency_career_posting` and `agency_application`
 records. Entity access is denied by default. There are no routes, forms, Views
@@ -84,9 +86,12 @@ Amounts stay off the evidence metadata. See the
 `agency_agreement` stores `agency_agreement` records. Entity access is
 denied by default. There is no named write action yet. See the
 [agreement module note](modules/agency_agreement/README.md).
-Credential, availability and roster now have hidden development scaffolds;
-their record and action contracts are decided and remain proposed. See
-[Slice 5 ontology decisions](docs/S5_OPEN_QUESTIONS.md).
+Credential, availability and roster are implemented as optional submodules
+under workforce: `agency_credential`, `agency_availability` and
+`agency_roster`. Personnel arrangements and proposals are implemented in
+`agency_personnel` and `agency_proposal`. Each stores its records with the
+Entity API, writes only through its named actions and is disabled until a
+site enables it. See [Slice 5 ontology decisions](docs/S5_OPEN_QUESTIONS.md).
 
 The alpha7 migration scope adds a value-based post-cutover writer with a durable
 operation journal, ordered replay for reviewed equal-layout copiers, and

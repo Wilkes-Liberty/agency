@@ -13,6 +13,7 @@ use Drupal\Core\Entity\RevisionableStorageInterface;
 use Drupal\Core\Session\AnonymousUserSession;
 use Drupal\user\Entity\Role;
 use Drupal\user\Entity\User;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
@@ -254,6 +255,7 @@ final class ExpenseActionTest extends ExpenseKernelTestBase {
     $this->assertSame([
       '__construct',
       'approve',
+      'attachAssignment',
       'reject',
       'requestReimbursement',
       'submit',
@@ -537,7 +539,7 @@ final class ExpenseActionTest extends ExpenseKernelTestBase {
       $this->assertSame('collision', $exception->reason);
     }
     foreach ([
-      ['state' => 'failed'] + $outcome,
+      ['state' => 'reversed'] + $outcome,
       ['obligation_id' => '00000000-0000-4000-8000-0000000000cd'] + $outcome,
       $outcome + ['amount' => '12.50'],
     ] as $index => $invalid) {
@@ -550,6 +552,65 @@ final class ExpenseActionTest extends ExpenseKernelTestBase {
       }
     }
     $this->assertCount(5, $this->stateHistory($expense));
+  }
+
+  /**
+   * Refused and failed outcomes are kept on the obligation; nothing pays.
+   *
+   * Failure modes: a refused or failed payment marks the expense
+   * reimbursed, is lost, records twice on replay, or is overwritten by a
+   * later outcome for the same obligation.
+   *
+   * @dataProvider unpaidOutcomes
+   */
+  #[DataProvider('unpaidOutcomes')]
+  public function testRefusedOrFailedOutcomeIsRecordedOnTheObligation(string $state): void {
+    $obligation = $this->requested();
+    $outcome = [
+      'obligation_id' => $obligation,
+      'outcome_id' => 'example-outcome-' . $state,
+      'state' => $state,
+    ];
+    $events = $this->outboxCount();
+    $first = $this->obligations()->recordOutcome($outcome);
+    $this->assertSame('reimbursement_requested', $first['receipt']['state']);
+    $this->assertSame($state, $first['receipt']['outcome_state']);
+    $expense = $this->expense($first['receipt']['expense_id']);
+    $this->assertSame('reimbursement_requested', $expense->get('status')->value);
+    $this->assertCount(4, $this->stateHistory($expense));
+    $this->assertSame($events + 1, $this->outboxCount());
+    $row = $this->obligationRow($obligation);
+    $this->assertSame($state, $row['outcome_state']);
+    $this->assertSame('example-outcome-' . $state, $row['outcome_id']);
+    $this->assertSame([], $this->obligations()->pending());
+
+    $this->assertSame($first, $this->obligations()->recordOutcome($outcome));
+    $this->assertSame($events + 1, $this->outboxCount());
+    foreach ([
+      ['state' => 'settled'] + $outcome,
+      ['outcome_id' => 'example-outcome-later', 'state' => 'settled'] + $outcome,
+    ] as $later) {
+      try {
+        $this->obligations()->recordOutcome($later);
+        $this->fail('A different outcome for a closed obligation must collide.');
+      }
+      catch (ExpenseRefusal $exception) {
+        $this->assertSame('collision', $exception->reason);
+      }
+    }
+    $this->assertSame('reimbursement_requested', $this->expense($expense->uuid())->get('status')->value);
+    $this->assertSame($state, $this->obligationRow($obligation)['outcome_state']);
+    $this->assertSame($events + 1, $this->outboxCount());
+  }
+
+  /**
+   * Normalized outcomes that do not pay.
+   *
+   * @return array<string, array{string}>
+   *   Outcome states.
+   */
+  public static function unpaidOutcomes(): array {
+    return ['refused' => ['refused'], 'failed' => ['failed']];
   }
 
   /**
@@ -594,6 +655,49 @@ final class ExpenseActionTest extends ExpenseKernelTestBase {
       $this->expense($expense->uuid())->get('status')->value,
     );
     $this->assertCount(1, $this->obligations()->pending());
+  }
+
+  /**
+   * An expense recorded before assignments were required can gain one.
+   *
+   * Failure modes: someone attaches another person's expense, attaches an
+   * assignment the owner does not hold, replaces an existing assignment,
+   * or attaches after the expense left drafted.
+   */
+  public function testAttachAssignmentToEarlierExpense(): void {
+    $legacy = $this->createExpense(['assignment_uuid' => NULL]);
+    $legacy->save();
+    $input = $this->target($legacy) + ['assignment_uuid' => self::ASSIGNMENT];
+
+    $other = $this->grantedUser('example-other-recorder', 'record agency expenses');
+    $this->grantFacts('active', $other, self::ASSIGNMENT);
+    $this->container->get('current_user')->setAccount($other);
+    $this->assertLifecycleRefusal('not_found', 'attachAssignment', $input, 'attach-other-key');
+    $this->container->get('current_user')->setAccount($this->reviewer());
+    $this->assertLifecycleRefusal('forbidden', 'attachAssignment', $input, 'attach-reviewer-key');
+
+    $this->container->get('current_user')->setAccount($this->coordinator);
+    $this->assertLifecycleRefusal('no_active_assignment', 'attachAssignment',
+      ['assignment_uuid' => self::OTHER_ASSIGNMENT] + $input, 'attach-unheld-key');
+    $this->assertLifecycleRefusal('conflict', 'attachAssignment',
+      ['revision_id' => (int) $legacy->getRevisionId() + 1] + $input, 'attach-stale-key');
+    $events = $this->outboxCount();
+    $this->assertSame([], array_filter([$this->expense($legacy->uuid())->get('assignment_uuid')->value]));
+
+    $attached = $this->lifecycle()->attachAssignment($input, 'attach-own-key');
+    $this->assertSame('drafted', $attached['receipt']['state']);
+    $this->assertSame($attached, $this->lifecycle()->attachAssignment($input, 'attach-own-key'));
+    $this->assertSame($events + 1, $this->outboxCount());
+    $expense = $this->expense($legacy->uuid());
+    $this->assertSame(self::ASSIGNMENT, $expense->get('assignment_uuid')->value);
+    $this->assertSame(['drafted', 'drafted'], $this->stateHistory($expense));
+
+    $this->assertLifecycleRefusal('conflict', 'attachAssignment',
+      ['revision_id' => (int) $expense->getRevisionId()] + $input, 'attach-again-key');
+    $submitted = $this->lifecycle()->submit($this->target($expense), 'submit-attached-key');
+    $this->assertSame('submitted', $submitted['receipt']['state']);
+    $after = $this->target($this->expense($legacy->uuid())) + ['assignment_uuid' => self::ASSIGNMENT];
+    $this->assertLifecycleRefusal('conflict', 'attachAssignment', $after, 'attach-submitted-key');
   }
 
   /**
@@ -724,6 +828,23 @@ final class ExpenseActionTest extends ExpenseKernelTestBase {
         ->get('status')->value;
     }
     return $states;
+  }
+
+  /**
+   * Reads one obligation row.
+   *
+   * @return array<string, mixed>
+   *   The stored row.
+   */
+  private function obligationRow(string $id): array {
+    $row = $this->container->get('database')
+      ->select('agency_expense_obligation', 'o')
+      ->fields('o')
+      ->condition('id', $id)
+      ->execute()
+      ->fetchAssoc();
+    $this->assertIsArray($row);
+    return $row;
   }
 
   /**

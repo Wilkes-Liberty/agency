@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\Tests\agency_availability\Kernel;
 
 use Drupal\agency_availability\CoordinatorAccess;
+use Drupal\user\Entity\Role;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use Symfony\Component\Yaml\Yaml;
@@ -63,6 +64,60 @@ final class AvailabilityInstallTest extends AvailabilityKernelTestBase {
       }
     }
     $this->assertSame([CoordinatorAccess::PERMISSION, CoordinatorAccess::PERMISSION], $ids);
+  }
+
+  /**
+   * Upgrading from holds without a quantity adds it and keeps every hold.
+   *
+   * Failure mode: an upgraded site cannot place holds because the quantity
+   * column is missing, or the update drops or rewrites earlier holds.
+   */
+  public function testUpdateAddsHoldQuantityAndKeepsHolds(): void {
+    $offer = $this->offer('upgrade-offer-key');
+    $hold = $this->hold('upgrade-hold-key', $offer);
+    $manager = $this->container->get('entity.definition_update_manager');
+    $manager->uninstallFieldStorageDefinition(
+      $manager->getFieldStorageDefinition('quantity', 'agency_availability_hold'),
+    );
+    $this->container->get('module_handler')->loadInclude('agency_availability', 'install');
+    agency_availability_update_11001();
+    agency_availability_update_11001();
+    $this->assertArrayNotHasKey('agency_availability_hold', $manager->getChangeSummary());
+    $this->assertSame('placed', $this->storedStatus('agency_availability_hold', $hold));
+    $projection = $this->container->get('agency_availability.capacity')->offer($offer);
+    $this->assertNull($projection['holds'][0]['quantity']);
+    $this->assertSame('20', $projection['reserved']);
+  }
+
+  /**
+   * A role holding the earlier dotted grant holds the readable one.
+   *
+   * Failure mode: the rename silently strips coordinators of their grant, or
+   * leaves a grant name no permission defines.
+   */
+  public function testEarlierCoordinateGrantMovesToReadableName(): void {
+    $this->container->get('config.factory')->getEditable('user.role.example_availability_legacy')->setData([
+      'langcode' => 'en',
+      'status' => TRUE,
+      'dependencies' => [],
+      'id' => 'example_availability_legacy',
+      'label' => 'Example legacy availability role',
+      'weight' => 5,
+      'is_admin' => FALSE,
+      'permissions' => ['agency_availability.coordinate', 'access user profiles'],
+    ])->save();
+    $this->container->get('entity_type.manager')->getStorage('user_role')->resetCache();
+    $this->container->get('module_handler')->loadInclude('agency_availability', 'php', 'agency_availability.post_update');
+    $message = agency_availability_post_update_readable_coordinate_permission();
+    $this->assertStringContainsString('example_availability_legacy', $message);
+    $role = Role::load('example_availability_legacy');
+    $this->assertInstanceOf(Role::class, $role);
+    $permissions = $role->getPermissions();
+    sort($permissions);
+    $this->assertSame(['access user profiles', 'coordinate agency availability holds'], $permissions);
+    $this->assertArrayHasKey('coordinate agency availability holds', $this->container->get('user.permissions')->getPermissions());
+    $this->assertArrayNotHasKey('agency_availability.coordinate', $this->container->get('user.permissions')->getPermissions());
+    $this->assertStringStartsWith('No role', agency_availability_post_update_readable_coordinate_permission());
   }
 
   /**

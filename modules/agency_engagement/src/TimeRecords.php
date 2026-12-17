@@ -920,12 +920,13 @@ final class TimeRecords {
   /**
    * Evaluates participant_ready_for_assignment inside the acceptance write.
    *
-   * Readiness is computed now and never stored. Without the workforce
+   * Readiness is computed now with the credential rows it reads locked
+   * until this transaction ends, and never stored. Without the workforce
    * readiness query the criterion cannot report ready, so acceptance fails
    * closed.
    */
   private function assertReady(TimeRecord $assignment, TimeActor $actor): void {
-    $result = $this->readiness?->readinessFor($actor->person, $assignment)
+    $result = $this->readiness?->lockedReadinessFor($actor->person, $assignment)
       ?? ['ready' => FALSE, 'reasons' => [['requirement' => 'readiness', 'kind' => 0, 'state' => 'unavailable']]];
     if ($result['ready'] !== TRUE) {
       throw new AssignmentNotReady($result['reasons']);

@@ -16,7 +16,7 @@ use Drupal\field_guard\ExplicitPermissionChecker;
 use Drupal\user\UserInterface;
 
 /**
- * Submit, approve, reject and request reimbursement for one expense.
+ * Attach, submit, approve, reject and request reimbursement for one expense.
  *
  * No method here marks an expense reimbursed. Only a normalized payment
  * outcome does, through ReimbursementObligations.
@@ -34,6 +34,12 @@ final class ExpenseLifecycle {
    * Grant, source state, target state and accepted fields per action.
    */
   private const ACTIONS = [
+    'attachAssignment' => [
+      RecordExpense::PERMISSION,
+      'drafted',
+      'drafted',
+      ['assignment_uuid'],
+    ],
     'submitExpense' => [
       RecordExpense::PERMISSION,
       'drafted',
@@ -71,6 +77,25 @@ final class ExpenseLifecycle {
     private readonly TransactionCommitter $committer,
     private readonly ExpenseAssignmentAuthorityInterface $authority,
   ) {}
+
+  /**
+   * Attaches an assignment to the principal's own drafted expense.
+   *
+   * For expenses recorded before an assignment was required. The expense
+   * must have none, and the owner must hold the assignment now.
+   *
+   * @param array<string, mixed> $input
+   *   expense_uuid, revision_id and assignment_uuid required. Optional
+   *   not_after.
+   * @param string $key
+   *   One user-intent idempotency key.
+   *
+   * @return array<string, mixed>
+   *   Minimal committed receipt.
+   */
+  public function attachAssignment(array $input, string $key): array {
+    return $this->transition('attachAssignment', $input, $key);
+  }
 
   /**
    * Submits the principal's own drafted expense.
@@ -166,7 +191,10 @@ final class ExpenseLifecycle {
     $transaction = $this->database->startTransaction();
     try {
       $expense = $this->lockedExpense((string) $semantic['expense_uuid']);
-      if ($permission === RecordExpense::PERMISSION) {
+      if ($operation === 'attachAssignment') {
+        $this->assertAttachable($expense, $account, (string) $semantic['assignment_uuid']);
+      }
+      elseif ($permission === RecordExpense::PERMISSION) {
         $this->assertOwnActiveAssignment($expense, $account);
       }
       else {
@@ -178,8 +206,12 @@ final class ExpenseLifecycle {
         unset($transaction);
         return ['outcome' => 'committed', 'receipt' => $replay];
       }
+      // An attached assignment is never replaced. The expense row is
+      // locked, so a concurrent attach sees the first one and is refused.
       if ($expense->get('status')->value !== $from
-        || (int) $expense->getRevisionId() !== $semantic['revision_id']) {
+        || (int) $expense->getRevisionId() !== $semantic['revision_id']
+        || ($operation === 'attachAssignment'
+          && (string) $expense->get('assignment_uuid')->value !== '')) {
         throw new ExpenseRefusal('conflict');
       }
       $this->write($expense, $operation, $to, $semantic, $account);
@@ -239,6 +271,13 @@ final class ExpenseLifecycle {
       throw new ExpenseRefusal('invalid');
     }
     $semantic = ['expense_uuid' => $uuid, 'revision_id' => $revision];
+    if ($operation === 'attachAssignment') {
+      $assignment = $input['assignment_uuid'] ?? NULL;
+      if (!is_string($assignment) || !Uuid::isValid($assignment)) {
+        throw new ExpenseRefusal('invalid');
+      }
+      $semantic['assignment_uuid'] = strtolower($assignment);
+    }
     if (array_key_exists('receipt_reference', $input)) {
       $reference = $input['receipt_reference'];
       if (!is_string($reference) || !Uuid::isValid($reference)) {
@@ -272,6 +311,22 @@ final class ExpenseLifecycle {
     $assignment = (string) $expense->get('assignment_uuid')->value;
     if ($assignment === ''
       || !$this->authority->holdsActiveAssignment($account, $assignment)) {
+      throw new ExpenseRefusal('no_active_assignment');
+    }
+  }
+
+  /**
+   * Own expense, and an assignment the owner holds now.
+   */
+  private function assertAttachable(
+    Expense $expense,
+    UserInterface $account,
+    string $assignment,
+  ): void {
+    if ((int) $expense->get('owner_uid')->value !== (int) $account->id()) {
+      throw new ExpenseRefusal('not_found');
+    }
+    if (!$this->authority->holdsActiveAssignment($account, $assignment)) {
       throw new ExpenseRefusal('no_active_assignment');
     }
   }
@@ -316,6 +371,9 @@ final class ExpenseLifecycle {
     $expense->setNewRevision(TRUE);
     $expense->set('status', $to);
     $expense->set('revision_created', $this->time->getCurrentTime());
+    if ($operation === 'attachAssignment') {
+      $expense->set('assignment_uuid', $semantic['assignment_uuid']);
+    }
     if ($operation === 'submitExpense'
       && isset($semantic['receipt_reference'])) {
       $expense->set('receipt_reference', $semantic['receipt_reference']);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\agency\Kernel;
 
+use Drupal\agency_staff\Storage\DomainStore;
 use Drupal\Core\Extension\ModuleUninstallValidatorException;
 use Drupal\KernelTests\KernelTestBase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -26,7 +27,26 @@ final class RecoveryUninstallTest extends KernelTestBase {
   protected static $modules = [
     'system', 'user', 'key', 'encrypt', 'audit_chain',
     'agency', 'agency_migrate', 'agency_workforce', 'agency_commercial',
-    'field', 'text', 'options', 'datetime',
+    'field', 'text', 'options', 'datetime', 'taxonomy', 'field_guard',
+    'agency_staff', 'agency_agreement', 'agency_roster', 'agency_availability',
+    'agency_credential', 'agency_expense', 'agency_personnel', 'agency_proposal',
+  ];
+
+  /**
+   * Slice 5 entity types whose rows are append-only history.
+   */
+  private const HISTORY_TYPES = [
+    'agency_roster' => ['agency_roster_participation'],
+    'agency_availability' => ['agency_availability', 'agency_availability_hold'],
+    'agency_credential' => ['agency_credential', 'agency_credential_verification'],
+    'agency_expense' => ['agency_expense'],
+    'agency_personnel' => ['agency_arrangement'],
+    'agency_proposal' => [
+      'agency_solicitation',
+      'agency_compliance_requirement',
+      'agency_proposal_response',
+      'agency_proposal_submission',
+    ],
   ];
 
   /**
@@ -38,8 +58,22 @@ final class RecoveryUninstallTest extends KernelTestBase {
     $this->installEntitySchema('agency_opportunity');
     $this->installEntitySchema('agency_activity');
     $this->installEntitySchema('agency_correction_request');
+    $this->installEntitySchema('taxonomy_term');
+    $this->installEntitySchema('agency_agreement');
+    foreach (DomainStore::TYPES as $type) {
+      $this->installEntitySchema($type);
+    }
+    foreach (self::HISTORY_TYPES as $types) {
+      foreach ($types as $type) {
+        $this->installEntitySchema($type);
+      }
+    }
     $handler = $this->container->get('module_handler');
-    foreach (['agency_migrate', 'agency_workforce', 'agency_commercial'] as $module) {
+    $modules = [
+      'agency', 'agency_migrate', 'agency_workforce', 'agency_commercial',
+      ...array_keys(self::HISTORY_TYPES),
+    ];
+    foreach ($modules as $module) {
       $handler->loadInclude($module, 'install');
       $schema = ($module . '_schema')();
       $this->installSchema($module, array_keys($schema));
@@ -121,7 +155,62 @@ final class RecoveryUninstallTest extends KernelTestBase {
       'rollback provenance' => ['agency_migrate', 'agency_migrate_rollback_record'],
       'authority event' => ['agency_migrate', 'agency_migrate_authority_event'],
       'authority state' => ['agency_migrate', 'agency_migrate_authority_state'],
+      'roster evidence' => ['agency_roster', 'agency_roster_outbox'],
+      'roster receipt' => ['agency_roster', 'agency_roster_intent'],
+      'roster fence' => ['agency_roster', 'agency_roster_open'],
+      'availability evidence' => ['agency_availability', 'agency_availability_outbox'],
+      'availability receipt' => ['agency_availability', 'agency_availability_intent'],
+      'credential evidence' => ['agency_credential', 'agency_credential_outbox'],
+      'credential receipt' => ['agency_credential', 'agency_credential_intent'],
+      'credential head' => ['agency_credential', 'agency_credential_head'],
+      'expense evidence' => ['agency_expense', 'agency_expense_outbox'],
+      'expense receipt' => ['agency_expense', 'agency_expense_intent'],
+      'reimbursement obligation' => ['agency_expense', 'agency_expense_obligation'],
+      'arrangement evidence' => ['agency_personnel', 'agency_arrangement_outbox'],
+      'arrangement receipt' => ['agency_personnel', 'agency_arrangement_intent'],
+      'proposal evidence' => ['agency_proposal', 'agency_proposal_outbox'],
+      'proposal receipt' => ['agency_proposal', 'agency_proposal_intent'],
+      'proposal coverage' => ['agency_proposal', 'agency_proposal_coverage'],
     ];
+  }
+
+  /**
+   * A Slice 5 module refuses uninstall while it holds any history record.
+   *
+   * Failure mode: uninstall drops append-only history, such as a roster
+   * transition or a credential decision, along with the module's tables.
+   *
+   * @dataProvider historyTypes
+   */
+  #[DataProvider('historyTypes')]
+  public function testRecordedHistoryBlocksUninstall(string $module, string $type): void {
+    $storage = $this->container->get('entity_type.manager')->getStorage($type);
+    $storage->create([])->save();
+    $reasons = $this->container->get('module_installer')->validateUninstall([$module]);
+    $this->assertArrayHasKey($module, $reasons);
+    $this->assertStringContainsString('recovery', implode(' ', array_map('strval', $reasons[$module])));
+    try {
+      $this->container->get('module_installer')->uninstall([$module]);
+      $this->fail('Uninstall must refuse while history records remain.');
+    }
+    catch (ModuleUninstallValidatorException $exception) {
+      $this->assertStringContainsString('recovery', $exception->getMessage());
+    }
+    $this->assertTrue($this->container->get('module_handler')->moduleExists($module));
+    $this->assertSame(1, (int) $storage->getQuery()->accessCheck(FALSE)->count()->execute());
+  }
+
+  /**
+   * Lists each Slice 5 history entity type and its owning module.
+   */
+  public static function historyTypes(): array {
+    $cases = [];
+    foreach (self::HISTORY_TYPES as $module => $types) {
+      foreach ($types as $type) {
+        $cases[$type] = [$module, $type];
+      }
+    }
+    return $cases;
   }
 
   /**
@@ -169,6 +258,10 @@ final class RecoveryUninstallTest extends KernelTestBase {
         'agency_workforce', 'agency_workforce_outbox',
         ['id' => 'synthetic', 'operation' => 'accepted', 'metadata' => '{}', 'recorded' => 1],
       ],
+      'corrections' => [
+        'agency', 'agency_correction_intent',
+        ['id' => 'synthetic', 'payload_hash' => 'synthetic', 'receipt' => '{}'],
+      ],
     ];
   }
 
@@ -207,6 +300,12 @@ final class RecoveryUninstallTest extends KernelTestBase {
       'invitations' => ['agency_workforce'],
       'migration' => ['agency_migrate'],
       'commercial' => ['agency_commercial'],
+      'roster' => ['agency_roster'],
+      'availability' => ['agency_availability'],
+      'credential' => ['agency_credential'],
+      'expense' => ['agency_expense'],
+      'personnel' => ['agency_personnel'],
+      'proposal' => ['agency_proposal'],
     ];
   }
 

@@ -87,9 +87,10 @@ abstract class CredentialKernelTestBase extends KernelTestBase {
    */
   public function register(ContainerBuilder $container): void {
     parent::register($container);
-    if ($container->hasDefinition('agency_credential.principal')) {
-      $container->register('agency_credential.principal', SyntheticPrincipal::class)
-        ->addArgument(new Reference('state'));
+    if ($container->hasDefinition('agency_credential.commands')) {
+      $container->register('agency.person_binding', SyntheticPrincipal::class)
+        ->addArgument(new Reference('state'))
+        ->addArgument(new Reference('current_user'));
       $container->register('datetime.time', SyntheticClock::class)
         ->addArgument(new Reference('request_stack'));
     }

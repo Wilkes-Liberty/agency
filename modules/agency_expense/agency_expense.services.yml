@@ -5,7 +5,8 @@ services:
     class: Drupal\agency_expense\ExpenseOutbox
     arguments: ['@database', '@audit_chain.logger', '@uuid', '@datetime.time']
   agency_expense.assignment_authority:
-    class: Drupal\agency_expense\Authority\UnavailableAssignmentAuthority
+    class: Drupal\agency_expense\Authority\EngagementAssignmentAuthority
+    arguments: ['@current_user', '@agency.person_binding', '@?agency_engagement.assignment_authority']
   agency_expense.obligations:
     class: Drupal\agency_expense\ReimbursementObligations
     arguments:

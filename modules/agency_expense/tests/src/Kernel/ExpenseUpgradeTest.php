@@ -96,6 +96,7 @@ final class ExpenseUpgradeTest extends ExpenseKernelTestBase {
         ->getType(),
     );
     $this->assertTrue($schema->tableExists('agency_expense_obligation'));
+    $this->assertTrue($schema->fieldExists('agency_expense_obligation', 'outcome_state'));
     $this->assertTrue($schema->fieldExists('agency_expense', 'category'));
     $this->assertNotNull(
       $this->container->get('entity_type.manager')

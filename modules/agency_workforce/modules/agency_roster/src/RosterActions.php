@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_roster;
 
+use Drupal\agency\Evidence\MinimizedOutbox;
 use Drupal\agency_roster\Entity\RosterParticipation;
 use Drupal\agency_roster\Exception\RosterRefusal;
 use Drupal\Component\Datetime\TimeInterface;
@@ -42,9 +43,10 @@ final class RosterActions {
     private readonly Connection $database,
     private readonly EntityTypeManagerInterface $entities,
     private readonly RosterAuthority $authority,
-    private readonly RosterOutbox $outbox,
+    private readonly MinimizedOutbox $outbox,
     private readonly TimeInterface $time,
     private readonly TransactionCommitter $committer,
+    private readonly RelationshipEvidence $relationships,
   ) {}
 
   /**
@@ -156,19 +158,25 @@ final class RosterActions {
         : $this->transition($operation, $semantic, $account);
       $revision = (int) $participation->getRevisionId();
       $effective = (int) $participation->get('effective_from')->value;
+      $state = (string) $participation->get('status')->value;
       $event = $this->outbox->recordRequired(
-        $operation,
+        RosterParticipation::ENTITY_TYPE,
         (string) $participation->uuid(),
         $revision,
+        $operation,
         $actor,
+        $state,
         $effective,
       );
       if ($operation === 'departRoster') {
+        // An intent for personnel offboarding. Nothing here offboards.
         $this->outbox->recordRequired(
-          'offboardingHandoff',
+          RosterParticipation::ENTITY_TYPE,
           (string) $participation->uuid(),
           $revision,
+          'offboardingHandoff',
           $actor,
+          $state,
           $effective,
         );
       }
@@ -392,7 +400,7 @@ final class RosterActions {
       || $owner->isAnonymous()) {
       throw new RosterRefusal('invalid');
     }
-    if (!$this->approvedRelationship($person)) {
+    if (!$this->relationships->approved($person)) {
       throw new RosterRefusal(RosterRefusal::NO_APPROVED_RELATIONSHIP);
     }
     $open = $this->database->select('agency_roster_open', 'o')
@@ -424,38 +432,6 @@ final class RosterActions {
     ])->execute();
     $participation->save();
     return $participation;
-  }
-
-  /**
-   * Whether Discovery records show an approved relationship for a person.
-   *
-   * Approved means the participant accepted a moveForward proposal
-   * (state moved_forward) and the relationship's entitlement is active,
-   * not suspended or revoked. Reading these records changes nothing.
-   */
-  private function approvedRelationship(string $person): bool {
-    $relationships = $this->entities->getStorage('agency_discovery')
-      ->getQuery()
-      ->accessCheck(FALSE)
-      ->condition('person_uuid', $person)
-      ->condition('state', 'moved_forward')
-      ->execute();
-    if (!$relationships) {
-      return FALSE;
-    }
-    $uuids = [];
-    foreach ($this->entities->getStorage('agency_discovery')
-      ->loadMultiple($relationships) as $relationship) {
-      $uuids[] = (string) $relationship->uuid();
-    }
-    $active = (int) $this->entities->getStorage('agency_entitlement')
-      ->getQuery()
-      ->accessCheck(FALSE)
-      ->condition('relationship_uuid', $uuids, 'IN')
-      ->condition('status', 'active')
-      ->count()
-      ->execute();
-    return $active > 0;
   }
 
   /**

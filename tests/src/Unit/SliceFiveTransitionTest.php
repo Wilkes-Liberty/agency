@@ -350,6 +350,35 @@ final class SliceFiveTransitionTest extends TestCase {
   }
 
   /**
+   * Every implemented Slice 5 permission id is a permission a module defines.
+   *
+   * Failure mode: the ontology names a dotted id while the module checks a
+   * different string, so the contract no longer says which grant an action
+   * needs.
+   */
+  public function testImplementedPermissionIdsAreDefinedPermissions(): void {
+    $root = dirname(__DIR__, 3);
+    $defined = [];
+    $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root . '/modules'));
+    foreach ($files as $file) {
+      if (str_ends_with($file->getFilename(), '.permissions.yml')) {
+        $defined += Yaml::parseFile($file->getPathname()) ?? [];
+      }
+    }
+    $checked = 0;
+    foreach ($this->contract()['actions'] as $action) {
+      if (($action['slice'] ?? NULL) !== 'S5' || $action['status'] !== 'implemented'
+        || !in_array($action['permission']['kind'], ['drupal_permission', 'maintenance_permission'], TRUE)) {
+        continue;
+      }
+      $this->assertArrayHasKey($action['permission']['id'], $defined, $action['id']);
+      $this->assertDoesNotMatchRegularExpression('/^agency_[a-z_]+\./', $action['permission']['id'], $action['id']);
+      $checked++;
+    }
+    $this->assertGreaterThan(20, $checked);
+  }
+
+  /**
    * Roster is not a stored container. Roster actions target participation.
    */
   public function testRosterHasNoContainerType(): void {
@@ -379,7 +408,7 @@ final class SliceFiveTransitionTest extends TestCase {
       'departRoster',
     ] as $id) {
       $this->assertSame('implemented', $by_id[$id]['status'], $id);
-      $this->assertSame('agency_roster.coordinate', $by_id[$id]['permission']['id'], $id);
+      $this->assertSame('coordinate agency roster', $by_id[$id]['permission']['id'], $id);
     }
   }
 

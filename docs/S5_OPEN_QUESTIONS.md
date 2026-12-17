@@ -39,7 +39,7 @@ permission is borrowed.
   ruled on and an effective date. Append-only.
 - Actions: `submitCredential` and `renewCredential` (entitled principal,
   own records); `verifyCredential` and `rejectCredential` (local
-  permission `agency_credential.verify`, a verifier who is not the
+  permission `verify agency credentials`, a verifier who is not the
   submitter, and an evidence digest that matches the current claim);
   `expireCredential` (maintenance).
 - Verification is not readiness and not access. A clearance is recorded
@@ -55,7 +55,7 @@ permission is borrowed.
   expiry.
 - Actions: `offerAvailability` and `withdrawAvailability` (entitled
   principal); `placeHold` and `releaseHold` (local permission
-  `agency_availability.coordinate`). A hold is placed only on a current,
+  `coordinate agency availability holds`). A hold is placed only on a current,
   not-withdrawn offer.
 - A stale offer reads as unknown. Conflicts are shown in a read
   projection and never resolved automatically. A hold is not an
@@ -81,10 +81,10 @@ Roster type; a roster is a read over participation records.
 
 - `recordExpense` no longer borrows the engagement coordination
   permission. `recordExpense` and the new `submitExpense` use
-  `agency_expense.record`: an entitled principal acting on their own
+  `record agency expenses`: an entitled principal acting on their own
   records, with an active assignment.
 - `approveExpense`, `rejectExpense` and `requestReimbursement` use
-  `agency_expense.review`. The reviewer is not the submitter and reviews
+  `review agency expenses`. The reviewer is not the submitter and reviews
   the engagement the expense belongs to. Reimbursement can be requested
   only for an approved expense.
 - Approved is not reimbursed. Only the payment engine's normalized
@@ -143,6 +143,38 @@ remain a separate decision.
   implemented command does not evaluate it yet.
 - `declineAssignment` (offered to declined) is added for the participant
   the offer names.
+
+## 5. Decisions of 2026-12-17
+
+Recorded after the Slice 5 capabilities were implemented. Each is now
+implemented behavior.
+
+1. **Roster and a later suspension.** Joining still needs a
+   `moved_forward` relationship with an active entitlement. A later
+   suspension or revocation does not remove the participation. The roster
+   read flags the row `access_suspended`, computed on each read.
+2. **No uninstall while records exist.** The base `agency` uninstall
+   validator refuses to uninstall roster, availability, credential,
+   expense, personnel and proposal, and the base correction records,
+   while any of their records, receipts or evidence intents exist. An
+   empty install still uninstalls.
+3. **Ended arrangements.** A pending correction on an ended arrangement
+   can be declined so it closes. It is never applied.
+4. **Arrangement reviewer.** The proposer and anyone who authored a
+   revision since the most recent review cannot review it.
+5. **No workforce module.** `acceptAssignment` stays refused when
+   `agency_workforce` is not installed: without the readiness query the
+   criterion cannot report ready.
+6. **Refused or failed payments.** The outcome is recorded on the
+   reimbursement obligation with its outcome id. It is idempotent and
+   collision-safe, and the expense stays `reimbursement_requested`.
+7. **Holds reserve capacity.** Capacity is measured in hours. A hold
+   carries a quantity in hours; a hold beyond the remaining capacity is
+   refused with `capacity_exceeded`. The read conflict is
+   `holds_exceed_capacity`.
+8. **Proposal submission times.** The submission time stays the time the
+   receipt is recorded. An optional `delivered_at` from the receipt is
+   stored beside it and cannot be later.
 
 ## What this change does not do
 
