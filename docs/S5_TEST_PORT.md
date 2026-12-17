@@ -17,18 +17,20 @@ exists in this 1.x stack:
 | No agreement write service | `AgreementAccessTest` |
 | Agreement stays a proposed S5 type | `OntologyContractTest` |
 | No YAML action marks an expense reimbursed | `SliceFiveTransitionTest` |
-| Credential and availability modules are absent | `SliceFiveTransitionTest` |
+| Credential modules are absent | `SliceFiveTransitionTest` |
 | RosterParticipation and its four actions are implemented | `SliceFiveTransitionTest` |
+| Availability types and actions are implemented | `SliceFiveTransitionTest`, `AvailabilitySchemaTest` |
 | Service YAML omits those writes | `SliceFiveTransitionTest` |
 | Routing, permissions, info, install and module PHP omit those ids | `SliceFiveTransitionTest` |
 | Roster has no container type; roster actions target participation | `SliceFiveTransitionTest` |
 | Enabling campaign, expense, agreement and workforce does not enable those modules, types, tables or services | `SliceFiveUnregisteredRuntimeTest` |
 | Uninstalling campaign, expense or agreement leaves the other domains intact and those types unregistered | `SliceFiveUnregisteredRuntimeTest` |
 
-Credential and Availability stay unregistered. Roster journey, denial,
+Credential stays unregistered. Roster journey, denial,
 replay, concurrency and evidence proofs live in
-`modules/agency_workforce/modules/agency_roster/tests`. Their proposed
-contracts are recorded in [S5_OPEN_QUESTIONS.md](S5_OPEN_QUESTIONS.md).
+`modules/agency_workforce/modules/agency_roster/tests`. Availability
+proofs live in `modules/agency_workforce/modules/agency_availability/tests`.
+The proposed contracts are recorded in [S5_OPEN_QUESTIONS.md](S5_OPEN_QUESTIONS.md).
 
 ## Cuts
 
