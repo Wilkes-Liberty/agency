@@ -36,7 +36,7 @@ rules:
   - id: implemented_discovery_matches_storage
     statement: Implemented Discovery storage matches the internal entities.
   - id: s5_types_remain_proposed
-    statement: Slice 5 types, including the proposal, personnel and correction records, stay proposed until their capability is implemented. RosterParticipation is implemented in agency_roster. Availability and AvailabilityHold are implemented in agency_availability. Credential and CredentialVerification are implemented in agency_credential. Expense is implemented in agency_expense.
+    statement: Slice 5 types, including the proposal records, stay proposed until their capability is implemented. RosterParticipation is implemented in agency_roster. Availability and AvailabilityHold are implemented in agency_availability. Credential and CredentialVerification are implemented in agency_credential. Expense is implemented in agency_expense. Arrangement is implemented in agency_personnel; CorrectionRequest is implemented in agency.
   - id: compatibility_follows_semver
     statement: Compatibility follows semantic versioning and a deprecation cycle.
   - id: machine_names_use_agency_prefix
@@ -2951,11 +2951,11 @@ objects:
   - id: Arrangement
     machine_name: agency_arrangement
     label: Arrangement
-    status: proposed
+    status: implemented
     slice: S5
     owning_submodule:
       name: agency_personnel
-      status: proposed
+      status: existing
     identifiers:
       integer_id: true
       uuid: true
@@ -3060,7 +3060,7 @@ objects:
   - id: CorrectionRequest
     machine_name: agency_correction_request
     label: Correction request
-    status: proposed
+    status: implemented
     slice: S5
     owning_submodule:
       name: agency
@@ -3463,7 +3463,7 @@ links:
     cardinality: "N:1"
     reference_owner: from
     reference_property: person_uuid
-    status: proposed
+    status: implemented
     slice: S5
   - id: arrangement_agreement
     from: Arrangement
@@ -3471,7 +3471,7 @@ links:
     cardinality: "N:1"
     reference_owner: from
     reference_property: agreement_uuid
-    status: proposed
+    status: implemented
     slice: S5
   - id: correction_subject
     from: CorrectionRequest
@@ -3479,7 +3479,7 @@ links:
     cardinality: "N:1"
     reference_owner: from
     reference_property: subject_person_uuid
-    status: proposed
+    status: implemented
     slice: S5
 actions:
   - id: startDiscovery
@@ -4959,7 +4959,7 @@ actions:
         denial_reason: deadline_passed_without_reason
   - id: proposeArrangement
     target_type: Arrangement
-    status: proposed
+    status: implemented
     slice: S5
     input_schema:
       type: object
@@ -4967,7 +4967,7 @@ actions:
       - Records kind, effective dates, accountable owner, agreement link and a source for each fact.
       - Proposing records no classification conclusion.
     permission:
-      id: agency_personnel.administer
+      id: coordinate agency personnel arrangements
       kind: drupal_permission
     approval_rule: null
     evidence:
@@ -4982,7 +4982,7 @@ actions:
     reduces_access: false
   - id: amendArrangement
     target_type: Arrangement
-    status: proposed
+    status: implemented
     slice: S5
     input_schema:
       type: object
@@ -4990,7 +4990,7 @@ actions:
       - An amendment is a new revision with a source for each changed fact.
       - When it cites a correction request, the correction must target this arrangement, and the applied or declined outcome is recorded on the correction.
     permission:
-      id: agency_personnel.administer
+      id: coordinate agency personnel arrangements
       kind: drupal_permission
     approval_rule: null
     evidence:
@@ -5005,7 +5005,7 @@ actions:
     reduces_access: false
   - id: reviewArrangement
     target_type: Arrangement
-    status: proposed
+    status: implemented
     slice: S5
     input_schema:
       type: object
@@ -5013,7 +5013,7 @@ actions:
       - Records a classification conclusion by a named reviewer on the exact revision reviewed.
       - Review is never automatic or inferred from other records.
     permission:
-      id: agency_personnel.review
+      id: review agency personnel arrangements
       kind: drupal_permission
     approval_rule: null
     evidence:
@@ -5028,14 +5028,14 @@ actions:
     reduces_access: false
   - id: endArrangement
     target_type: Arrangement
-    status: proposed
+    status: implemented
     slice: S5
     input_schema:
       type: object
     validation_rules:
       - Records the end date and its source. Open obligations stay open.
     permission:
-      id: agency_personnel.administer
+      id: coordinate agency personnel arrangements
       kind: drupal_permission
     approval_rule: null
     evidence:
@@ -5051,7 +5051,7 @@ actions:
     notes: Access changes belong to the offboarding workflow, not to this action.
   - id: submitCorrection
     target_type: CorrectionRequest
-    status: proposed
+    status: implemented
     slice: S5
     input_schema:
       type: object

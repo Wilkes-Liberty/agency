@@ -4,3 +4,17 @@ services:
     arguments: ['@database', '@string_translation', '@module_handler']
     tags:
       - { name: module_install.uninstall_validator }
+  agency.correction_subject:
+    class: Drupal\agency\Correction\UnavailableCorrectionSubject
+  agency.correction_outbox:
+    class: Drupal\agency\Evidence\MinimizedOutbox
+    arguments: ['@database', '@?audit_chain.logger', '@uuid', '@datetime.time', 'agency_correction_outbox', 'agency']
+  agency.correction_requests:
+    class: Drupal\agency\Correction\CorrectionRequests
+    arguments:
+      - '@database'
+      - '@entity_type.manager'
+      - '@agency.correction_subject'
+      - '@agency.correction_outbox'
+      - '@datetime.time'
+      - !tagged_iterator agency.correction_target

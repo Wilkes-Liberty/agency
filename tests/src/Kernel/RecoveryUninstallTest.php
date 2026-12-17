@@ -37,6 +37,7 @@ final class RecoveryUninstallTest extends KernelTestBase {
     $this->installSchema('user', ['users_data']);
     $this->installEntitySchema('agency_opportunity');
     $this->installEntitySchema('agency_activity');
+    $this->installEntitySchema('agency_correction_request');
     $handler = $this->container->get('module_handler');
     foreach (['agency_migrate', 'agency_workforce', 'agency_commercial'] as $module) {
       $handler->loadInclude($module, 'install');

@@ -1,45 +1,98 @@
 # Agency Personnel
 
-**Development scaffold, not an implemented capability.** This optional module
-is hidden from Extend. Its only dependency is the Agency foundation. Installing
-it creates no domain data, authority, route, permission or provider connection.
-No personnel schema, field grants, roles or employment decisions are installed.
+This module stores personnel arrangements: the effective-dated facts of an
+employment or consulting relationship with one person. It registers the
+`proposeArrangement`, `amendArrangement`, `reviewArrangement` and
+`endArrangement` actions. Enabling it creates no arrangements, routes,
+forms, Views or menu links, and grants no access, roster or assignment
+authority.
 
-## Intended outcome
+## Record type
 
-Confidential employment and contractor administration, personnel records and offboarding.
+| Ontology row | Machine name | States |
+| --- | --- | --- |
+| Arrangement | `agency_arrangement` | `draft`, `reviewed`, `ended` |
 
-## Ownership and compatibility
+`status`, `kind` (`employee` or `consultant`) and
+`classification_conclusion` are closed list fields. They are not taxonomy
+vocabularies, because the actions depend on their values. This module
+ships no vocabulary.
 
-Reference the shared person and relationship; do not create a second identity. Workforce retains roster, availability and assignment; recruiting retains applications. Keep current personnel audit and signed-document helpers in agency_workforce until an explicit compatible transfer. Payroll execution and identity provisioning remain independent.
+Arrangement is revisionable. Every action that changes it saves a new
+revision with its author and time; earlier revisions are never edited.
+Entity access is denied by default, including for user 1. Access-checked
+entity queries return no rows. Writes go through the four actions only.
 
-The directory reserves this machine name within the Agency package only. It
-is not a separate Drupal.org project or a registry-level namespace reservation.
+## Facts and sources
 
-## Integration requirements before implementation
+The effective-dated facts are `kind`, `effective_from`, `effective_until`,
+`owner_uid` (accountable owner) and `agreement_uuid`. Every fact a
+proposal or amendment records needs exactly one source in `sources`,
+keyed by fact name:
 
-- **File Gate:** protected attachments must use its authorized delivery contract;
-  record references, not copied file bytes or public URLs. A scan, upload or
-  signed link is not permission to disclose a document.
-- **Field Guard:** entity access and explicit field grants apply to reads, writes,
-  queries, serialization, exports and tools. Audience projections must not leak
-  restricted fields through errors, caches or relationship expansion.
-- **Audit Chain:** consequential actions require minimized evidence through the
-  existing durable outbox and public logger contract. Persist business state and
-  required intent together; retries use stable event identities. Evidence excludes
-  document bodies, private field values, credentials and payment instruments.
+| Source kind | Reference |
+| --- | --- |
+| `file_gate` | File Gate object UUID. Private evidence is never stored here. |
+| `agreement` | Agency agreement UUID. |
+| `correction` | The correction request this amendment applies. |
+| `attested` | None. The revision author attests the fact. |
 
-These are implementation acceptance criteria, not installed integrations. Declare
-runtime dependencies only in the module that actually calls their contracts;
-missing required providers must refuse the affected operation.
+The module records File Gate references only and does not call File Gate.
+A URL, data URI or inline body is refused.
 
-## First complete slice
+## Actions
 
-Specify one actor journey with its record owner, states, grants, tenant boundary,
-input/output contract, provider dependencies and recovery path. Demonstrate success,
-unauthorized and cross-tenant denial, stale input, duplicate/replayed requests,
-provider outage and required-evidence failure where relevant. Reuse existing
-integration proofs for unchanged behavior. Do not add a generic CRUD bypass.
+| Action | Grant | From | To |
+| --- | --- | --- | --- |
+| `proposeArrangement` | `coordinate agency personnel arrangements` | none | `draft` |
+| `amendArrangement` | `coordinate agency personnel arrangements` | `draft`, `reviewed` | `draft` |
+| `reviewArrangement` | `review agency personnel arrangements` | `draft` | `reviewed` |
+| `endArrangement` | `coordinate agency personnel arrangements` | `draft`, `reviewed` | `ended` |
 
-See the [capability plan](../../../../docs/CAPABILITY_PLAN.md)
-and its shared integration and release conditions.
+Both grants are explicit; user 1 does not satisfy them through the
+administrator shortcut. Amend, review and end name the revision the
+caller acted on and are refused as `stale` when another write has
+superseded it.
+
+- Proposing records no classification conclusion.
+- Review records a conclusion by a named reviewer on the exact revision
+  reviewed. The reviewer may not be the proposer or the author of the
+  revision under review (`self_review_denied`). Nothing classifies
+  automatically, and a conclusion changes no other fact.
+- An amendment clears the earlier conclusion on the new revision; the
+  earlier revision keeps it.
+- Ending records the end date and its source. It changes no access and
+  closes no open obligation. An ended arrangement accepts no further
+  action (`invalid_state`).
+
+Each action refuses a caller-supplied `tenant`, a passed `not_after`, a
+malformed idempotency key and unknown fields before it writes. The same
+account, action, record, key and payload returns the original receipt; a
+drifted payload is refused.
+
+## Corrections
+
+`amendArrangement` resolves correction requests for arrangements. Cite
+the correction with `correction: {uuid, outcome, reason}`:
+
+- `applied` writes the amendment as a new revision and stores the
+  correction UUID on it.
+- `declined` requires a reason, changes no fact and writes no revision.
+
+The correction must target this arrangement and still be submitted.
+See [Corrections](../../../../docs/ONTOLOGY.md#corrections).
+
+## Evidence
+
+Each action inserts evidence into `agency_arrangement_outbox` in the same
+transaction as the revision. Metadata is limited to event id, entity type,
+entity UUID, revision id, operation, actor hash, state and effective time.
+If the insert fails, the revision and the idempotency record roll back.
+Delivery to Audit Chain uses `MinimizedOutbox::drain()` after commit.
+Actions refuse with `unavailable` when Audit Chain is not installed.
+
+## Capability planning
+
+Payroll execution, identity provisioning and offboarding access changes
+remain outside this module. See the
+[capability plan](../../../../docs/CAPABILITY_PLAN.md).
