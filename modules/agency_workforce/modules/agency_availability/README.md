@@ -35,7 +35,7 @@ only. Another person's offer is `not_found`.
 | --- | --- |
 | `window_start`, `window_end` | Unix seconds; start before end; the window has not ended. |
 | `fresh_until` | Unix seconds; in the future and not after `window_end`. |
-| `capacity` | Positive decimal, at most four fractional digits. No unit is implied. |
+| `capacity` | Hours, as a positive decimal with at most four fractional digits. |
 | `timezone` | An IANA identifier, such as `America/New_York`. Offsets are refused. |
 
 Withdrawal does not release or delete holds. They read as holds against a
@@ -49,7 +49,8 @@ host identity port that attests a human coordinator. User 1 does not pass
 by the administrator shortcut. The package default identity port refuses.
 
 A hold names one offer, exactly one `engagement_uuid` or
-`opportunity_uuid`, a reason and an expiry. The references are opaque
+`opportunity_uuid`, a `quantity` in hours (positive, at most four
+fractional digits), a reason and an expiry. The references are opaque
 UUIDs; this module does not resolve them and does not depend on
 engagement or opportunity storage. The reason is confidential and is not
 projected or written to evidence.
@@ -59,6 +60,13 @@ with `offer_not_current` when the offer is withdrawn, stale or ended. The
 offer row is locked and re-read inside the transaction. A placed hold can
 be released even when its offer is withdrawn or stale. Released and
 expired holds are terminal.
+
+A placed, unexpired hold reserves its quantity of the offer's capacity.
+Submission criterion `hold_within_remaining_capacity` refuses a hold with
+`capacity_exceeded` when its quantity is more than the capacity left after
+the other placed, unexpired holds. Released and expired holds reserve
+nothing. A hold stored before holds carried a quantity has none and
+reserves the whole offer until it is released or expires.
 
 ## Shared action rules
 
@@ -79,16 +87,29 @@ Audit Chain after commit.
 `agency_availability.capacity` serves later consumers. It requires the
 coordinator grant and returns allowlisted projections: `offer($uuid)` and
 `person($personUuid)`. Each projection carries the computed offer state,
-window, timezone, capacity, its holds with computed states, and
-conflicts:
+window, timezone, capacity, the hours `reserved` by placed, unexpired
+holds, its holds with computed states and quantities, and conflicts:
 
 | Conflict | Meaning |
 | --- | --- |
-| `competing_holds` | Two or more placed, unexpired holds on one offer. |
+| `holds_exceed_capacity` | Placed, unexpired holds reserve more hours than the offer's capacity. |
 | `offer_withdrawn`, `offer_unknown`, `offer_expired` | Placed holds on an offer that is no longer current. |
 
 Conflicts are surfaced only. Nothing releases or reorders a hold. Conflicts
 with accepted assignments are not projected yet.
+
+## Uninstall
+
+The base `agency` uninstall validator refuses to uninstall this module
+while it holds any record, history row, idempotency receipt or evidence
+intent: "Agency recovery or evidence records must be retained". An empty
+install uninstalls normally.
+
+## Upgrade
+
+`agency_availability_update_11001` adds the hold quantity field. Existing
+holds keep their state and have no quantity, so each reserves its whole
+offer until released or expired.
 
 ## Vocabularies
 

@@ -39,7 +39,8 @@ final class HoldAvailability {
    *
    * @param array<string, mixed> $input
    *   The availability_uuid, exactly one of engagement_uuid or
-   *   opportunity_uuid, reason and expires (Unix seconds). Optional not_after.
+   *   opportunity_uuid, quantity (hours reserved from the offer's capacity),
+   *   reason and expires (Unix seconds). Optional not_after.
    * @param string $key
    *   One user-intent idempotency key.
    *
@@ -52,6 +53,7 @@ final class HoldAvailability {
       'availability_uuid',
       'engagement_uuid',
       'opportunity_uuid',
+      'quantity',
       'reason',
       'expires',
     ], $now);
@@ -77,8 +79,23 @@ final class HoldAvailability {
         throw new AvailabilityRefusal('not_found');
       }
       // Criterion offer_is_current_and_not_withdrawn over hold_availability.
-      if ($offer->readState($this->time->getCurrentTime()) !== 'offered') {
+      $now = $this->time->getCurrentTime();
+      if ($offer->readState($now) !== 'offered') {
         throw new AvailabilityRefusal('offer_not_current');
+      }
+      // Criterion hold_within_remaining_capacity over hold_availability.
+      // The offer row is locked, so concurrent holds are counted in order.
+      $capacity = $offer->scalar('capacity');
+      $reserved = [$semantic['quantity']];
+      $holds = $this->entities->getStorage('agency_availability_hold');
+      $holds->resetCache();
+      foreach ($holds->loadByProperties(['availability_uuid' => $offer->uuid()]) as $placed) {
+        if ($placed instanceof AvailabilityHold && $placed->readState($now) === 'placed') {
+          $reserved[] = $placed->reservedHours($capacity);
+        }
+      }
+      if (Hours::exceeds(Hours::sum($reserved), $capacity)) {
+        throw new AvailabilityRefusal('capacity_exceeded');
       }
       $hold = $this->entities->getStorage('agency_availability_hold')->create(
         $semantic + [
@@ -133,7 +150,7 @@ final class HoldAvailability {
   }
 
   /**
-   * Validates the hold reference, reason and expiry.
+   * Validates the hold reference, quantity, reason and expiry.
    *
    * @param array<string, mixed> $input
    *   Caller payload.
@@ -162,6 +179,7 @@ final class HoldAvailability {
     return [
       'availability_uuid' => $offer,
       $field => IntentLedger::uuid($input, $field),
+      'quantity' => Hours::canonical($input['quantity'] ?? NULL),
       'reason' => trim($reason),
       'expires' => $expires,
     ];

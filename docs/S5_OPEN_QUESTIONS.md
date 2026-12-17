@@ -144,6 +144,38 @@ remain a separate decision.
 - `declineAssignment` (offered to declined) is added for the participant
   the offer names.
 
+## 5. Decisions of 2026-12-17
+
+Recorded after the Slice 5 capabilities were implemented. Each is now
+implemented behavior.
+
+1. **Roster and a later suspension.** Joining still needs a
+   `moved_forward` relationship with an active entitlement. A later
+   suspension or revocation does not remove the participation. The roster
+   read flags the row `access_suspended`, computed on each read.
+2. **No uninstall while records exist.** The base `agency` uninstall
+   validator refuses to uninstall roster, availability, credential,
+   expense, personnel and proposal, and the base correction records,
+   while any of their records, receipts or evidence intents exist. An
+   empty install still uninstalls.
+3. **Ended arrangements.** A pending correction on an ended arrangement
+   can be declined so it closes. It is never applied.
+4. **Arrangement reviewer.** The proposer and anyone who authored a
+   revision since the most recent review cannot review it.
+5. **No workforce module.** `acceptAssignment` stays refused when
+   `agency_workforce` is not installed: without the readiness query the
+   criterion cannot report ready.
+6. **Refused or failed payments.** The outcome is recorded on the
+   reimbursement obligation with its outcome id. It is idempotent and
+   collision-safe, and the expense stays `reimbursement_requested`.
+7. **Holds reserve capacity.** Capacity is measured in hours. A hold
+   carries a quantity in hours; a hold beyond the remaining capacity is
+   refused with `capacity_exceeded`. The read conflict is
+   `holds_exceed_capacity`.
+8. **Proposal submission times.** The submission time stays the time the
+   receipt is recorded. An optional `delivered_at` from the receipt is
+   stored beside it and cannot be later.
+
 ## What this change does not do
 
 - Register storage, services, routes or permissions for any type above.

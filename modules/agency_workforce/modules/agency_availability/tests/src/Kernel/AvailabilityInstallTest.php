@@ -66,6 +66,29 @@ final class AvailabilityInstallTest extends AvailabilityKernelTestBase {
   }
 
   /**
+   * Upgrading from holds without a quantity adds it and keeps every hold.
+   *
+   * Failure mode: an upgraded site cannot place holds because the quantity
+   * column is missing, or the update drops or rewrites earlier holds.
+   */
+  public function testUpdateAddsHoldQuantityAndKeepsHolds(): void {
+    $offer = $this->offer('upgrade-offer-key');
+    $hold = $this->hold('upgrade-hold-key', $offer);
+    $manager = $this->container->get('entity.definition_update_manager');
+    $manager->uninstallFieldStorageDefinition(
+      $manager->getFieldStorageDefinition('quantity', 'agency_availability_hold'),
+    );
+    $this->container->get('module_handler')->loadInclude('agency_availability', 'install');
+    agency_availability_update_11001();
+    agency_availability_update_11001();
+    $this->assertArrayNotHasKey('agency_availability_hold', $manager->getChangeSummary());
+    $this->assertSame('placed', $this->storedStatus('agency_availability_hold', $hold));
+    $projection = $this->container->get('agency_availability.capacity')->offer($offer);
+    $this->assertNull($projection['holds'][0]['quantity']);
+    $this->assertSame('20', $projection['reserved']);
+  }
+
+  /**
    * An empty install can be removed and leaves Discovery installed.
    */
   public function testEmptyModuleCanBeUninstalled(): void {

@@ -59,8 +59,10 @@ consumption and evidence intent together. The host supplies storage, policy,
 provisioning and writer-boundary adapters; all four default to refusal. Enabling
 the module supplies no public route, sends no mail and transfers no authority.
 See the [invitation adapter guide](modules/agency_workforce/README.md).
-Routine uninstall preserves populated migration and invitation recovery stores;
-retiring an installation requires a reviewed retention and recovery procedure.
+Routine uninstall preserves populated migration and invitation recovery stores,
+and the Slice 5 roster, availability, credential, expense, personnel, proposal
+and correction records; retiring an installation requires a reviewed retention
+and recovery procedure. An empty install still uninstalls.
 
 `agency_recruiting` stores `agency_career_posting` and `agency_application`
 records. Entity access is denied by default. There are no routes, forms, Views

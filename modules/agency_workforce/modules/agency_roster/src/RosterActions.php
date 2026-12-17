@@ -45,6 +45,7 @@ final class RosterActions {
     private readonly RosterOutbox $outbox,
     private readonly TimeInterface $time,
     private readonly TransactionCommitter $committer,
+    private readonly RelationshipEvidence $relationships,
   ) {}
 
   /**
@@ -392,7 +393,7 @@ final class RosterActions {
       || $owner->isAnonymous()) {
       throw new RosterRefusal('invalid');
     }
-    if (!$this->approvedRelationship($person)) {
+    if (!$this->relationships->approved($person)) {
       throw new RosterRefusal(RosterRefusal::NO_APPROVED_RELATIONSHIP);
     }
     $open = $this->database->select('agency_roster_open', 'o')
@@ -424,38 +425,6 @@ final class RosterActions {
     ])->execute();
     $participation->save();
     return $participation;
-  }
-
-  /**
-   * Whether Discovery records show an approved relationship for a person.
-   *
-   * Approved means the participant accepted a moveForward proposal
-   * (state moved_forward) and the relationship's entitlement is active,
-   * not suspended or revoked. Reading these records changes nothing.
-   */
-  private function approvedRelationship(string $person): bool {
-    $relationships = $this->entities->getStorage('agency_discovery')
-      ->getQuery()
-      ->accessCheck(FALSE)
-      ->condition('person_uuid', $person)
-      ->condition('state', 'moved_forward')
-      ->execute();
-    if (!$relationships) {
-      return FALSE;
-    }
-    $uuids = [];
-    foreach ($this->entities->getStorage('agency_discovery')
-      ->loadMultiple($relationships) as $relationship) {
-      $uuids[] = (string) $relationship->uuid();
-    }
-    $active = (int) $this->entities->getStorage('agency_entitlement')
-      ->getQuery()
-      ->accessCheck(FALSE)
-      ->condition('relationship_uuid', $uuids, 'IN')
-      ->condition('status', 'active')
-      ->count()
-      ->execute();
-    return $active > 0;
   }
 
   /**

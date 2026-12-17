@@ -56,14 +56,16 @@ superseded it.
 
 - Proposing records no classification conclusion.
 - Review records a conclusion by a named reviewer on the exact revision
-  reviewed. The reviewer may not be the proposer or the author of the
-  revision under review (`self_review_denied`). Nothing classifies
-  automatically, and a conclusion changes no other fact.
+  reviewed. The reviewer may not be the proposer, or anyone who authored
+  a revision since the most recent review (`self_review_denied`). Before
+  the first review that is every author since the proposal. Nothing
+  classifies automatically, and a conclusion changes no other fact.
 - An amendment clears the earlier conclusion on the new revision; the
   earlier revision keeps it.
 - Ending records the end date and its source. It changes no access and
   closes no open obligation. An ended arrangement accepts no further
-  action (`invalid_state`).
+  action (`invalid_state`), except that a pending correction can still be
+  declined so it closes.
 
 Each action refuses a caller-supplied `tenant`, a passed `not_after`, a
 malformed idempotency key and unknown fields before it writes. The same
@@ -78,6 +80,8 @@ the correction with `correction: {uuid, outcome, reason}`:
 - `applied` writes the amendment as a new revision and stores the
   correction UUID on it.
 - `declined` requires a reason, changes no fact and writes no revision.
+  It is also accepted on an ended arrangement, so a pending correction
+  closes. An ended arrangement refuses `applied` with `invalid_state`.
 
 The correction must target this arrangement and still be submitted.
 See [Corrections](../../../../docs/ONTOLOGY.md#corrections).
@@ -90,6 +94,13 @@ entity UUID, revision id, operation, actor hash, state and effective time.
 If the insert fails, the revision and the idempotency record roll back.
 Delivery to Audit Chain uses `MinimizedOutbox::drain()` after commit.
 Actions refuse with `unavailable` when Audit Chain is not installed.
+
+## Uninstall
+
+The base `agency` uninstall validator refuses to uninstall this module
+while it holds any record, history row, idempotency receipt or evidence
+intent: "Agency recovery or evidence records must be retained". An empty
+install uninstalls normally.
 
 ## Capability planning
 

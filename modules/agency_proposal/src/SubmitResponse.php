@@ -16,8 +16,10 @@ use Drupal\user\UserInterface;
  * The reviewer names the exact response revision they approve. The only
  * adapter is a manual verified receipt: the response was delivered outside
  * Agency through a host-defined channel term, and the reviewer records the
- * File Gate reference of the verified receipt. Agency transmits nothing to
- * an issuer or portal.
+ * File Gate reference of the verified receipt. The submission time is the
+ * time that receipt is recorded; an optional delivery time from the
+ * receipt is stored beside it. Agency transmits nothing to an issuer or
+ * portal.
  */
 final class SubmitResponse extends ProposalAction {
 
@@ -39,6 +41,7 @@ final class SubmitResponse extends ProposalAction {
     'response_revision_id',
     'channel',
     'receipt_reference',
+    'delivered_at',
     'late_reason',
   ];
 
@@ -51,6 +54,9 @@ final class SubmitResponse extends ProposalAction {
       'response_revision_id' => $this->positive($input['response_revision_id'] ?? NULL),
       'channel' => $this->positive($input['channel'] ?? NULL),
       'receipt_reference' => $this->uuid($input['receipt_reference'] ?? NULL),
+      'delivered_at' => isset($input['delivered_at'])
+        ? $this->positive($input['delivered_at'])
+        : NULL,
       'late_reason' => isset($input['late_reason'])
         ? $this->text($input['late_reason'], static::TEXT_LIMIT)
         : NULL,
@@ -107,8 +113,13 @@ final class SubmitResponse extends ProposalAction {
         throw new ProposalRefusal('mandatory_requirement_uncovered');
       }
     }
-    // before_deadline_or_reason_recorded.
+    // The submission time is the time the receipt is recorded. A delivery
+    // time reported by the receipt is kept beside it and cannot be later.
     $now = $this->time->getCurrentTime();
+    if ($semantic['delivered_at'] !== NULL && $semantic['delivered_at'] > $now) {
+      throw new ProposalRefusal('invalid');
+    }
+    // before_deadline_or_reason_recorded, against the recorded time.
     if ($now > (int) $solicitation->get('response_deadline')->value
       && $semantic['late_reason'] === NULL) {
       throw new ProposalRefusal('deadline_passed_without_reason');
@@ -129,6 +140,7 @@ final class SubmitResponse extends ProposalAction {
       'response_digest' => $digest,
       'channel' => $semantic['channel'],
       'submitted_at' => $now,
+      'delivered_at' => $semantic['delivered_at'],
       'receipt_reference' => $semantic['receipt_reference'],
       'late_reason' => $semantic['late_reason'],
     ]);

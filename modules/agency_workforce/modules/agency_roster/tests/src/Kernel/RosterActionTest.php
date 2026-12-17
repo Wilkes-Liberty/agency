@@ -436,6 +436,43 @@ final class RosterActionTest extends RosterKernelTestBase {
   }
 
   /**
+   * A later suspension or revocation flags the participation; it stays.
+   *
+   * Failure mode: the roster read reports a person as fully placeable after
+   * the entitlement behind their join stopped being active, or a suspension
+   * silently removes the participation and its history.
+   */
+  public function testSuspendedEntitlementFlagsParticipationOnRead(): void {
+    $suspended = $this->approvedPerson('00000000-0000-4000-8000-0000000000a1');
+    $revoked = $this->approvedPerson('00000000-0000-4000-8000-0000000000a2');
+    $current = $this->approvedPerson('00000000-0000-4000-8000-0000000000a3');
+    $actions = $this->container->get('agency_roster.actions');
+    $reads = $this->container->get('agency_roster.reads');
+    foreach ([$suspended, $revoked, $current] as $index => $person) {
+      $actions->joinRoster($this->joinInput($person), 'join-flag-key-' . $index);
+    }
+    $flags = array_column($reads->activeRoster(), 'access_suspended', 'person_id');
+    $this->assertSame([$suspended => FALSE, $revoked => FALSE, $current => FALSE], $flags);
+
+    $this->entitlementStatus($suspended, 'suspended');
+    $this->entitlementStatus($revoked, 'revoked');
+    $rows = $reads->activeRoster();
+    $this->assertSame(
+      [$suspended => TRUE, $revoked => TRUE, $current => FALSE],
+      array_column($rows, 'access_suspended', 'person_id'),
+    );
+    $this->assertSame(3, $this->participationCount());
+    foreach ($rows as $row) {
+      $this->assertSame('active', $this->participation($row['participation_id'])->get('status')->value);
+    }
+
+    // Restoring the entitlement clears the flag; it was never stored.
+    $this->entitlementStatus($suspended, 'active');
+    $flags = array_column($reads->activeRoster(), 'access_suspended', 'person_id');
+    $this->assertFalse($flags[$suspended]);
+  }
+
+  /**
    * Malformed input, tenant arguments and expired deadlines write nothing.
    */
   public function testInvalidInputIsRefused(): void {
@@ -609,6 +646,28 @@ final class RosterActionTest extends RosterKernelTestBase {
       }
     }
     return $rows;
+  }
+
+  /**
+   * Sets the entitlement status behind a person's relationships.
+   *
+   * Stands in for the Discovery suspend, revoke and restore actions, which
+   * the roster module does not own.
+   */
+  private function entitlementStatus(string $person, string $status): void {
+    $database = $this->container->get('database');
+    $relationships = $database->select('agency_discovery', 'd')
+      ->fields('d', ['uuid'])
+      ->condition('person_uuid', $person)
+      ->execute()
+      ->fetchCol();
+    $database->update('agency_entitlement')
+      ->fields(['status' => $status])
+      ->condition('relationship_uuid', $relationships, 'IN')
+      ->execute();
+    $this->container->get('entity_type.manager')
+      ->getStorage('agency_entitlement')
+      ->resetCache();
   }
 
   /**

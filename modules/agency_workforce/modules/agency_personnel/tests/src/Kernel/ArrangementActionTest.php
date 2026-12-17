@@ -139,6 +139,61 @@ final class ArrangementActionTest extends PersonnelKernelTestBase {
   }
 
   /**
+   * Anyone who authored a revision since the last review cannot review.
+   *
+   * Failure mode: a reviewer who amended an earlier revision approves the
+   * arrangement after a colleague's later amendment, because only the
+   * proposer and the latest author were refused.
+   */
+  public function testEveryAuthorSinceLastReviewCannotReview(): void {
+    $proposed = $this->propose();
+    $uuid = $proposed['arrangement_id'];
+    $this->actAs($this->dualGrant);
+    $first = $this->commands()->amend([
+      'arrangement_uuid' => $uuid,
+      'revision_id' => $proposed['revision_id'],
+      'changes' => ['effective_from' => 1767312000],
+      'sources' => ['effective_from' => ['kind' => 'attested']],
+    ], 'amend-earlier-key')['receipt'];
+    $this->actAs($this->secondCoordinator);
+    $second = $this->commands()->amend([
+      'arrangement_uuid' => $uuid,
+      'revision_id' => $first['revision_id'],
+      'changes' => ['kind' => 'employee'],
+      'sources' => ['kind' => ['kind' => 'attested']],
+    ], 'amend-later-key')['receipt'];
+    $this->actAs($this->dualGrant);
+    $this->assertRefused('self_review_denied', fn() => $this->commands()->review([
+      'arrangement_uuid' => $uuid,
+      'revision_id' => $second['revision_id'],
+      'conclusion' => 'employee',
+    ], 'review-earlier-author-key'));
+    $this->assertCount(3, $this->revisions($uuid));
+
+    // After an independent review, earlier authors may review again.
+    $this->actAs($this->reviewer);
+    $reviewed = $this->commands()->review([
+      'arrangement_uuid' => $uuid,
+      'revision_id' => $second['revision_id'],
+      'conclusion' => 'employee',
+    ], 'review-independent-key')['receipt'];
+    $this->actAs($this->secondCoordinator);
+    $third = $this->commands()->amend([
+      'arrangement_uuid' => $uuid,
+      'revision_id' => $reviewed['revision_id'],
+      'changes' => ['effective_from' => 1767398400],
+      'sources' => ['effective_from' => ['kind' => 'attested']],
+    ], 'amend-after-review-key')['receipt'];
+    $this->actAs($this->dualGrant);
+    $again = $this->commands()->review([
+      'arrangement_uuid' => $uuid,
+      'revision_id' => $third['revision_id'],
+      'conclusion' => 'employee',
+    ], 'review-after-review-key')['receipt'];
+    $this->assertSame('reviewed', $again['state']);
+  }
+
+  /**
    * An ended arrangement accepts no amendment, review or second end.
    */
   public function testEndedArrangementRefusesFurtherWrites(): void {

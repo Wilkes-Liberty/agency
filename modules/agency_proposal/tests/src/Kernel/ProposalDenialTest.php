@@ -200,6 +200,42 @@ final class ProposalDenialTest extends ProposalKernelTestBase {
   }
 
   /**
+   * The receipt's delivery time is kept beside the recorded submission time.
+   *
+   * Failure modes: a delivery time later than the recorded time is
+   * accepted, or a reported delivery time replaces the recorded time and so
+   * moves a late submission before the deadline.
+   */
+  public function testDeliveredTimeIsKeptBesideRecordedTime(): void {
+    $solicitation = $this->pursuedSolicitation([
+      'response_deadline' => $this->now() - 60,
+      'questions_deadline' => $this->now() - 120,
+    ]);
+    $draft = $this->draft($solicitation, $this->all($solicitation));
+    $this->actAs($this->reviewer);
+    foreach (['later' => $this->now() + 1, 'zero' => 0, 'text' => '2026-12-01'] as $name => $delivered) {
+      $this->assertRefused('invalid', 'submit_response', $this->submitInput($draft, [
+        'delivered_at' => $delivered,
+        'late_reason' => 'Synthetic issuer extension.',
+      ]), 'delivered-' . $name);
+    }
+    $before = $this->now() - 3600;
+    $this->assertRefused('deadline_passed_without_reason', 'submit_response', $this->submitInput($draft, [
+      'delivered_at' => $before,
+    ]), 'delivered-early');
+    $this->assertSame(0, $this->stored('agency_proposal_submission'));
+
+    $receipt = $this->act('submit_response', $this->submitInput($draft, [
+      'delivered_at' => $before,
+      'late_reason' => 'Synthetic issuer extension.',
+    ]), 'delivered-recorded');
+    $submission = $this->record('agency_proposal_submission', $receipt['submission_id']);
+    $this->assertSame($before, (int) $submission->get('delivered_at')->value);
+    $this->assertSame($this->now(), (int) $submission->get('submitted_at')->value);
+    $this->assertSame($receipt['effective_at'], (int) $submission->get('submitted_at')->value);
+  }
+
+  /**
    * A response bound to a superseded solicitation revision cannot be submitted.
    */
   public function testResponseBoundToSupersededRevisionIsStale(): void {

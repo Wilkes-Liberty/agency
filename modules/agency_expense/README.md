@@ -104,15 +104,26 @@ obligations without an outcome for an installation's payment-engine
 adapter. This package sends no payment request.
 
 `ReimbursementObligations::recordOutcome()` accepts exactly
-`obligation_id`, `outcome_id` and `state: settled`. It is the only path to
-`reimbursed`. The same outcome id returns the original receipt with no
-second revision or event. A different outcome for a settled obligation is
-refused with `collision`.
+`obligation_id`, `outcome_id` and `state`: `settled`, `refused` or
+`failed`. A `settled` outcome is the only path to `reimbursed`. A
+`refused` or `failed` outcome is stored on the obligation with its outcome
+id and closes it; the expense stays `reimbursement_requested` and gains no
+revision. Every outcome writes one evidence intent. The same outcome id
+and state return the original receipt with no second revision or event.
+Any other outcome for an obligation that already has one is refused with
+`collision`.
+
+## Uninstall
+
+The base `agency` uninstall validator refuses to uninstall this module
+while it holds any expense, history row, obligation, idempotency receipt or
+evidence intent: "Agency recovery or evidence records must be retained".
+An empty install uninstalls normally.
 
 ## Upgrade
 
 Update `11001` installs the options and taxonomy modules if needed, adds
-the new fields and the obligation table, converts `status` to the list
+the new fields and the obligation table (with its outcome state column), converts `status` to the list
 field and installs the category vocabulary. The post-update replaces
 `coordinate agency expenses` with `record agency expenses` on every role
 that held it. The earlier grant authorized recording only, so the review

@@ -203,28 +203,8 @@ final class OfferAvailability {
       'window_end' => $end,
       'fresh_until' => $fresh,
       'timezone' => $timezone,
-      'capacity' => $this->capacity($input['capacity'] ?? NULL),
+      'capacity' => Hours::canonical($input['capacity'] ?? NULL),
     ];
-  }
-
-  /**
-   * Canonicalizes a required positive decimal capacity.
-   */
-  private function capacity(mixed $value): string {
-    if (is_int($value)) {
-      $raw = (string) $value;
-    }
-    elseif (is_string($value)) {
-      $raw = $value;
-    }
-    else {
-      throw new AvailabilityRefusal('invalid');
-    }
-    if (!preg_match('/^\d{1,15}(\.\d{1,4})?$/', $raw)
-      || preg_match('/^0+(\.0+)?$/', $raw)) {
-      throw new AvailabilityRefusal('invalid');
-    }
-    return $raw;
   }
 
   /**

@@ -98,9 +98,11 @@ Refusal reasons: `forbidden`, `invalid`, `timeout`, `not_found`,
 ## Retention guarantee
 
 Claims and decisions cannot be deleted through the Entity API, including
-by user 1. Once any claim exists, Drupal cannot remove the module's
-content, so the module cannot be uninstalled. This is intended: credential
-history is kept. An empty install uninstalls normally.
+by user 1. The base `agency` uninstall validator refuses to uninstall
+this module while it holds any claim, decision, idempotency receipt or
+evidence intent: "Agency recovery or evidence records must be retained".
+This is intended: credential history is kept. An empty install
+uninstalls normally.
 
 ## Entitled principal
 

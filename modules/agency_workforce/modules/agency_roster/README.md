@@ -55,11 +55,26 @@ Refusal reasons: `forbidden`, `invalid`, `timeout`, `not_found`,
 `collision`, `stale`, `invalid_state`,
 `no_approved_relationship_or_arrangement` and `failed`.
 
+### Later suspension or revocation
+
+Joining needs the active entitlement. A later suspension or revocation of
+that entitlement does not remove the participation or write a revision.
+`agency_roster.reads` `activeRoster()` returns `access_suspended: TRUE`
+for such a row. The flag is computed from Discovery records on each read
+and never stored; it clears when the entitlement is active again.
+
 ### Departure
 
 Departure ends the participation and queues an offboarding handoff intent in
 the outbox. It does not offboard anyone, revoke access, or close time,
 expenses or assignments; those stay open with their owners.
+
+## Uninstall
+
+The base `agency` uninstall validator refuses to uninstall this module
+while it holds any record, history row, idempotency receipt or evidence
+intent: "Agency recovery or evidence records must be retained". An empty
+install uninstalls normally.
 
 ## Reason codes
 

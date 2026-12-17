@@ -15,14 +15,18 @@ final class RosterReads {
   public function __construct(
     private readonly EntityTypeManagerInterface $entities,
     private readonly RosterAuthority $authority,
+    private readonly RelationshipEvidence $relationships,
   ) {}
 
   /**
    * Lists active participation for an explicit roster coordinator.
    *
-   * Paused and departed participation is not on the roster.
+   * Paused and departed participation is not on the roster. A later
+   * suspension or revocation of the entitlement behind the join does not
+   * remove the participation: the row stays and access_suspended reads
+   * TRUE. The flag is computed on each read and never stored.
    *
-   * @return list<array{participation_id: string, person_id: string, revision_id: int, effective_from: int}>
+   * @return list<array{participation_id: string, person_id: string, revision_id: int, effective_from: int, access_suspended: bool}>
    *   Active rows ordered by participation id.
    */
   public function activeRoster(): array {
@@ -38,11 +42,13 @@ final class RosterReads {
       if (!$participation instanceof RosterParticipation) {
         continue;
       }
+      $person = (string) $participation->get('person_uuid')->value;
       $rows[] = [
         'participation_id' => (string) $participation->uuid(),
-        'person_id' => (string) $participation->get('person_uuid')->value,
+        'person_id' => $person,
         'revision_id' => (int) $participation->getRevisionId(),
         'effective_from' => (int) $participation->get('effective_from')->value,
+        'access_suspended' => !$this->relationships->approved($person),
       ];
     }
     return $rows;

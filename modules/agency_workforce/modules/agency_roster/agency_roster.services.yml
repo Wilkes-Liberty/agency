@@ -10,6 +10,9 @@ services:
       - '@entity_type.manager'
       - '@current_user'
       - '@field_guard.explicit_permission_checker'
+  agency_roster.relationships:
+    class: Drupal\agency_roster\RelationshipEvidence
+    arguments: ['@entity_type.manager']
   agency_roster.actions:
     class: Drupal\agency_roster\RosterActions
     arguments:
@@ -19,8 +22,10 @@ services:
       - '@agency_roster.outbox'
       - '@datetime.time'
       - '@agency_roster.committer'
+      - '@agency_roster.relationships'
   agency_roster.reads:
     class: Drupal\agency_roster\RosterReads
     arguments:
       - '@entity_type.manager'
       - '@agency_roster.authority'
+      - '@agency_roster.relationships'

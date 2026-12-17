@@ -82,13 +82,23 @@ makes that approval `stale`. The submission criteria are checked in order:
 The solicitation must be `pursuing`. The only adapter is a manual verified
 receipt: the response was delivered outside Agency, and the reviewer
 records the channel term and the File Gate reference of the receipt. The
-submission stores the response revision id and a SHA-256 digest of that
+submission time `submitted_at` is the time the receipt is recorded, and
+the deadline criterion uses it. An optional `delivered_at` from the
+receipt is stored beside it; a value later than the recorded time is
+`invalid`. The submission stores the response revision id and a SHA-256 digest of that
 revision's content reference, author, pinned solicitation revision and
 coverage. A submitted response accepts no new draft and no second
 submission.
 
 Other refusal reasons are `forbidden`, `invalid`, `timeout`, `not_found`,
 `conflict` (wrong state), `stale` (superseded revision) and `failed`.
+
+## Uninstall
+
+The base `agency` uninstall validator refuses to uninstall this module
+while it holds any record, history row, idempotency receipt or evidence
+intent: "Agency recovery or evidence records must be retained". An empty
+install uninstalls normally.
 
 ## Not included
 

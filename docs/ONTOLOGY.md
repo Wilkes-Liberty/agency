@@ -39,12 +39,16 @@ RosterParticipation, its person link and `joinRoster`,
 implemented in `agency_roster` (under workforce). The join criterion reads
 Discovery relationships and entitlements; the personnel-arrangement
 alternative waits for Arrangement. Transition reason codes use the optional
-`agency_roster_transition_reason` taxonomy vocabulary.
+`agency_roster_transition_reason` taxonomy vocabulary. A later
+suspension or revocation of the join entitlement leaves the participation
+in place; the roster read flags it `access_suspended`.
 
 Availability and AvailabilityHold, their four links and
 `offerAvailability`, `withdrawAvailability`, `placeHold` and
 `releaseHold` are implemented in `agency_availability` (under workforce);
-see its README.
+see its README. Capacity is measured in hours. A hold reserves a quantity
+of it, and a hold beyond the remaining capacity is refused with
+`capacity_exceeded`.
 
 Credential and CredentialVerification are implemented in
 `agency_credential`, with the credential links and the submit, renew,
@@ -56,8 +60,10 @@ implemented. Expense status is a list field with the six lifecycle
 states; only the actions change it. Each action writes a new revision.
 `requestReimbursement` queues a payment-engine obligation. Only the
 engine's normalized settled outcome sets `reimbursed`, and no Agency
-action does. Expense category is a term reference to the
-`agency_expense_category` vocabulary, which ships with no terms.
+action does. A refused or failed outcome is recorded on the obligation
+and the expense stays `reimbursement_requested`. Expense category is a
+term reference to the `agency_expense_category` vocabulary, which ships
+with no terms.
 
 Arrangement and CorrectionRequest are implemented. `agency_personnel`
 registers Arrangement storage and its propose, amend, review and end
@@ -70,6 +76,8 @@ The four proposal types, their four links and the actions
 and `submitResponse` are implemented in `agency_proposal`. Requirement
 categories and submission channels use the optional
 `agency_requirement_category` and `agency_submission_channel` vocabularies.
+A submission's time is the time its receipt is recorded; an optional
+delivery time from the receipt is stored beside it.
 
 The other Slice 5 types stay proposed in YAML. `agency_campaign` registers
 storage and its named action without flipping that status.

@@ -87,6 +87,48 @@ final class CorrectionRequestTest extends PersonnelKernelTestBase {
   }
 
   /**
+   * A pending correction on an ended arrangement can be declined, not applied.
+   *
+   * Failure mode: a correction stays open forever because its arrangement
+   * ended, or an applied correction rewrites the facts of an ended record.
+   */
+  public function testEndedArrangementDeclinesButNeverAppliesCorrection(): void {
+    $proposed = $this->propose();
+    $uuid = $proposed['arrangement_id'];
+    $applied = $this->submit($proposed, 'submit-ended-apply');
+    $declined = $this->submit($proposed, 'submit-ended-decline');
+    $ended = $this->commands()->end([
+      'arrangement_uuid' => $uuid,
+      'revision_id' => $proposed['revision_id'],
+      'effective_until' => 1798761600,
+      'source' => ['kind' => 'attested'],
+    ], 'end-before-correction')['receipt'];
+
+    $this->assertRefused('invalid_state', fn() => $this->commands()->amend([
+      'arrangement_uuid' => $uuid,
+      'revision_id' => $ended['revision_id'],
+      'changes' => ['effective_from' => 1767312000],
+      'sources' => ['effective_from' => ['kind' => 'correction', 'reference' => $applied['correction_id']]],
+      'correction' => ['uuid' => $applied['correction_id'], 'outcome' => 'applied'],
+    ], 'amend-ended-apply'));
+    $this->assertSame('submitted', $this->correction($applied['correction_id'])->get('status')->value);
+
+    $receipt = $this->commands()->amend([
+      'arrangement_uuid' => $uuid,
+      'revision_id' => $ended['revision_id'],
+      'correction' => [
+        'uuid' => $declined['correction_id'],
+        'outcome' => 'declined',
+        'reason' => 'The arrangement has ended.',
+      ],
+    ], 'amend-ended-decline')['receipt'];
+    $this->assertSame('ended', $receipt['state']);
+    $this->assertSame($ended['revision_id'], $receipt['revision_id']);
+    $this->assertCount(2, $this->revisions($uuid));
+    $this->assertSame('declined', $this->correction($declined['correction_id'])->get('status')->value);
+  }
+
+  /**
    * A subject cannot submit a correction for another person's record.
    */
   public function testSubjectCannotCorrectSomeoneElsesRecord(): void {

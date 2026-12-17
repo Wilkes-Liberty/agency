@@ -194,6 +194,7 @@ abstract class AvailabilityKernelTestBase extends KernelTestBase {
     return array_filter($overrides + [
       'availability_uuid' => $offer,
       'engagement_uuid' => '00000000-0000-4000-8000-00000000e001',
+      'quantity' => '8',
       'reason' => 'Synthetic staffing review',
       'expires' => self::NOW + 86400 * 3,
     ], static fn ($value): bool => $value !== NULL);

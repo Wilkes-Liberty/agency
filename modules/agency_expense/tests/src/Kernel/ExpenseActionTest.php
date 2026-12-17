@@ -13,6 +13,7 @@ use Drupal\Core\Entity\RevisionableStorageInterface;
 use Drupal\Core\Session\AnonymousUserSession;
 use Drupal\user\Entity\Role;
 use Drupal\user\Entity\User;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
@@ -537,7 +538,7 @@ final class ExpenseActionTest extends ExpenseKernelTestBase {
       $this->assertSame('collision', $exception->reason);
     }
     foreach ([
-      ['state' => 'failed'] + $outcome,
+      ['state' => 'reversed'] + $outcome,
       ['obligation_id' => '00000000-0000-4000-8000-0000000000cd'] + $outcome,
       $outcome + ['amount' => '12.50'],
     ] as $index => $invalid) {
@@ -550,6 +551,65 @@ final class ExpenseActionTest extends ExpenseKernelTestBase {
       }
     }
     $this->assertCount(5, $this->stateHistory($expense));
+  }
+
+  /**
+   * Refused and failed outcomes are kept on the obligation; nothing pays.
+   *
+   * Failure modes: a refused or failed payment marks the expense
+   * reimbursed, is lost, records twice on replay, or is overwritten by a
+   * later outcome for the same obligation.
+   *
+   * @dataProvider unpaidOutcomes
+   */
+  #[DataProvider('unpaidOutcomes')]
+  public function testRefusedOrFailedOutcomeIsRecordedOnTheObligation(string $state): void {
+    $obligation = $this->requested();
+    $outcome = [
+      'obligation_id' => $obligation,
+      'outcome_id' => 'example-outcome-' . $state,
+      'state' => $state,
+    ];
+    $events = $this->outboxCount();
+    $first = $this->obligations()->recordOutcome($outcome);
+    $this->assertSame('reimbursement_requested', $first['receipt']['state']);
+    $this->assertSame($state, $first['receipt']['outcome_state']);
+    $expense = $this->expense($first['receipt']['expense_id']);
+    $this->assertSame('reimbursement_requested', $expense->get('status')->value);
+    $this->assertCount(4, $this->stateHistory($expense));
+    $this->assertSame($events + 1, $this->outboxCount());
+    $row = $this->obligationRow($obligation);
+    $this->assertSame($state, $row['outcome_state']);
+    $this->assertSame('example-outcome-' . $state, $row['outcome_id']);
+    $this->assertSame([], $this->obligations()->pending());
+
+    $this->assertSame($first, $this->obligations()->recordOutcome($outcome));
+    $this->assertSame($events + 1, $this->outboxCount());
+    foreach ([
+      ['state' => 'settled'] + $outcome,
+      ['outcome_id' => 'example-outcome-later', 'state' => 'settled'] + $outcome,
+    ] as $later) {
+      try {
+        $this->obligations()->recordOutcome($later);
+        $this->fail('A different outcome for a closed obligation must collide.');
+      }
+      catch (ExpenseRefusal $exception) {
+        $this->assertSame('collision', $exception->reason);
+      }
+    }
+    $this->assertSame('reimbursement_requested', $this->expense($expense->uuid())->get('status')->value);
+    $this->assertSame($state, $this->obligationRow($obligation)['outcome_state']);
+    $this->assertSame($events + 1, $this->outboxCount());
+  }
+
+  /**
+   * Normalized outcomes that do not pay.
+   *
+   * @return array<string, array{string}>
+   *   Outcome states.
+   */
+  public static function unpaidOutcomes(): array {
+    return ['refused' => ['refused'], 'failed' => ['failed']];
   }
 
   /**
@@ -724,6 +784,23 @@ final class ExpenseActionTest extends ExpenseKernelTestBase {
         ->get('status')->value;
     }
     return $states;
+  }
+
+  /**
+   * Reads one obligation row.
+   *
+   * @return array<string, mixed>
+   *   The stored row.
+   */
+  private function obligationRow(string $id): array {
+    $row = $this->container->get('database')
+      ->select('agency_expense_obligation', 'o')
+      ->fields('o')
+      ->condition('id', $id)
+      ->execute()
+      ->fetchAssoc();
+    $this->assertIsArray($row);
+    return $row;
   }
 
   /**
