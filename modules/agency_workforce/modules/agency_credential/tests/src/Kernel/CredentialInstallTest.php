@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\Tests\agency_credential\Kernel;
 
 use Drupal\agency_credential\UnavailableCredentialPrincipal;
+use Drupal\field\Entity\FieldConfig;
 use Drupal\taxonomy\Entity\Vocabulary;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -44,6 +45,10 @@ final class CredentialInstallTest extends CredentialKernelTestBase {
       $this->assertTrue($schema->tableExists($table), $table);
     }
     $this->assertInstanceOf(Vocabulary::class, Vocabulary::load('agency_credential_kind'));
+    $flag = FieldConfig::loadByName('taxonomy_term', 'agency_credential_kind', 'agency_authoritative_only');
+    $this->assertInstanceOf(FieldConfig::class, $flag);
+    $this->assertSame('boolean', $flag->getType());
+    $this->assertSame([['value' => 0]], $flag->getDefaultValueLiteral());
   }
 
   /**

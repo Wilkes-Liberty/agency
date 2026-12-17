@@ -37,6 +37,12 @@ vocabulary. The module ships the vocabulary as optional configuration and
 no terms; each site adds its own kinds. Only published terms of that
 vocabulary are accepted.
 
+The vocabulary carries one shipped boolean field,
+`agency_authoritative_only` (default off). Turn it on for kinds such as
+clearances: submit and renew then refuse a File Gate evidence reference
+for that kind with `authoritative_reference_required`, and the claim must
+name the authoritative system's answer instead.
+
 ## Actions
 
 All actions run in `agency_credential.commands`. Each refuses a
@@ -59,6 +65,15 @@ the maintenance permission `agency_credential.maintenance`. This module
 uses readable local permission names, mapped in the ontology. User 1 and
 administrator roles do not satisfy them; the grant must be explicit.
 
+Submission criterion for submit and renew:
+
+- `kind_allows_evidence_form`: a kind flagged authoritative-only takes an
+  authoritative reference, never a File Gate evidence reference. Refusal:
+  `authoritative_reference_required`.
+
+Renewing an expired claim creates a successor linked by `supersedes_uuid`.
+The expired claim keeps its terminal state; it is not transitioned.
+
 Submission criteria for verify and reject:
 
 - `verifier_is_not_submitter`: the verifier is neither the submitting
@@ -78,7 +93,14 @@ issuers, scopes, references, digests and person ids are not in evidence.
 
 Refusal reasons: `forbidden`, `invalid`, `timeout`, `not_found`,
 `collision`, `conflict`, `self_verification_denied`,
-`evidence_digest_stale`, `failed`.
+`evidence_digest_stale`, `authoritative_reference_required`, `failed`.
+
+## Retention guarantee
+
+Claims and decisions cannot be deleted through the Entity API, including
+by user 1. Once any claim exists, Drupal cannot remove the module's
+content, so the module cannot be uninstalled. This is intended: credential
+history is kept. An empty install uninstalls normally.
 
 ## Entitled principal
 

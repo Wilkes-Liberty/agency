@@ -197,6 +197,34 @@ final class SliceFiveTransitionTest extends TestCase {
   }
 
   /**
+   * Expired is terminal; renewal from it links a successor, not a transition.
+   */
+  public function testCredentialRenewalLeavesExpiredTerminal(): void {
+    $credential = $this->objects()['Credential'];
+    $states = array_column($credential['lifecycle']['states'], NULL, 'id');
+    $this->assertTrue($states['expired']['terminal']);
+    $this->assertStringContainsString('supersedes', $states['expired']['notes'] ?? '');
+    foreach ($credential['lifecycle']['transitions'] as $transition) {
+      $this->assertNotSame('expired', $transition['from'], $transition['action']);
+    }
+    $criteria = [];
+    foreach ($this->contract()['actions'] as $action) {
+      if (in_array($action['id'], ['submitCredential', 'renewCredential'], TRUE)) {
+        foreach ($action['submission_criteria'] ?? [] as $criterion) {
+          $criteria[$action['id']][$criterion['id']] = $criterion['denial_reason'];
+        }
+      }
+    }
+    foreach (['submitCredential', 'renewCredential'] as $id) {
+      $this->assertSame(
+        'authoritative_reference_required',
+        $criteria[$id]['kind_allows_evidence_form'] ?? NULL,
+        $id,
+      );
+    }
+  }
+
+  /**
    * Credential and availability have no submodule at the package root.
    *
    * Both live under agency_workforce.

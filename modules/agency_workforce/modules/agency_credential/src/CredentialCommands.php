@@ -43,6 +43,11 @@ final class CredentialCommands {
   public const KIND_VOCABULARY = 'agency_credential_kind';
 
   /**
+   * Kind term flag: claims take an authoritative reference only.
+   */
+  public const AUTHORITATIVE_ONLY = 'agency_authoritative_only';
+
+  /**
    * Claim revisions each action may write, as from and to states.
    *
    * These mirror the ontology transitions. A new claim always starts
@@ -117,6 +122,7 @@ final class CredentialCommands {
       'person_uuid' => $person,
       'kind' => $this->kind($input['kind'] ?? NULL),
     ];
+    $this->assertEvidenceForm($claim['kind'], $claim);
     return $this->run('submitCredential', $account, '', $key, $claim,
       function () use ($claim, $account): array {
         $head = $this->headId($claim['person_uuid'], $claim['kind']);
@@ -167,6 +173,7 @@ final class CredentialCommands {
         if ($old->scalar('status') === 'superseded') {
           throw new CredentialRefusal('conflict');
         }
+        $this->assertEvidenceForm($old->integer('kind'), $claim);
         $new = $this->newClaim($claim + [
           'person_uuid' => $person,
           'kind' => $old->integer('kind'),
@@ -588,6 +595,29 @@ final class CredentialCommands {
       throw new CredentialRefusal('invalid');
     }
     return $value;
+  }
+
+  /**
+   * Criterion kind_allows_evidence_form.
+   *
+   * A kind flagged authoritative-only refuses a File Gate evidence
+   * reference; the claim must name the authoritative system's answer.
+   *
+   * @param int $kind
+   *   Credential kind term id.
+   * @param array<string, string|int> $claim
+   *   Canonical claim fields.
+   */
+  private function assertEvidenceForm(int $kind, array $claim): void {
+    if ($claim['evidence_reference'] === '') {
+      return;
+    }
+    $term = $this->entities->getStorage('taxonomy_term')->load($kind);
+    if ($term instanceof TermInterface
+      && $term->hasField(self::AUTHORITATIVE_ONLY)
+      && (bool) $term->get(self::AUTHORITATIVE_ONLY)->value) {
+      throw new CredentialRefusal('authoritative_reference_required');
+    }
   }
 
   /**

@@ -2270,6 +2270,7 @@ objects:
           terminal: true
         - id: expired
           terminal: true
+          notes: Renewal from expired creates a successor claim linked by supersedes_uuid and does not transition the expired claim.
       transitions:
         - from: none
           to: submitted
@@ -2305,7 +2306,7 @@ objects:
       - name: kind
         type: entity_reference
         marking: confidential
-        notes: Term in the agency_credential_kind taxonomy vocabulary. The package ships the vocabulary and no terms.
+        notes: Term in the agency_credential_kind taxonomy vocabulary. The package ships the vocabulary and no terms. A term's agency_authoritative_only flag (default false) requires an authoritative_reference instead of File Gate evidence.
       - name: issuer
         type: string
         marking: confidential
@@ -4525,6 +4526,11 @@ actions:
       pattern: '^[A-Za-z0-9_.:-]{8,128}$'
       fingerprint: SHA-256 of the canonical input after authorization.
     reduces_access: false
+    submission_criteria:
+      - id: kind_allows_evidence_form
+        statement: A kind flagged authoritative-only takes an authoritative reference, never a File Gate evidence reference.
+        over: [input]
+        denial_reason: authoritative_reference_required
   - id: renewCredential
     target_type: Credential
     status: implemented
@@ -4535,6 +4541,7 @@ actions:
     validation_rules:
       - A renewal is a new claim that supersedes exactly one current claim of the same person.
       - Evidence is a File Gate reference with a version digest.
+      - Renewal from expired creates a successor claim linked by supersedes_uuid; the expired claim keeps its terminal state.
     permission:
       id: agency_credential.entitled_principal
       kind: entitled_principal
@@ -4550,6 +4557,11 @@ actions:
       pattern: '^[A-Za-z0-9_.:-]{8,128}$'
       fingerprint: SHA-256 of the canonical input after authorization.
     reduces_access: false
+    submission_criteria:
+      - id: kind_allows_evidence_form
+        statement: A kind flagged authoritative-only takes an authoritative reference, never a File Gate evidence reference.
+        over: [input]
+        denial_reason: authoritative_reference_required
   - id: verifyCredential
     target_type: CredentialVerification
     status: implemented

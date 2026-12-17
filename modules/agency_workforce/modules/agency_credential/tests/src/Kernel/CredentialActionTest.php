@@ -298,6 +298,39 @@ final class CredentialActionTest extends CredentialKernelTestBase {
   }
 
   /**
+   * An authoritative-only kind refuses File Gate evidence on submit and renew.
+   */
+  public function testAuthoritativeOnlyKindRefusesEvidenceReference(): void {
+    $commands = $this->container->get('agency_credential.commands');
+    $clearance = Term::create([
+      'vid' => 'agency_credential_kind',
+      'name' => 'Example clearance',
+      'agency_authoritative_only' => TRUE,
+    ]);
+    $clearance->save();
+    $kind = (int) $clearance->id();
+    $this->assertRefusal('authoritative_reference_required', fn () => $commands->submitCredential(
+      $this->claim(['kind' => $kind]),
+      'clearance-file-submit',
+    ));
+    $this->assertSame(0, $this->rowCount('agency_credential'));
+    $answer = [
+      'kind' => $kind,
+      'evidence_reference' => '',
+      'authoritative_reference' => 'example-registry:answer-1',
+    ];
+    $claim = $commands->submitCredential($this->claim($answer), 'clearance-answer-submit');
+    $this->assertSame('submitted', $claim['receipt']['state']);
+    $this->assertRefusal('authoritative_reference_required', fn () => $commands->renewCredential(
+      $claim['receipt']['credential_id'],
+      $this->renewal('evidence-v2'),
+      'clearance-file-renew',
+    ));
+    $this->assertSame(1, $this->rowCount('agency_credential'));
+    $this->assertSame(1, $this->evidenceCount());
+  }
+
+  /**
    * A second current claim of the same kind must go through renewal.
    */
   public function testSecondSubmitOfSameKindConflicts(): void {

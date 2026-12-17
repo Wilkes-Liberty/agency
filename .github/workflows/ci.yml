@@ -401,6 +401,7 @@ jobs:
               "testAgreementHasEmptyTransitions",
               "testAvailabilityIsImplemented",
               "testCredentialIsImplementedByItsOwnModule",
+              "testCredentialRenewalLeavesExpiredTerminal",
               "testCredentialAvailabilityRosterModulesAreAbsent",
               "testPackageServicesOmitUnregisteredSliceFiveWrites",
               "testPackageSurfaceOmitsUnregisteredSliceFiveIds",
@@ -1910,6 +1911,7 @@ jobs:
               "testReplayReturnsOriginalReceipt",
               "testReplayWithDifferentPayloadIsRefused",
               "testEvidenceFailureRollsBackTheWrite",
+              "testAuthoritativeOnlyKindRefusesEvidenceReference",
               "testSourceDoesNotReferenceWorkforceOrDiscoveryCommands",
             ];
             echo "Executed credential boundaries: " . count(array_intersect($required, $executed)) . "\n";

@@ -21,6 +21,7 @@ final class CredentialRefusal extends \RuntimeException {
     'conflict',
     'self_verification_denied',
     'evidence_digest_stale',
+    'authoritative_reference_required',
     'failed',
   ];
 
