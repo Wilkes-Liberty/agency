@@ -5,6 +5,7 @@
  * Install and update functions for Agency.
  */
 
+use Drupal\agency\Evidence\MinimizedOutbox;
 use Drupal\Core\Hook\Attribute\LegacyRequirementsHook;
 
 /**
@@ -17,4 +18,34 @@ function agency_requirements(string $phase): array {
   }
 
   return agency_display_name_requirements();
+}
+
+/**
+ * Implements hook_schema().
+ */
+function agency_schema(): array {
+  return [
+    'agency_correction_outbox' => MinimizedOutbox::schema('Required minimized correction intents.'),
+    'agency_correction_intent' => MinimizedOutbox::intentSchema('Idempotency fingerprints and correction receipts.'),
+  ];
+}
+
+/**
+ * Installs correction request storage and its evidence tables.
+ */
+function agency_update_10001(): void {
+  // Lifecycle states are list fields, which the core Options module provides.
+  \Drupal::service('module_installer')->install(['options']);
+  $schema = \Drupal::database()->schema();
+  foreach (agency_schema() as $table => $definition) {
+    if (!$schema->tableExists($table)) {
+      $schema->createTable($table, $definition);
+    }
+  }
+  $manager = \Drupal::entityDefinitionUpdateManager();
+  if (!$manager->getEntityType('agency_correction_request')) {
+    $manager->installEntityType(
+      \Drupal::entityTypeManager()->getDefinition('agency_correction_request'),
+    );
+  }
 }

@@ -5,6 +5,8 @@
  * Shared hooks for the Agency base module.
  */
 
+use Drupal\Core\Database\Query\AlterableInterface;
+use Drupal\Core\Database\Query\SelectInterface;
 use Drupal\Core\Extension\Requirement\RequirementSeverity;
 
 /**
@@ -59,4 +61,16 @@ function agency_display_name_requirements(): array {
       'description' => t('Set the agency name before inviting anyone or rendering a participant workspace.'),
     ],
   ];
+}
+
+/**
+ * Implements hook_query_TAG_alter() for agency_correction_request_access.
+ *
+ * Correction requests have no generic read path; access-checked queries
+ * return no rows.
+ */
+function agency_query_agency_correction_request_access_alter(AlterableInterface $query): void {
+  if ($query instanceof SelectInterface) {
+    $query->where('1 = 0');
+  }
 }

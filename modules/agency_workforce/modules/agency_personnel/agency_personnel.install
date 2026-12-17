@@ -1,0 +1,18 @@
+<?php
+
+/**
+ * @file
+ * Arrangement records use the Entity API; intents and evidence are local.
+ */
+
+use Drupal\agency\Evidence\MinimizedOutbox;
+
+/**
+ * Implements hook_schema().
+ */
+function agency_personnel_schema(): array {
+  return [
+    'agency_arrangement_outbox' => MinimizedOutbox::schema('Required minimized arrangement intents.'),
+    'agency_arrangement_intent' => MinimizedOutbox::intentSchema('Idempotency fingerprints and arrangement receipts.'),
+  ];
+}

@@ -59,6 +59,12 @@ engine's normalized settled outcome sets `reimbursed`, and no Agency
 action does. Expense category is a term reference to the
 `agency_expense_category` vocabulary, which ships with no terms.
 
+Arrangement and CorrectionRequest are implemented. `agency_personnel`
+registers Arrangement storage and its propose, amend, review and end
+actions. The base `agency` module registers CorrectionRequest storage,
+`submitCorrection` and the owner-only outcome record that an owning
+module's amend action calls; see [Corrections](#corrections).
+
 The other Slice 5 types stay proposed in YAML. `agency_campaign` registers
 storage and its named action without flipping that status.
 `agency_agreement` registers storage with empty ontology
@@ -231,3 +237,22 @@ model as frozen.
 - It does not authorize a real invitation, cutover or release tag.
 - Proposed actions are placeholders for slice design. Their permission
   machine names are not shipped permissions.
+
+## Corrections
+
+A correction request names its target by entity type, UUID and revision.
+Only the subject of that target revision may submit one: the acting
+principal must be bound, through an active principal binding, to the
+person the target revision records. Submitting changes nothing on the
+target.
+
+Only the module that provides the target entity type resolves a
+correction, from inside its own amend action and transaction. It
+implements `Drupal\agency\Correction\CorrectionTargetInterface`, tags
+the service `agency.correction_target` and calls
+`agency.correction_requests` `recordOutcome()` with its registered
+instance. A handler from another module, an unregistered handler, or a
+correction cited on a different record is refused. Arrangement is the
+first owner: `amendArrangement` applies a correction by writing a new
+revision that cites it, or declines it with a reason and writes no
+revision. TimeAmendment is unchanged.

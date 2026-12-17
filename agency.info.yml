@@ -3,3 +3,5 @@ type: module
 description: 'Provides the shared foundation for portable agency and business operations.'
 core_version_requirement: ^11.4
 package: Agency
+dependencies:
+  - drupal:options

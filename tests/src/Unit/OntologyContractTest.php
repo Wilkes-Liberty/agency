@@ -120,8 +120,6 @@ final class OntologyContractTest extends TestCase {
     'ComplianceRequirement',
     'ProposalResponse',
     'ProposalSubmission',
-    'Arrangement',
-    'CorrectionRequest',
   ];
 
   /**

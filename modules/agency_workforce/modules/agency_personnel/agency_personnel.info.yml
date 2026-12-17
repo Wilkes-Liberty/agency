@@ -1,9 +1,13 @@
 name: Agency Personnel
 type: module
-description: 'Development scaffold only; no business capability is registered.'
+description: 'Stores effective-dated personnel arrangements and their propose, amend, review and end actions. Enabling it creates no arrangements and grants no access.'
 core_version_requirement: ^11.4
 package: Agency
 lifecycle: experimental
-hidden: true
 dependencies:
+  - drupal:options
   - agency:agency
+  - agency:agency_staff
+  - agency:agency_agreement
+  - audit_chain:audit_chain
+  - field_guard:field_guard

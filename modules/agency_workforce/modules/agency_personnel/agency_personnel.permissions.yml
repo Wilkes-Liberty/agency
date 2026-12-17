@@ -1,0 +1,8 @@
+coordinate agency personnel arrangements:
+  title: 'Propose, amend and end personnel arrangements'
+  description: 'Explicit grant. Does not grant review, roster, assignment or access authority.'
+  restrict access: true
+review agency personnel arrangements:
+  title: 'Record a classification review on a personnel arrangement'
+  description: 'Explicit grant, separate from coordination. A reviewer cannot review an arrangement they proposed or last changed.'
+  restrict access: true
