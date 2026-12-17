@@ -132,7 +132,11 @@ final class CredentialReads {
     if ($lock) {
       $query->forUpdate();
     }
-    $claims = $query->execute()->fetchAll(\PDO::FETCH_ASSOC);
+    $statement = $query->execute();
+    $claims = [];
+    while ($row = $statement->fetchAssoc()) {
+      $claims[] = $row;
+    }
     $superseded = array_flip(array_filter(array_column($claims, 'supersedes_uuid')));
     foreach ($claims as $claim) {
       if (!isset($superseded[$claim['uuid']])) {
@@ -164,7 +168,8 @@ final class CredentialReads {
     if ($lock) {
       $query->forUpdate();
     }
-    foreach ($query->execute()->fetchAll(\PDO::FETCH_ASSOC) as $decision) {
+    $statement = $query->execute();
+    while ($decision = $statement->fetchAssoc()) {
       if ($decision['evidence_digest'] === $claim['evidence_digest']
         && (int) $decision['effective_at'] <= $now) {
         return $decision;

@@ -1480,6 +1480,8 @@ final class TimeProviderTest extends KernelTestBase {
 
       /**
        * {@inheritdoc}
+       *
+       * @phpstan-pure
        */
       public function currentPerson(): ?string {
         return $this->person;

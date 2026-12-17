@@ -11,6 +11,8 @@ final class UnavailablePersonBinding implements PersonBindingInterface {
 
   /**
    * {@inheritdoc}
+   *
+   * @phpstan-pure
    */
   public function currentPerson(): ?string {
     return NULL;
