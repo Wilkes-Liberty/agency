@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha32] - 2026-12-16
+
+### Added
+- Workforce can manage grant enrollment, registrations, terminal records and rollback receipts in an existing compatible set of tables, preserving the original bytes and digests of File Gate 1.15.1 receipts.
+
 ## [1.0.0-alpha31] - 2026-12-16
 
 ### Added
