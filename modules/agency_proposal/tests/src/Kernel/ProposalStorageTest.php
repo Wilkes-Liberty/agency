@@ -79,7 +79,7 @@ final class ProposalStorageTest extends ProposalKernelTestBase {
     $this->assertArrayNotHasKey('agency_proposal_submission', $manager->getChangeSummary());
     $storage->resetCache();
     $reloaded = $storage->load($id);
-    $this->assertNotNull($reloaded);
+    $this->assertInstanceOf(ProposalRecord::class, $reloaded);
     $this->assertSame(1700000000, (int) $reloaded->get('submitted_at')->value);
     $this->assertNull($reloaded->get('delivered_at')->value);
   }
