@@ -641,6 +641,64 @@ final class DiscoveryHostTest extends KernelTestBase {
   }
 
   /**
+   * Retirement applies when the issuer is a runtime override, not stored.
+   *
+   * Failure mode: uninstall deletes the former token object, the fingerprint
+   * keeps reading it, and retirement refuses its own context.
+   */
+  public function testRetirementWithRuntimeTokenOverride(): void {
+    $database = $this->container->get('database');
+    if ($database->getConnectionOptions()['driver'] !== 'pgsql') {
+      $this->markTestSkipped('Requires the PostgreSQL binding-writer fence.');
+    }
+    $names = ['agency_host.identity_tokens', 'chronicle_agency.identity_tokens'];
+    $empty = ['issuer' => '', 'audience' => '', 'paladin_issuer' => '', 'paladin_audience' => ''];
+    $storage = $this->container->get('config.storage');
+    $original = array_map(fn(string $name) => $GLOBALS['config'][$name] ?? NULL, array_combine($names, $names));
+    try {
+      foreach ($names as $name) {
+        $storage->write($name, $empty);
+        $GLOBALS['config'][$name] = [
+          'issuer' => self::ISSUER,
+          'audience' => 'synthetic-agency',
+          'paladin_issuer' => self::ISSUER,
+          'paladin_audience' => 'synthetic-agency',
+        ];
+        $this->container->get('config.factory')->reset($name);
+      }
+      $history = $this->container->get('agency_host.binding_history');
+      $modules = $this->container->get('module_handler');
+      $installed = $modules->getModuleList();
+      $modules->setModuleList($installed + ['chronicle_agency' => $installed['agency_host']]);
+      $this->config('agency_host.settings')->set('enabled', FALSE)->save();
+      $database->update('agency_host_binding_coverage')->fields(['fingerprint' => $history->fingerprint()])->execute();
+      $this->assertTrue($history->qualificationReady());
+
+      // Uninstall removes the module, its schema record and its config.
+      $modules->setModuleList($installed);
+      $this->container->get('update.update_hook_registry')->deleteInstalledVersion('chronicle_agency');
+      $storage->delete('chronicle_agency.identity_tokens');
+      $this->assertFalse($history->qualificationReady());
+
+      $plan = $history->reconcileRetiredAdapter();
+      $this->assertSame('ready', $plan['outcome']);
+      $this->assertSame('reconciled', $history->reconcileRetiredAdapter($plan['plan_sha256'])['outcome']);
+      $this->assertTrue($history->qualificationReady());
+    }
+    finally {
+      foreach ($original as $name => $value) {
+        if ($value === NULL) {
+          unset($GLOBALS['config'][$name]);
+        }
+        else {
+          $GLOBALS['config'][$name] = $value;
+        }
+        $this->container->get('config.factory')->reset($name);
+      }
+    }
+  }
+
+  /**
    * A pinned synthetic initial origin is separate from all old retained history.
    */
   private function cleanOriginQualification(bool $invalidateOld = TRUE): array {
