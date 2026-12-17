@@ -135,7 +135,7 @@ final class SliceFiveUnregisteredRuntimeTest extends KernelTestBase {
   }
 
   /**
-   * Credential, availability and roster stay off the enabled container.
+   * Credential and roster stay off the enabled container.
    */
   public function testCredentialAvailabilityRosterStayUnregisteredAtRuntime(): void {
     $this->assertUnregisteredStayAbsent();
@@ -204,7 +204,7 @@ final class SliceFiveUnregisteredRuntimeTest extends KernelTestBase {
   }
 
   /**
-   * Credential, availability and roster stay unregistered.
+   * Credential and roster stay unregistered.
    */
   private function assertUnregisteredStayAbsent(): void {
     $handler = $this->container->get('module_handler');

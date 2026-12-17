@@ -180,13 +180,12 @@ final class SliceFiveTransitionTest extends TestCase {
   }
 
   /**
-   * Credential and roster have no top-level submodule on disk.
+   * Credential has no submodule at the package root.
    */
   public function testCredentialAvailabilityRosterModulesAreAbsent(): void {
     $root = dirname(__DIR__, 3) . '/modules';
     foreach ([
       'agency_credential',
-      'agency_roster',
     ] as $module) {
       $this->assertFalse(is_dir($root . '/' . $module), $module);
       $this->assertFalse(
@@ -203,7 +202,6 @@ final class SliceFiveTransitionTest extends TestCase {
     $needles = [
       'verifyCredential',
       'agency_credential',
-      'agency_roster',
     ];
     $files = $this->serviceDefinitionFiles();
     $this->assertNotEmpty($files);
@@ -226,7 +224,6 @@ final class SliceFiveTransitionTest extends TestCase {
     $needles = [
       'verifyCredential',
       'agency_credential',
-      'agency_roster',
     ];
     $root = dirname(__DIR__, 3);
     $skip = [
@@ -293,6 +290,28 @@ final class SliceFiveTransitionTest extends TestCase {
       if (stripos($action['id'], 'roster') !== FALSE) {
         $this->assertSame('RosterParticipation', $action['target_type'], $action['id']);
       }
+    }
+  }
+
+  /**
+   * Roster participation and its four actions are implemented together.
+   */
+  public function testRosterParticipationIsImplemented(): void {
+    $objects = $this->objects();
+    $this->assertSame('implemented', $objects['RosterParticipation']['status']);
+    $this->assertSame('agency_roster', $objects['RosterParticipation']['owning_submodule']['name']);
+    $by_id = [];
+    foreach ($this->contract()['actions'] as $action) {
+      $by_id[$action['id']] = $action;
+    }
+    foreach ([
+      'joinRoster',
+      'pauseParticipation',
+      'resumeParticipation',
+      'departRoster',
+    ] as $id) {
+      $this->assertSame('implemented', $by_id[$id]['status'], $id);
+      $this->assertSame('agency_roster.coordinate', $by_id[$id]['permission']['id'], $id);
     }
   }
 
