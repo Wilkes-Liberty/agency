@@ -36,7 +36,7 @@ rules:
   - id: implemented_discovery_matches_storage
     statement: Implemented Discovery storage matches the internal entities.
   - id: s5_types_remain_proposed
-    statement: Slice 5 types, including the proposal records, stay proposed until their capability is implemented. RosterParticipation is implemented in agency_roster. Availability and AvailabilityHold are implemented in agency_availability. Credential and CredentialVerification are implemented in agency_credential. Expense is implemented in agency_expense. Arrangement is implemented in agency_personnel; CorrectionRequest is implemented in agency.
+    statement: Slice 5 types stay proposed until their capability is implemented; Campaign and Agreement remain proposed. RosterParticipation is implemented in agency_roster. Availability and AvailabilityHold are implemented in agency_availability. Credential and CredentialVerification are implemented in agency_credential. Expense is implemented in agency_expense. Arrangement is implemented in agency_personnel; CorrectionRequest is implemented in agency. Solicitation, ComplianceRequirement, ProposalResponse and ProposalSubmission are implemented in agency_proposal.
   - id: compatibility_follows_semver
     statement: Compatibility follows semantic versioning and a deprecation cycle.
   - id: machine_names_use_agency_prefix
@@ -2699,11 +2699,11 @@ objects:
   - id: Solicitation
     machine_name: agency_solicitation
     label: Solicitation
-    status: proposed
+    status: implemented
     slice: S5
     owning_submodule:
       name: agency_proposal
-      status: proposed
+      status: existing
     identifiers:
       integer_id: true
       uuid: true
@@ -2718,6 +2718,9 @@ objects:
         - id: declined
           terminal: true
       transitions:
+        - from: none
+          to: open
+          action: recordSolicitation
         - from: open
           to: pursuing
           action: decideBid
@@ -2765,6 +2768,7 @@ objects:
       - name: bid_decision
         type: string
         marking: internal
+        notes: Closed set, pursue or decline. Not a vocabulary.
       - name: bid_decision_reason
         type: string_long
         marking: confidential
@@ -2779,15 +2783,15 @@ objects:
         marking: internal
     tenant_scope: {isolation: tenant, cross_tenant_reads: denied}
     legacy_sources: []
-    notes: An amendment is a new revision that carries its source document digest and deadlines. Creation and amendment actions are not yet named.
+    notes: An amendment is a new revision that carries a new source document digest and its deadlines; amendSolicitation stores the full requirement set on that revision. The current amendment revision is the earliest revision carrying the current digest; it is derived, not stored. decideBid appends a revision and keeps the digest.
   - id: ComplianceRequirement
     machine_name: agency_compliance_requirement
     label: Compliance requirement
-    status: proposed
+    status: implemented
     slice: S5
     owning_submodule:
       name: agency_proposal
-      status: proposed
+      status: existing
     identifiers:
       integer_id: true
       uuid: true
@@ -2826,17 +2830,21 @@ objects:
       - name: source_section
         type: string
         marking: internal
+      - name: category
+        type: entity_reference
+        marking: internal
+        notes: Optional taxonomy term in the agency_requirement_category vocabulary. Terms are host configuration.
     tenant_scope: {isolation: tenant, cross_tenant_reads: denied}
     legacy_sources: []
-    notes: Child of exactly one solicitation revision.
+    notes: Child of exactly one solicitation revision. Immutable; recordSolicitation and amendSolicitation write rows, and an amendment writes new rows while earlier rows are kept.
   - id: ProposalResponse
     machine_name: agency_proposal_response
     label: Proposal response
-    status: proposed
+    status: implemented
     slice: S5
     owning_submodule:
       name: agency_proposal
-      status: proposed
+      status: existing
     identifiers:
       integer_id: true
       uuid: true
@@ -2849,6 +2857,12 @@ objects:
         - id: submitted
           terminal: true
       transitions:
+        - from: none
+          to: draft
+          action: draftResponse
+        - from: draft
+          to: draft
+          action: draftResponse
         - from: draft
           to: submitted
           action: submitResponse
@@ -2871,6 +2885,10 @@ objects:
       - name: solicitation_uuid
         type: uuid
         marking: internal
+      - name: solicitation_revision_id
+        type: integer
+        marking: internal
+        notes: The solicitation amendment revision whose requirements this draft revision addresses.
       - name: author_uid
         type: entity_reference
         marking: internal
@@ -2892,15 +2910,15 @@ objects:
         marking: confidential
     tenant_scope: {isolation: tenant, cross_tenant_reads: denied}
     legacy_sources: []
-    notes: A revisionable draft. Drafting actions are not yet named.
+    notes: A revisionable draft. draftResponse appends a draft revision with its own coverage rows; submitResponse appends the terminal submitted revision.
   - id: ProposalSubmission
     machine_name: agency_proposal_submission
     label: Proposal submission
-    status: proposed
+    status: implemented
     slice: S5
     owning_submodule:
       name: agency_proposal
-      status: proposed
+      status: existing
     identifiers:
       integer_id: true
       uuid: true
@@ -2934,8 +2952,9 @@ objects:
         type: string
         marking: internal
       - name: channel
-        type: string
+        type: entity_reference
         marking: internal
+        notes: Taxonomy term in the agency_submission_channel vocabulary. Terms are host configuration. The only adapter is a manual verified receipt.
       - name: submitted_at
         type: timestamp
         marking: internal
@@ -3429,7 +3448,7 @@ links:
     cardinality: "N:1"
     reference_owner: from
     reference_property: solicitation_uuid
-    status: proposed
+    status: implemented
     slice: S5
     notes: Pins one solicitation revision through solicitation_revision_id.
   - id: response_solicitation
@@ -3438,23 +3457,24 @@ links:
     cardinality: "N:1"
     reference_owner: from
     reference_property: solicitation_uuid
-    status: proposed
+    status: implemented
     slice: S5
+    notes: Pins one solicitation amendment revision through solicitation_revision_id.
   - id: response_addresses_requirement
     from: ProposalResponse
     to: ComplianceRequirement
     cardinality: "N:M"
     reference_owner: join
-    status: proposed
+    status: implemented
     slice: S5
-    notes: Each join row carries a coverage status for the requirement.
+    notes: Each join row belongs to one response revision and carries a coverage status of covered, partial or not_covered. Only covered satisfies a mandatory requirement.
   - id: submission_response
     from: ProposalSubmission
     to: ProposalResponse
     cardinality: "N:1"
     reference_owner: from
     reference_property: response_uuid
-    status: proposed
+    status: implemented
     slice: S5
     notes: Pins one response revision through response_revision_id and response_digest.
   - id: arrangement_person
@@ -4895,9 +4915,83 @@ actions:
       fingerprint: SHA-256 of the canonical input after authorization.
     reduces_access: false
     notes: Access changes belong to the offboarding workflow, not to this action.
+  - id: recordSolicitation
+    target_type: Solicitation
+    status: implemented
+    slice: S5
+    input_schema:
+      type: object
+      required: [title, issuer, source_document_reference, source_document_digest, response_deadline, requirements]
+    validation_rules:
+      - Records the first revision in state open with its source document reference, digest and deadlines.
+      - Stores every requirement as a ComplianceRequirement row of that revision.
+    permission:
+      id: agency_proposal.coordinate
+      kind: drupal_permission
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
+    reduces_access: false
+  - id: amendSolicitation
+    target_type: Solicitation
+    status: implemented
+    slice: S5
+    input_schema:
+      type: object
+      required: [solicitation_uuid, base_revision_id, source_document_reference, source_document_digest, response_deadline, requirements]
+    validation_rules:
+      - The base revision is the current revision; otherwise the amendment is stale.
+      - The amendment carries a new source document digest and its deadlines. A declined solicitation is not amended.
+      - Stores the full requirement set as new rows on the new revision; earlier rows are kept.
+    permission:
+      id: agency_proposal.coordinate
+      kind: drupal_permission
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
+    reduces_access: false
+  - id: draftResponse
+    target_type: ProposalResponse
+    status: implemented
+    slice: S5
+    input_schema:
+      type: object
+      required: [solicitation_uuid, solicitation_revision_id, content_reference, coverage]
+    validation_rules:
+      - The draft pins the solicitation's current amendment revision, and coverage names only that revision's requirements.
+      - A revision of an existing draft names its current revision as base; a submitted response is frozen.
+      - The first draft records the principal as author.
+    permission:
+      id: agency_proposal.coordinate
+      kind: drupal_permission
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
+    reduces_access: false
   - id: decideBid
     target_type: Solicitation
-    status: proposed
+    status: implemented
     slice: S5
     input_schema:
       type: object
@@ -4923,7 +5017,7 @@ actions:
     reduces_access: false
   - id: submitResponse
     target_type: ProposalSubmission
-    status: proposed
+    status: implemented
     slice: S5
     input_schema:
       type: object

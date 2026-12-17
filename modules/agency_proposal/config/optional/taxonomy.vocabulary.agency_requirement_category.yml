@@ -1,0 +1,11 @@
+langcode: en
+status: true
+dependencies:
+  enforced:
+    module:
+      - agency_proposal
+name: 'Proposal requirement category'
+vid: agency_requirement_category
+description: 'Host-defined categories for solicitation compliance requirements. The package ships no terms.'
+weight: 0
+new_revision: false

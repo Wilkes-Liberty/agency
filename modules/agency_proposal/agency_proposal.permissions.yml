@@ -1,0 +1,8 @@
+coordinate agency proposals:
+  title: 'Coordinate agency proposals'
+  description: 'Explicit grant. Records and amends solicitations, decides bids and drafts responses. Does not grant approval or submission.'
+  restrict access: true
+approve agency proposals:
+  title: 'Approve and submit agency proposal responses'
+  description: 'Explicit grant for reviewers. Approves and records the submission of a response someone else authored.'
+  restrict access: true
