@@ -8,7 +8,6 @@ use Drupal\agency_roster\Access\DenyAccess;
 use Drupal\agency_roster\Entity\RosterParticipation;
 use Drupal\agency_roster\RosterActions;
 use Drupal\agency_roster\RosterAuthority;
-use Drupal\agency_roster\RosterOutbox;
 use Drupal\agency_roster\RosterReads;
 use Drupal\agency_roster\Storage\ParticipationStorage;
 use PHPUnit\Framework\Attributes\Group;
@@ -95,7 +94,6 @@ final class RosterSeparationTest extends RosterKernelTestBase {
       ParticipationStorage::class,
       RosterActions::class,
       RosterAuthority::class,
-      RosterOutbox::class,
       RosterReads::class,
     ];
     foreach ($classes as $class) {

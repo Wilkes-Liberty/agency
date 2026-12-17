@@ -4403,7 +4403,7 @@ actions:
       - Amount is required and marked financial.
       - The principal records expenses only for their own assignment.
     permission:
-      id: agency_expense.record
+      id: record agency expenses
       kind: entitled_principal
       notes: Local expense permission held by an entitled principal for their own records. Replaces the borrowed agency_engagement.coordinate permission.
     approval_rule: null
@@ -4431,7 +4431,7 @@ actions:
     validation_rules:
       - Only a drafted expense owned by the acting principal is submitted.
     permission:
-      id: agency_expense.record
+      id: record agency expenses
       kind: entitled_principal
       notes: Own records only.
     approval_rule: null
@@ -4450,6 +4450,35 @@ actions:
         statement: The expense names an accepted, current assignment of the acting principal.
         over: [expense_assignment, assignment_person]
         denial_reason: no_active_assignment
+  - id: attachAssignment
+    target_type: Expense
+    status: implemented
+    slice: S5
+    input_schema:
+      type: object
+    validation_rules:
+      - Only a drafted expense owned by the acting principal, with no assignment yet, gains one. Its state does not change.
+      - An attached assignment is never replaced.
+    permission:
+      id: record agency expenses
+      kind: entitled_principal
+      notes: Own records only. For expenses recorded before an assignment was required.
+    approval_rule: null
+    evidence:
+      emitted: true
+      when: Co-transactional outbox insert on the local write; replay emits no duplicate event.
+      fields: [event_id, entity_type, entity_uuid, revision_id, operation, actor_hash, state, effective_at]
+      forbidden: [amount, currency, receipt, contact, note, token, credential, file, guessed_identifier]
+    idempotency_key:
+      required: true
+      pattern: '^[A-Za-z0-9_.:-]{8,128}$'
+      fingerprint: SHA-256 of the canonical input after authorization.
+    reduces_access: false
+    submission_criteria:
+      - id: owner_holds_assignment
+        statement: The acting principal owns the expense and holds the named assignment as an accepted, current assignment.
+        over: [expense_assignment, assignment_person, input]
+        denial_reason: no_active_assignment
   - id: approveExpense
     target_type: Expense
     status: implemented
@@ -4460,7 +4489,7 @@ actions:
       - Only a submitted expense is approved.
       - Approval is not reimbursement and moves no money.
     permission:
-      id: agency_expense.review
+      id: review agency expenses
       kind: drupal_permission
     approval_rule: null
     evidence:
@@ -4492,7 +4521,7 @@ actions:
       - Only a submitted expense is rejected.
       - A rejection requires a reason.
     permission:
-      id: agency_expense.review
+      id: review agency expenses
       kind: drupal_permission
     approval_rule: null
     evidence:
@@ -4524,7 +4553,7 @@ actions:
       - Only an approved expense is sent for reimbursement.
       - The request hands off to the payment engine. Only the engine's normalized outcome marks the expense reimbursed.
     permission:
-      id: agency_expense.review
+      id: review agency expenses
       kind: drupal_permission
     approval_rule: null
     evidence:
@@ -4754,7 +4783,7 @@ actions:
       - The hold names one offer and exactly one engagement or opportunity, a quantity in hours, a reason and an expiry.
       - A hold is not an assignment.
     permission:
-      id: agency_availability.coordinate
+      id: coordinate agency availability holds
       kind: drupal_permission
     approval_rule: null
     evidence:
@@ -4785,7 +4814,7 @@ actions:
     validation_rules:
       - Releases a placed hold. A hold on a withdrawn or stale offer can still be released.
     permission:
-      id: agency_availability.coordinate
+      id: coordinate agency availability holds
       kind: drupal_permission
     approval_rule: null
     evidence:
@@ -4828,7 +4857,7 @@ actions:
       - Names the person, an accountable owner and the effective date.
       - Joining grants no access.
     permission:
-      id: agency_roster.coordinate
+      id: coordinate agency roster
       kind: drupal_permission
     approval_rule: null
     evidence:
@@ -4860,7 +4889,7 @@ actions:
     validation_rules:
       - Pause appends a revision and changes no access.
     permission:
-      id: agency_roster.coordinate
+      id: coordinate agency roster
       kind: drupal_permission
     approval_rule: null
     evidence:
@@ -4887,7 +4916,7 @@ actions:
     validation_rules:
       - Resume appends a revision and changes no access.
     permission:
-      id: agency_roster.coordinate
+      id: coordinate agency roster
       kind: drupal_permission
     approval_rule: null
     evidence:
@@ -4915,7 +4944,7 @@ actions:
       - Departure appends a terminal revision and hands off to personnel offboarding.
       - Open obligations such as time, expenses and assignments stay open with their owners.
     permission:
-      id: agency_roster.coordinate
+      id: coordinate agency roster
       kind: drupal_permission
     approval_rule: null
     evidence:
@@ -4940,7 +4969,7 @@ actions:
       - Records the first revision in state open with its source document reference, digest and deadlines.
       - Stores every requirement as a ComplianceRequirement row of that revision.
     permission:
-      id: agency_proposal.coordinate
+      id: coordinate agency proposals
       kind: drupal_permission
     approval_rule: null
     evidence:
@@ -4965,7 +4994,7 @@ actions:
       - The amendment carries a new source document digest and its deadlines. A declined solicitation is not amended.
       - Stores the full requirement set as new rows on the new revision; earlier rows are kept.
     permission:
-      id: agency_proposal.coordinate
+      id: coordinate agency proposals
       kind: drupal_permission
     approval_rule: null
     evidence:
@@ -4990,7 +5019,7 @@ actions:
       - A revision of an existing draft names its current revision as base; a submitted response is frozen.
       - The first draft records the principal as author.
     permission:
-      id: agency_proposal.coordinate
+      id: coordinate agency proposals
       kind: drupal_permission
     approval_rule: null
     evidence:
@@ -5016,7 +5045,7 @@ actions:
       - The decision is pursue or decline and always carries a recorded reason.
       - The decision names the solicitation revision it was made on.
     permission:
-      id: agency_proposal.coordinate
+      id: coordinate agency proposals
       kind: drupal_permission
     approval_rule: null
     evidence:
@@ -5040,7 +5069,7 @@ actions:
       - An optional delivery time from the receipt is stored beside the recorded time and may not be later than it.
       - The response revision is frozen by the submission.
     permission:
-      id: agency_proposal.approve
+      id: approve agency proposals
       kind: drupal_permission
     approval_rule: null
     evidence:

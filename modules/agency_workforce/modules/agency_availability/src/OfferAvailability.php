@@ -4,9 +4,10 @@ declare(strict_types=1);
 
 namespace Drupal\agency_availability;
 
+use Drupal\agency\Evidence\MinimizedOutbox;
+use Drupal\agency\Identity\PersonBindingInterface;
 use Drupal\agency_availability\Entity\Availability;
 use Drupal\agency_availability\Exception\AvailabilityRefusal;
-use Drupal\agency_staff\Entity\InternalRecord;
 use Drupal\agency_staff\Identity\IdentityProviderInterface;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Database\Connection;
@@ -30,7 +31,8 @@ final class OfferAvailability {
     Connection $database,
     private readonly EntityTypeManagerInterface $entities,
     private readonly IdentityProviderInterface $identity,
-    private readonly AvailabilityOutbox $outbox,
+    private readonly PersonBindingInterface $people,
+    private readonly MinimizedOutbox $outbox,
     private readonly TimeInterface $time,
   ) {
     $this->ledger = new IntentLedger($database);
@@ -128,25 +130,8 @@ final class OfferAvailability {
     if ($principal === NULL) {
       throw new AvailabilityRefusal('identity_unavailable');
     }
-    if (!$principal->active) {
-      throw new AvailabilityRefusal('forbidden');
-    }
-    $storage = $this->entities->getStorage('agency_principal');
-    $storage->resetCache();
-    $bindings = $storage->loadByProperties([
-      'principal_key' => $principal->key(),
-    ]);
-    $binding = $bindings ? reset($bindings) : NULL;
-    if (!$binding instanceof InternalRecord
-      || $binding->scalar('status') !== 'active'
-      || $binding->scalar('issuer') !== $principal->issuer
-      || $binding->scalar('subject') !== $principal->subject) {
-      throw new AvailabilityRefusal('forbidden');
-    }
-    $person = $binding->scalar('person_uuid');
-    if ($person === ''
-      || !$this->entities->getStorage('agency_person')
-        ->loadByProperties(['uuid' => $person])) {
+    $person = $this->people->currentPerson();
+    if ($person === NULL) {
       throw new AvailabilityRefusal('forbidden');
     }
     return [$person, hash('sha256', 'participant:' . $principal->key())];
@@ -220,7 +205,7 @@ final class OfferAvailability {
     string $intent,
     string $hash,
   ): array {
-    $event = $this->outbox->recordRequired($operation, (string) $offer->uuid(), $actor);
+    $event = $this->outbox->recordRequired('agency_availability', (string) $offer->uuid(), NULL, $operation, $actor, $offer->scalar('status'));
     $receipt = [
       'id' => $event,
       'entity_id' => $offer->uuid(),

@@ -39,7 +39,7 @@ permission is borrowed.
   ruled on and an effective date. Append-only.
 - Actions: `submitCredential` and `renewCredential` (entitled principal,
   own records); `verifyCredential` and `rejectCredential` (local
-  permission `agency_credential.verify`, a verifier who is not the
+  permission `verify agency credentials`, a verifier who is not the
   submitter, and an evidence digest that matches the current claim);
   `expireCredential` (maintenance).
 - Verification is not readiness and not access. A clearance is recorded
@@ -55,7 +55,7 @@ permission is borrowed.
   expiry.
 - Actions: `offerAvailability` and `withdrawAvailability` (entitled
   principal); `placeHold` and `releaseHold` (local permission
-  `agency_availability.coordinate`). A hold is placed only on a current,
+  `coordinate agency availability holds`). A hold is placed only on a current,
   not-withdrawn offer.
 - A stale offer reads as unknown. Conflicts are shown in a read
   projection and never resolved automatically. A hold is not an
@@ -81,10 +81,10 @@ Roster type; a roster is a read over participation records.
 
 - `recordExpense` no longer borrows the engagement coordination
   permission. `recordExpense` and the new `submitExpense` use
-  `agency_expense.record`: an entitled principal acting on their own
+  `record agency expenses`: an entitled principal acting on their own
   records, with an active assignment.
 - `approveExpense`, `rejectExpense` and `requestReimbursement` use
-  `agency_expense.review`. The reviewer is not the submitter and reviews
+  `review agency expenses`. The reviewer is not the submitter and reviews
   the engagement the expense belongs to. Reimbursement can be requested
   only for an approved expense.
 - Approved is not reimbursed. Only the payment engine's normalized

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\agency_credential\Kernel;
 
-use Drupal\agency_credential\UnavailableCredentialPrincipal;
+use Drupal\agency\Identity\UnavailablePersonBinding;
 use Drupal\field\Entity\FieldConfig;
 use Drupal\taxonomy\Entity\Vocabulary;
 use PHPUnit\Framework\Attributes\Group;
@@ -76,11 +76,11 @@ final class CredentialInstallTest extends CredentialKernelTestBase {
   }
 
   /**
-   * The default principal port refuses every account.
+   * The shared person binding default refuses every principal.
    */
   public function testDefaultPrincipalPortRefuses(): void {
-    $port = new UnavailableCredentialPrincipal();
-    $this->assertNull($port->personFor($this->participant));
+    $port = new UnavailablePersonBinding();
+    $this->assertNull($port->currentPerson());
   }
 
   /**

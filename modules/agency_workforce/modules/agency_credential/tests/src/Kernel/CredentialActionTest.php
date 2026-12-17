@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\Tests\agency_credential\Kernel;
 
 use Drupal\agency_credential\Entity\Credential;
+use Drupal\Core\Database\Database;
 use Drupal\Core\Entity\RevisionableStorageInterface;
 use Drupal\Core\Session\AnonymousUserSession;
 use Drupal\taxonomy\Entity\Term;
@@ -454,6 +455,71 @@ final class CredentialActionTest extends CredentialKernelTestBase {
     $commands->verifyCredential($id, $ruling, 'reject-then-verify');
     $this->assertSame('verified', $reads->currentVerification(self::PERSON, $this->kind)['state']);
     $this->assertSame(2, $this->rowCount('agency_credential_verification'));
+  }
+
+  /**
+   * A locked read sees a rejection another connection committed meanwhile.
+   *
+   * Failure mode: assignment acceptance reads a verified credential from a
+   * snapshot taken earlier in its transaction and accepts, although a
+   * rejection had already committed. Outside a transaction the locked read
+   * is refused. The concurrent case runs on MySQL and PostgreSQL; on MySQL
+   * it also proves the plain read would have missed the rejection.
+   */
+  public function testLockedReadSeesCommittedRejection(): void {
+    $commands = $this->container->get('agency_credential.commands');
+    $reads = $this->container->get('agency_credential.reads');
+    $claim = $commands->submitCredential($this->claim(), 'locked-submit');
+    $id = $claim['receipt']['credential_id'];
+    $this->actAs($this->verifier);
+    $ruling = $this->ruling(hash('sha256', 'evidence-v1'));
+    $commands->verifyCredential($id, $ruling, 'locked-verify');
+    try {
+      $reads->currentVerification(self::PERSON, $this->kind, TRUE);
+      $this->fail('A locked read outside a transaction must be refused.');
+    }
+    catch (\LogicException) {
+    }
+    $db = $this->container->get('database');
+    $transaction = $db->startTransaction();
+    $this->assertSame('verified', $reads->currentVerification(self::PERSON, $this->kind, TRUE)['state']);
+    unset($transaction);
+    // A second connection needs a server database. SQLite lanes stop here.
+    if (!in_array($db->driver(), ['mysql', 'pgsql'], TRUE)) {
+      return;
+    }
+    $snapshot = $db->driver() === 'mysql';
+    if ($snapshot) {
+      $db->query('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    }
+    Database::addConnectionInfo('credential_reject_race', 'default', $db->getConnectionOptions());
+    $other = Database::getConnection('default', 'credential_reject_race');
+    $transaction = $db->startTransaction();
+    try {
+      // The caller's snapshot is taken while the claim reads verified.
+      $this->assertSame('verified', $reads->currentVerification(self::PERSON, $this->kind)['state']);
+      $other->insert('agency_credential_verification')->fields([
+        'uuid' => '00000000-0000-4000-8000-0000000000d9',
+        'credential_uuid' => $id,
+        'decision' => 'rejected',
+        'source' => 'issuer_registry',
+        'verifier_uid' => $this->verifier->id(),
+        'scope' => 'Example region',
+        'evidence_digest' => hash('sha256', 'evidence-v1'),
+        'effective_at' => $this->now(),
+        'created' => $this->now(),
+      ])->execute();
+      if ($snapshot) {
+        // Repeatable read keeps the earlier snapshot for a plain read.
+        $this->assertSame('verified', $reads->currentVerification(self::PERSON, $this->kind)['state']);
+      }
+      $this->assertSame('rejected', $reads->currentVerification(self::PERSON, $this->kind, TRUE)['state']);
+    }
+    finally {
+      unset($transaction);
+      Database::closeConnection('default', 'credential_reject_race');
+      Database::removeConnection('credential_reject_race');
+    }
   }
 
   /**

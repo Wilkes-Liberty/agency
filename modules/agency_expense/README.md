@@ -41,10 +41,12 @@ in that vocabulary; any other term is refused.
 
 ## Grants
 
-| Permission | Ontology id | Actions |
-| --- | --- | --- |
-| `record agency expenses` | `agency_expense.record` | `recordExpense`, `submitExpense` on the holder's own expenses |
-| `review agency expenses` | `agency_expense.review` | `approveExpense`, `rejectExpense`, `requestReimbursement` |
+| Permission | Actions |
+| --- | --- |
+| `record agency expenses` | `recordExpense`, `submitExpense` and `attachAssignment` on the holder's own expenses |
+| `review agency expenses` | `approveExpense`, `rejectExpense`, `requestReimbursement` |
+
+The ontology uses the same permission names.
 
 Both are explicit grants on a fresh, active, non-anonymous account. User 1
 does not satisfy them through the administrator shortcut. Neither grants
@@ -57,16 +59,23 @@ Criteria are checked inside the action's transaction, before the write.
 | Criterion | Actions | Refusal |
 | --- | --- | --- |
 | `active_assignment_exists` | record, submit | `no_active_assignment` |
+| `owner_holds_assignment` | attach | `no_active_assignment` |
 | `approver_is_not_submitter` | approve, reject, request | `self_review_denied` |
 | `approver_reviews_engagement` | approve, reject, request | `not_engagement_reviewer` |
 
 Assignment and engagement review answers come from the
 `agency_expense.assignment_authority` service
-(`ExpenseAssignmentAuthorityInterface`). The default implementation
-answers no to every question, so every criterion refuses until an
-installation supplies an adapter that reads its assignment and engagement
-reviewer records. The adapter is called inside the expense transaction
-and must not write or commit.
+(`ExpenseAssignmentAuthorityInterface`). The shipped adapter,
+`EngagementAssignmentAuthority`, resolves the acting account's person
+through the shared `agency.person_binding` port and asks
+`agency_engagement.assignment_authority`
+(`Drupal\agency\Assignment\AssignmentAuthorityInterface` in the base
+module). Those reads run inside the expense transaction with locking
+reads, so a reviewer assignment revoked by a transaction that has already
+committed is seen, and one revoked later is ordered after the expense
+write. Only accepted assignments on active engagements count. Without
+`agency_engagement`, or without a person binding, every answer is no and
+the criteria refuse. An installation can still replace the service.
 
 ## Actions
 
@@ -78,10 +87,16 @@ refused with `conflict`.
 | Action | From | To | Extra input |
 | --- | --- | --- | --- |
 | `recordExpense` | none | `drafted` | `amount`, `assignment_uuid`, optional `category_uuid` |
+| `attachAssignment` | `drafted` | `drafted` | `assignment_uuid` |
 | `submitExpense` | `drafted` | `submitted` | optional `receipt_reference` |
 | `approveExpense` | `submitted` | `approved` | none |
 | `rejectExpense` | `submitted` | `rejected` | `reason` |
 | `requestReimbursement` | `approved` | `reimbursement_requested` | none |
+
+`attachAssignment` is for an expense recorded before an assignment was
+required. Only the owner may call it, only while the expense is `drafted`
+and has no assignment, and only for an assignment the owner holds. An
+attached assignment is never replaced (`conflict`).
 
 Deny paths are checked first: a caller-supplied `tenant`, unknown fields,
 a passed deadline, a malformed key, a missing grant, invalid input. The
@@ -136,9 +151,9 @@ assignment cannot be submitted until they name one.
 | --- | --- | --- | --- | --- |
 | Expenses | Agency | none | none | none |
 
-No host wiring ships in this package. The assignment authority adapter and
-the payment-engine adapter are installation configuration, not a second
-authority.
+The engagement assignment adapter ships and is the default. The person
+binding behind it and the payment-engine adapter are installation
+configuration, not a second authority.
 
 ## Capability planning
 

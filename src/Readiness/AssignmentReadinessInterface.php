@@ -31,4 +31,23 @@ interface AssignmentReadinessInterface {
    */
   public function readinessFor(string $personUuid, FieldableEntityInterface $assignment): array;
 
+  /**
+   * Same answer as readinessFor(), with the records it reads locked.
+   *
+   * Called inside the caller's transaction, such as assignment acceptance.
+   * The implementation reads the latest committed records with locking
+   * reads and holds those locks until the caller's transaction ends, so a
+   * decision that commits concurrently is either seen or ordered after
+   * the caller. Throws \LogicException outside a transaction.
+   *
+   * @param string $personUuid
+   *   The person record UUID.
+   * @param \Drupal\Core\Entity\FieldableEntityInterface $assignment
+   *   The assignment record.
+   *
+   * @return array{ready: bool, reasons: list<array{requirement: string, kind: int, state: string}>}
+   *   As readinessFor().
+   */
+  public function lockedReadinessFor(string $personUuid, FieldableEntityInterface $assignment): array;
+
 }

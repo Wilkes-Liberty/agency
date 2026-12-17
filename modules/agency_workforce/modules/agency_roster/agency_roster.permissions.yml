@@ -1,4 +1,4 @@
-agency_roster.coordinate:
+coordinate agency roster:
   title: 'Coordinate roster participation'
   description: 'Explicit grant to join, pause, resume and depart roster participation and to read the active roster. Does not grant access, assignment or entitlement.'
   restrict access: true

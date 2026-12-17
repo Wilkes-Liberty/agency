@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Drupal\agency_credential;
 
+use Drupal\agency\Evidence\MinimizedOutbox;
+use Drupal\agency\Identity\PersonBindingInterface;
 use Drupal\agency_credential\Entity\Credential;
 use Drupal\agency_credential\Entity\CredentialVerification;
 use Drupal\agency_credential\Exception\CredentialRefusal;
@@ -88,8 +90,8 @@ final class CredentialCommands {
     private readonly EntityTypeManagerInterface $entities,
     private readonly AccountProxyInterface $currentUser,
     private readonly ExplicitPermissionChecker $permissions,
-    private readonly CredentialPrincipalInterface $principal,
-    private readonly CredentialOutbox $outbox,
+    private readonly PersonBindingInterface $principal,
+    private readonly MinimizedOutbox $outbox,
     private readonly TimeInterface $time,
     private readonly TransactionCommitter $committer,
   ) {}
@@ -125,7 +127,7 @@ final class CredentialCommands {
     $this->assertEvidenceForm($claim['kind'], $claim);
     return $this->run('submitCredential', $account, '', $key, $claim,
       function () use ($claim, $account): array {
-        $head = $this->headId($claim['person_uuid'], $claim['kind']);
+        $head = CredentialReads::headId($claim['person_uuid'], $claim['kind']);
         if ($this->head($head) !== NULL) {
           throw new CredentialRefusal('conflict');
         }
@@ -308,7 +310,7 @@ final class CredentialCommands {
         }
         // Criterion verifier_is_not_submitter.
         if ($claim->integer('owner_uid') === (int) $account->id()
-          || $this->principal->personFor($account) === $claim->scalar('person_uuid')) {
+          || $this->principal->currentPerson() === $claim->scalar('person_uuid')) {
           throw new CredentialRefusal('self_verification_denied');
         }
         // Criterion evidence_digest_matches_current_claim.
@@ -331,10 +333,10 @@ final class CredentialCommands {
         }
         $record->save();
         $event = $this->outbox->recordRequired(
-          $operation,
           'agency_credential_verification',
           (string) $record->uuid(),
           NULL,
+          $operation,
           $this->actor($account),
           $decision,
         );
@@ -470,14 +472,14 @@ final class CredentialCommands {
   }
 
   /**
-   * Requires a fresh account bound to a person by the host principal port.
+   * Requires a fresh account bound to a person by the shared person binding.
    *
    * @return array{0: \Drupal\user\UserInterface, 1: string}
    *   The account and the person UUID it may act for.
    */
   private function entitledPrincipal(): array {
     $user = $this->freshAccount();
-    $person = $this->principal->personFor($user);
+    $person = $this->principal->currentPerson();
     if ($person === NULL || !Uuid::isValid($person)) {
       throw new CredentialRefusal('forbidden');
     }
@@ -707,13 +709,6 @@ final class CredentialCommands {
   }
 
   /**
-   * Fence key for one person and credential kind.
-   */
-  private function headId(string $person, int $kind): string {
-    return hash('sha256', json_encode([$person, $kind], JSON_THROW_ON_ERROR));
-  }
-
-  /**
    * Reads the fence row for a person and kind.
    *
    * @return array<string, mixed>|null
@@ -738,7 +733,7 @@ final class CredentialCommands {
     $updated = $this->database->update('agency_credential_head')
       ->fields(['credential_uuid' => $next])
       ->expression('version', 'version + 1')
-      ->condition('id', $this->headId(
+      ->condition('id', CredentialReads::headId(
         $current->scalar('person_uuid'),
         $current->integer('kind'),
       ))
@@ -764,10 +759,10 @@ final class CredentialCommands {
     $state = $claim->scalar('status');
     return [
       'event' => $this->outbox->recordRequired(
-        $operation,
         'agency_credential',
         (string) $claim->uuid(),
         $revision,
+        $operation,
         $this->actor($account),
         $state,
       ),

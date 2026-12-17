@@ -1,7 +1,7 @@
 services:
   agency_availability.outbox:
-    class: Drupal\agency_availability\AvailabilityOutbox
-    arguments: ['@database', '@audit_chain.logger', '@uuid', '@datetime.time']
+    class: Drupal\agency\Evidence\MinimizedOutbox
+    arguments: ['@database', '@?audit_chain.logger', '@uuid', '@datetime.time', 'agency_availability_outbox', 'agency_availability']
   agency_availability.coordinators:
     class: Drupal\agency_availability\CoordinatorAccess
     arguments:
@@ -15,6 +15,7 @@ services:
       - '@database'
       - '@entity_type.manager'
       - '@agency_staff.identity'
+      - '@agency.person_binding'
       - '@agency_availability.outbox'
       - '@datetime.time'
   agency_availability.holds:

@@ -255,6 +255,7 @@ final class ExpenseActionTest extends ExpenseKernelTestBase {
     $this->assertSame([
       '__construct',
       'approve',
+      'attachAssignment',
       'reject',
       'requestReimbursement',
       'submit',
@@ -654,6 +655,49 @@ final class ExpenseActionTest extends ExpenseKernelTestBase {
       $this->expense($expense->uuid())->get('status')->value,
     );
     $this->assertCount(1, $this->obligations()->pending());
+  }
+
+  /**
+   * An expense recorded before assignments were required can gain one.
+   *
+   * Failure modes: someone attaches another person's expense, attaches an
+   * assignment the owner does not hold, replaces an existing assignment,
+   * or attaches after the expense left drafted.
+   */
+  public function testAttachAssignmentToEarlierExpense(): void {
+    $legacy = $this->createExpense(['assignment_uuid' => NULL]);
+    $legacy->save();
+    $input = $this->target($legacy) + ['assignment_uuid' => self::ASSIGNMENT];
+
+    $other = $this->grantedUser('example-other-recorder', 'record agency expenses');
+    $this->grantFacts('active', $other, self::ASSIGNMENT);
+    $this->container->get('current_user')->setAccount($other);
+    $this->assertLifecycleRefusal('not_found', 'attachAssignment', $input, 'attach-other-key');
+    $this->container->get('current_user')->setAccount($this->reviewer());
+    $this->assertLifecycleRefusal('forbidden', 'attachAssignment', $input, 'attach-reviewer-key');
+
+    $this->container->get('current_user')->setAccount($this->coordinator);
+    $this->assertLifecycleRefusal('no_active_assignment', 'attachAssignment',
+      ['assignment_uuid' => self::OTHER_ASSIGNMENT] + $input, 'attach-unheld-key');
+    $this->assertLifecycleRefusal('conflict', 'attachAssignment',
+      ['revision_id' => (int) $legacy->getRevisionId() + 1] + $input, 'attach-stale-key');
+    $events = $this->outboxCount();
+    $this->assertSame([], array_filter([$this->expense($legacy->uuid())->get('assignment_uuid')->value]));
+
+    $attached = $this->lifecycle()->attachAssignment($input, 'attach-own-key');
+    $this->assertSame('drafted', $attached['receipt']['state']);
+    $this->assertSame($attached, $this->lifecycle()->attachAssignment($input, 'attach-own-key'));
+    $this->assertSame($events + 1, $this->outboxCount());
+    $expense = $this->expense($legacy->uuid());
+    $this->assertSame(self::ASSIGNMENT, $expense->get('assignment_uuid')->value);
+    $this->assertSame(['drafted', 'drafted'], $this->stateHistory($expense));
+
+    $this->assertLifecycleRefusal('conflict', 'attachAssignment',
+      ['revision_id' => (int) $expense->getRevisionId()] + $input, 'attach-again-key');
+    $submitted = $this->lifecycle()->submit($this->target($expense), 'submit-attached-key');
+    $this->assertSame('submitted', $submitted['receipt']['state']);
+    $after = $this->target($this->expense($legacy->uuid())) + ['assignment_uuid' => self::ASSIGNMENT];
+    $this->assertLifecycleRefusal('conflict', 'attachAssignment', $after, 'attach-submitted-key');
   }
 
   /**

@@ -4,14 +4,14 @@ declare(strict_types=1);
 
 namespace Drupal\agency_staff\Identity;
 
-use Drupal\agency\Correction\CorrectionSubjectInterface;
+use Drupal\agency\Identity\PersonBindingInterface;
 use Drupal\agency_staff\Storage\DomainStore;
 use Drupal\Component\Uuid\Uuid;
 
 /**
- * Resolves the fresh, exactly bound principal to its person for corrections.
+ * Resolves the fresh, exactly bound principal to an existing person.
  */
-final class BoundCorrectionSubject implements CorrectionSubjectInterface {
+final class BoundPersonBinding implements PersonBindingInterface {
 
   public function __construct(
     private readonly IdentityProviderInterface $identity,
@@ -33,7 +33,10 @@ final class BoundCorrectionSubject implements CorrectionSubjectInterface {
       return NULL;
     }
     $person = $binding->scalar('person_uuid');
-    return Uuid::isValid($person) ? $person : NULL;
+    if (!Uuid::isValid($person) || !$this->store->find('agency_person', ['uuid' => $person])) {
+      return NULL;
+    }
+    return $person;
   }
 
 }

@@ -18,10 +18,24 @@ up to 20 distinct published terms of the `agency_credential_kind`
 vocabulary, stored on the assignment's `required_credential_kinds`
 reference field. `acceptAssignment` evaluates the
 `participant_ready_for_assignment` criterion inside its transaction
-through `agency_workforce.readiness`. An unmet requirement refuses with
+through `agency_workforce.readiness` (`lockedReadinessFor()`), which
+locks the credential rows it reads until acceptance commits. An unmet
+requirement refuses with
 `AssignmentNotReady` and the reason `participant_not_ready`; nothing is
 written. Readiness is never stored. When `agency_workforce` is not
 installed, the criterion cannot report ready and acceptance is refused.
+
+## Assignment authority for other modules
+
+`agency_engagement.assignment_authority` implements
+`Drupal\agency\Assignment\AssignmentAuthorityInterface` from the base
+module. It answers, inside the caller's transaction and with locking
+reads, which person an assignment names, whether it is current (accepted
+on an active engagement) and whether a person holds an accepted reviewer
+assignment on the same engagement. Retained assignments read as not
+current because their custody proof needs the time environment. Expense
+uses it for `approver_reviews_engagement`. Outside a transaction it
+throws `LogicException`.
 
 `declineAssignment` moves the current offer to the terminal `declined`
 state for the participant it names, at the inspected revision. It follows

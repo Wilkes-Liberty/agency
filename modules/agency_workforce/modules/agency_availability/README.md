@@ -44,7 +44,7 @@ withdrawn offer.
 ## Coordinator actions
 
 `placeHold` and `releaseHold` require an explicit
-`agency_availability.coordinate` grant on a fresh, active account and a
+`coordinate agency availability holds` grant on a fresh, active account and a
 host identity port that attests a human coordinator. User 1 does not pass
 by the administrator shortcut. The package default identity port refuses.
 
@@ -78,8 +78,10 @@ a reused key is `invalid`.
 
 The record, the evidence row and the intent row commit together. If
 evidence cannot be stored, nothing is written. Evidence metadata is
-limited to event id, entity type, entity id, operation, actor hash, state
-and effective time. `AvailabilityOutbox::drain()` delivers rows through
+limited to the ontology's fields: event id, entity type, entity id,
+revision id (always null; these records have no revisions), operation,
+actor hash, state and effective time. The base `MinimizedOutbox` writes it,
+and its `drain()` on `agency_availability.outbox` delivers rows through
 Audit Chain after commit.
 
 ## Capacity read

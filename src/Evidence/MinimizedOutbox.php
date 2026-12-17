@@ -64,6 +64,9 @@ final class MinimizedOutbox {
    *   SHA-256 of the acting principal.
    * @param string $state
    *   The resulting state.
+   * @param int|null $effectiveAt
+   *   When the change took effect, if not now. Roster transitions record
+   *   their declared effective date.
    *
    * @return string
    *   The event UUID.
@@ -75,6 +78,7 @@ final class MinimizedOutbox {
     string $operation,
     string $actorHash,
     string $state,
+    ?int $effectiveAt = NULL,
   ): string {
     if (!$this->database->inTransaction()) {
       throw new \LogicException('Evidence must share a domain transaction.');
@@ -87,7 +91,8 @@ final class MinimizedOutbox {
       || ($revisionId !== NULL && $revisionId < 1)
       || !preg_match('/^[a-z][A-Za-z]{1,63}$/', $operation)
       || !preg_match('/^[a-f0-9]{64}$/', $actorHash)
-      || !preg_match('/^[a-z_]{1,32}$/', $state)) {
+      || !preg_match('/^[a-z_]{1,32}$/', $state)
+      || ($effectiveAt !== NULL && $effectiveAt < 1)) {
       throw new \InvalidArgumentException('Invalid evidence metadata.');
     }
     $id = $this->uuid->generate();
@@ -100,7 +105,7 @@ final class MinimizedOutbox {
       'operation' => $operation,
       'actor_hash' => $actorHash,
       'state' => $state,
-      'effective_at' => $now,
+      'effective_at' => $effectiveAt ?? $now,
     ];
     if (array_keys($metadata) !== self::FIELDS) {
       throw new \InvalidArgumentException('Invalid evidence metadata.');
