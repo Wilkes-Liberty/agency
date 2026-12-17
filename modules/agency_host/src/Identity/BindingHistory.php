@@ -472,11 +472,15 @@ final class BindingHistory implements BindingHistoryInterface {
   }
 
   /**
-   * Prefers copied host tokens, then the former config object.
+   * Prefers copied host tokens, then the former config object while it exists.
+   *
+   * A host that keeps its issuer in a runtime override stores empty values.
+   * Once the former object is deleted, only the host object can apply.
    */
   private function tokenName(): string {
     $host = $this->activeConfig->read('agency_host.identity_tokens') ?: [];
-    if (($host['paladin_issuer'] ?? '') !== '' || ($host['issuer'] ?? '') !== '') {
+    if (($host['paladin_issuer'] ?? '') !== '' || ($host['issuer'] ?? '') !== ''
+      || !$this->activeConfig->exists('chronicle_agency.identity_tokens')) {
       return 'agency_host.identity_tokens';
     }
     return 'chronicle_agency.identity_tokens';
