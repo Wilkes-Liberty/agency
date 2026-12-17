@@ -16,16 +16,16 @@ exists in this 1.x stack:
 | Later expense states are not services | `ExpenseActionTest` |
 | No agreement write service | `AgreementAccessTest` |
 | Agreement stays a proposed S5 type | `OntologyContractTest` |
-| YAML has no later write actions | `SliceFiveTransitionTest` |
+| No YAML action marks an expense reimbursed | `SliceFiveTransitionTest` |
 | Credential, availability and roster modules are absent | `SliceFiveTransitionTest` |
 | Service YAML omits those writes | `SliceFiveTransitionTest` |
 | Routing, permissions, info, install and module PHP omit those ids | `SliceFiveTransitionTest` |
-| Roster has no object or action | `SliceFiveTransitionTest` |
+| Roster has no container type; roster actions target participation | `SliceFiveTransitionTest` |
 | Enabling campaign, expense, agreement and workforce does not enable those modules, types, tables or services | `SliceFiveUnregisteredRuntimeTest` |
 | Uninstalling campaign, expense or agreement leaves the other domains intact and those types unregistered | `SliceFiveUnregisteredRuntimeTest` |
 
-Credential, Availability and Roster stay unregistered. Placement
-questions remain in [S5_OPEN_QUESTIONS.md](S5_OPEN_QUESTIONS.md).
+Credential, Availability and Roster stay unregistered. Their proposed
+contracts are recorded in [S5_OPEN_QUESTIONS.md](S5_OPEN_QUESTIONS.md).
 
 ## Cuts
 

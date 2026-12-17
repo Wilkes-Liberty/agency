@@ -20,19 +20,18 @@ this change. They exercise that unreleased storage, not alpha7.
 
 ## Operator-blocked (not in this package)
 
-See [S5_OPEN_QUESTIONS.md](S5_OPEN_QUESTIONS.md). Do not register these
-until the operator picks a home:
+See [S5_OPEN_QUESTIONS.md](S5_OPEN_QUESTIONS.md). Homes and proposed
+contracts are decided; storage is not registered yet:
 
 | Capability | Ontology | Registered here |
 | --- | --- | --- |
-| Credential | proposed S5, `verifyCredential` proposed | no |
-| Availability | proposed S5, `offerAvailability` proposed | no |
-| Roster | no object type | no |
+| Credential | proposed S5 in `agency_credential`, claim plus append-only verification | no |
+| Availability | proposed S5 in `agency_availability`, offer plus hold | no |
+| Roster | proposed S5 participation record in `agency_roster`; no container type | no |
 
 alpha7 already has workforce invitation and deny-by-default staff
-storage. Parking credential or availability on `agency_workforce` would
-mix invitation recovery with Slice 5 writes. That is one of the open
-questions, not a silent choice.
+storage. Credential and availability use their own submodules so
+invitation recovery is not mixed with Slice 5 writes.
 
 ## Transfer tables
 
@@ -44,9 +43,9 @@ point and no switch-over:
 | Marketing campaigns | Agency | none | none | none |
 | Expenses | Agency | none | none | none |
 | Agreements | Agency | none | none | none |
-| Credentials | unresolved | none | none | none |
-| Availability | unresolved | none | none | none |
-| Roster | unresolved | none | none | none |
+| Credentials | Agency | none | none | none |
+| Availability | Agency | none | none | none |
+| Roster | Agency | none | none | none |
 
 Module READMEs already carry the campaign, expense and agreement rows.
 This document does not add a second authority.

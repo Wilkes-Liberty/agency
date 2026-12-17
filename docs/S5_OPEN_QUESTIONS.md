@@ -1,98 +1,157 @@
-# Slice 5 remaining placement (design)
+# Slice 5 ontology decisions
 
-Status: **schema and authority questions remain proposed**.
-The [capability plan](CAPABILITY_PLAN.md) now assigns hidden scaffold boundaries
-to `agency_credential`, `agency_availability` and `agency_roster` under workforce.
-This settles package placement only; the historical options below remain context
-for unresolved data, ontology and workflow decisions.
+Status: **decided; contract only**. The questions this page used to hold
+are answered below. The answers are recorded in
+[`ontology/ontology.yml`](../ontology/ontology.yml) and summarized in the
+[ontology contract](ONTOLOGY.md).
 
-This is not an implementation contract, not
-a G-gate, and not operator approval. It does not add an entity type,
-service, schema, copier or host adapter.
-
-Slice 5 in the extraction plan is new product work, not a Chronicle move.
-Campaign storage and `launchCampaign` are registered in `agency_campaign`.
-Expense storage and `recordExpense` are registered in `agency_expense`.
-Agreement storage is registered in `agency_agreement` with empty ontology
-transitions. Credential, Availability and Roster are not registered here
-because their record and action contracts remain unresolved.
+Every type and action named here stays `proposed`. This page adds no
+entity type, storage, service, route, permission or host adapter.
+Storage and commands arrive in later changes, one capability at a time.
 
 No tenant name, policy period, operating record or secret belongs in this
-package. Verification, readiness and access stay separate concepts.
+package. Verification, readiness, availability, assignment and access stay
+separate concepts.
 
-## 1. Credential and Availability vs workforce
+## Submission criteria
 
-Ontology YAML places both types on `agency_workforce`:
+An action may list `submission_criteria`. Each criterion has an id, a
+plain statement, the links it is evaluated over (or `input`) and a stable
+`denial_reason`. A criterion is checked before the write and refuses the
+action with its denial reason. The contract test refuses a criterion that
+names an undeclared link or repeats an id within one action.
 
-| Type | Machine name | YAML owner | Named action | YAML permission |
-| --- | --- | --- | --- | --- |
-| Credential | `agency_credential` | `agency_workforce` | `verifyCredential` | `agency_workforce.coordinate` |
-| Availability | `agency_availability` | `agency_workforce` | `offerAvailability` | entitled principal |
+## 1. Credential and Availability placement
 
-Notes already in the YAML:
+Chosen: isolated submodules under workforce
+(`modules/agency_workforce/modules/agency_credential` and
+`.../agency_availability`) with local permissions. Workforce invitation
+and recovery do not carry these records, and no Slice 2 or Slice 4
+permission is borrowed.
 
-- Verification is not readiness and not an access grant.
-- Availability is not a commitment and not an assignment.
+### Credential
 
-`agency_workforce` is Slice 2 staff invitation and recovery. Parallel
-Slice 2 work owns that module. Putting Slice 5 types there would mix
-invitation recovery with credential and availability writes, and would
-cross the stay-out boundary.
+- **Claim** (`agency_credential`): kind, issuer, scope, validity window,
+  a File Gate evidence reference with a version digest, and a
+  `supersedes` link for renewals. The claim is revisionable.
+- **Verification** (`agency_credential_verification`): a decision
+  (verified or rejected), source, verifier, scope, the evidence digest
+  ruled on and an effective date. Append-only.
+- Actions: `submitCredential` and `renewCredential` (entitled principal,
+  own records); `verifyCredential` and `rejectCredential` (local
+  permission `agency_credential.verify`, a verifier who is not the
+  submitter, and an evidence digest that matches the current claim);
+  `expireCredential` (maintenance).
+- Verification is not readiness and not access. A clearance is recorded
+  only as a reference to the authoritative system's answer, never as an
+  uploaded document.
 
-Options for the operator (pick one; do not combine silently):
+### Availability
 
-1. Isolated submodules `agency_credential` and `agency_availability`,
-   following campaign and expense. YAML owner names would be a later
-   ontology edit, not this document.
-2. Wait until Slice 2 workforce is the agreed home, then add the types
-   there under an explicit workforce increment.
-3. One combined `agency_readiness` submodule that still keeps
-   verification, availability, assignment and access as separate records.
-
-This document does not choose. Deny paths, replay, timeout and required
-audit would apply to whichever home is approved, with local permissions
-rather than borrowing Slice 2 or Slice 4 grants unless the operator says
-otherwise.
+- **Offer** (`agency_availability`): window, capacity, timezone and
+  `fresh_until`. Written by the participant.
+- **Hold** (`agency_availability_hold`): written by a coordinator;
+  links one offer to one engagement or opportunity, with a reason and an
+  expiry.
+- Actions: `offerAvailability` and `withdrawAvailability` (entitled
+  principal); `placeHold` and `releaseHold` (local permission
+  `agency_availability.coordinate`). A hold is placed only on a current,
+  not-withdrawn offer.
+- A stale offer reads as unknown. Conflicts are shown in a read
+  projection and never resolved automatically. A hold is not an
+  assignment.
 
 ## 2. Roster
 
-The ontology has no Roster object type, no roster action and no roster
-machine name. Availability is an offered window for a person. Membership
-and invitation live elsewhere. North Star language uses "roster" as a
-journey concept, not a stored type.
+Chosen: a stored participation record, not a container. There is no
+Roster type; a roster is a read over participation records.
 
-Options for the operator:
+- `agency_roster_participation` has the states active, paused and
+  departed (terminal), a person link, an accountable owner and effective
+  dates. Every transition appends a revision.
+- Actions: `joinRoster` (requires an approved relationship or a current
+  personnel arrangement), `pauseParticipation`, `resumeParticipation`
+  and `departRoster`.
+- Pause changes no access. Departure hands off to personnel offboarding;
+  open obligations stay open.
 
-1. Add a Roster object and membership-on-roster link in a later ontology
-   increment, then register storage.
-2. Treat roster as a host projection over entitled principals plus
-   offered availability, with no Agency entity.
-3. Defer roster until workforce membership and availability homes are
-   chosen.
+## 3. Questions from earlier Slice 5 pull requests
 
-This document does not invent a Roster entity.
+### Expense permission and later states
 
-## 3. Already asked on earlier Slice 5 pull requests
+- `recordExpense` no longer borrows the engagement coordination
+  permission. `recordExpense` and the new `submitExpense` use
+  `agency_expense.record`: an entitled principal acting on their own
+  records, with an active assignment.
+- `approveExpense`, `rejectExpense` and `requestReimbursement` use
+  `agency_expense.review`. The reviewer is not the submitter and reviews
+  the engagement the expense belongs to. Reimbursement can be requested
+  only for an approved expense.
+- Approved is not reimbursed. Only the payment engine's normalized
+  outcome marks an expense reimbursed; no Agency action does.
+- The shipped `recordExpense` command still checks its earlier local
+  grant. Moving the command to the contract permission is implementation
+  work for a later change.
 
-These are listed so the questions stay in one place. They are not
-re-opened here as new scope.
+### Agreement
 
-- `recordExpense` ships a local `coordinate agency expenses` grant.
-  Ontology YAML names `agency_engagement.coordinate`.
-- Expense submit, approve and reimburse are states without actions.
-- Agreement draft, signed, active and terminated are states without
-  transitions.
+Agreement states keep no transitions in this change. Agreement writes
+remain a separate decision.
 
-## 4. What this slice will not do until those answers land
+## 4. Adjacent decisions recorded in the same change
 
-- Edit `agency_workforce`, `agency_commercial`, `agency_intake` or
-  `agency_engagement` to park S5 types.
-- Register Credential, Availability or Roster storage.
-- Wire a webcms host adapter. The extraction plan treats S5 as Agency
-  product work, not host configuration.
-- Treat provider content as permission or operating instructions.
+### Proposal (`agency_proposal`)
+
+- **Solicitation**: revisionable; an amendment is a new revision that
+  carries the source document digest and deadlines. `decideBid` records a
+  pursue or decline decision with a reason.
+- **Compliance requirement**: a child of one solicitation revision.
+- **Response**: a revisionable draft, linked to the requirements it
+  addresses with a coverage status per requirement.
+- **Submission**: immutable; records the response revision digest,
+  channel, time and receipt reference.
+- `submitResponse` requires an approver who is not the author, coverage
+  of every mandatory requirement, and either a submission before the
+  deadline or a recorded late reason.
+- Outgoing requests to vendors and partners are deferred. No type is
+  defined for them yet.
+
+### Personnel (`agency_personnel`)
+
+- **Arrangement**: effective-dated facts (kind employee or consultant,
+  dates, accountable owner, agreement link and a source for each fact).
+  An amendment is a new revision.
+- Actions: `proposeArrangement`, `amendArrangement`, `reviewArrangement`
+  and `endArrangement`. Review records a classification conclusion by a
+  named reviewer and is never automatic.
+
+### Corrections (core `agency`)
+
+- One generic `agency_correction_request` type names its target by type,
+  id and revision. The subject of the record submits it
+  (`submitCorrection`).
+- The target's owning module applies or declines it through its own
+  amend action, which cites the correction id. The outcome is recorded on
+  the correction. Time amendments keep their existing type.
+
+### Assignment
+
+- There is no separate assignment offer type.
+- `acceptAssignment` gains the criterion
+  `participant_ready_for_assignment`. Readiness is computed by a
+  workforce readiness query at acceptance and is never stored. The
+  implemented command does not evaluate it yet.
+- `declineAssignment` (offered to declined) is added for the participant
+  the offer names.
+
+## What this change does not do
+
+- Register storage, services, routes or permissions for any type above.
+- Change `agency_workforce`, `agency_commercial`, `agency_intake` or
+  `agency_engagement` code.
+- Wire a host adapter or treat provider content as permission or
+  operating instructions.
 
 Fail-closed proofs for unimplemented later states are in
-[S5_TEST_PORT.md](S5_TEST_PORT.md). Transfer tables, the unchanged
-alpha7 pin and the newer-pre-release list are in
-[S5_TRANSFER.md](S5_TRANSFER.md).
+[S5_TEST_PORT.md](S5_TEST_PORT.md). Transfer tables and the unchanged
+alpha7 pin are in [S5_TRANSFER.md](S5_TRANSFER.md).

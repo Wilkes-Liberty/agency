@@ -131,20 +131,19 @@ final class SliceFiveTransitionTest extends TestCase {
   }
 
   /**
-   * Submit, approve and reimburse have no expense action.
+   * Approval is not reimbursement. No Agency action marks an expense paid.
+   *
+   * Only the payment engine's normalized outcome sets reimbursed.
    */
-  public function testExpenseLaterStatesHaveNoAction(): void {
+  public function testExpenseReimbursedHasNoAgencyAction(): void {
     $expense = $this->objects()['Expense'];
-    $actions = [];
     foreach ($expense['lifecycle']['transitions'] as $transition) {
-      $actions[] = $transition['action'];
+      $this->assertNotSame('reimbursed', $transition['to'], $transition['action']);
     }
-    $this->assertSame(['recordExpense'], $actions);
     $ids = $this->actionIds();
-    $this->assertContains('recordExpense', $ids);
-    $this->assertNotContains('submitExpense', $ids);
-    $this->assertNotContains('approveExpense', $ids);
+    $this->assertContains('requestReimbursement', $ids);
     $this->assertNotContains('reimburseExpense', $ids);
+    $this->assertNotContains('markExpenseReimbursed', $ids);
   }
 
   /**
@@ -285,11 +284,14 @@ final class SliceFiveTransitionTest extends TestCase {
   }
 
   /**
-   * Roster has no object type and no action id.
+   * Roster is not a stored container. Roster actions target participation.
    */
-  public function testRosterHasNoAction(): void {
-    foreach ($this->actionIds() as $id) {
-      $this->assertStringNotContainsStringIgnoringCase('roster', $id);
+  public function testRosterHasNoContainerType(): void {
+    $this->assertArrayNotHasKey('Roster', $this->objects());
+    foreach ($this->contract()['actions'] as $action) {
+      if (stripos($action['id'], 'roster') !== FALSE) {
+        $this->assertSame('RosterParticipation', $action['target_type'], $action['id']);
+      }
     }
   }
 

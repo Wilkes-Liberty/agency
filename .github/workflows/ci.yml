@@ -397,13 +397,13 @@ jobs:
             $required = [
               "testSliceFiveTypesRemainProposed",
               "testCampaignPauseAndCompleteHaveNoAction",
-              "testExpenseLaterStatesHaveNoAction",
+              "testExpenseReimbursedHasNoAgencyAction",
               "testAgreementHasEmptyTransitions",
               "testCredentialAndAvailabilityStayProposedActions",
               "testCredentialAvailabilityRosterModulesAreAbsent",
               "testPackageServicesOmitUnregisteredSliceFiveWrites",
               "testPackageSurfaceOmitsUnregisteredSliceFiveIds",
-              "testRosterHasNoAction",
+              "testRosterHasNoContainerType",
             ];
             if (array_diff($required, $executed)) { exit(1); }
           '

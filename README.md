@@ -82,8 +82,8 @@ coordinator grant. Amounts stay off the evidence metadata. See the
 denied by default. There is no named write action yet. See the
 [agreement module note](modules/agency_agreement/README.md).
 Credential, availability and roster now have hidden development scaffolds;
-their record and action contracts remain proposed. See
-[Slice 5 remaining placement](docs/S5_OPEN_QUESTIONS.md).
+their record and action contracts are decided and remain proposed. See
+[Slice 5 ontology decisions](docs/S5_OPEN_QUESTIONS.md).
 
 The alpha7 migration scope adds a value-based post-cutover writer with a durable
 operation journal, ordered replay for reviewed equal-layout copiers, and
