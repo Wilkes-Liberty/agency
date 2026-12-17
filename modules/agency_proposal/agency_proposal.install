@@ -125,3 +125,23 @@ function agency_proposal_schema(): array {
     ],
   ];
 }
+
+/**
+ * Adds the optional delivery time stored beside a submission.
+ *
+ * Sites that installed proposal before this field keep every submission.
+ * The new value stays empty until a receipt records one.
+ */
+function agency_proposal_update_11001(): string {
+  $manager = \Drupal::entityDefinitionUpdateManager();
+  if (!$manager->getFieldStorageDefinition('delivered_at', 'agency_proposal_submission')) {
+    $manager->installFieldStorageDefinition(
+      'delivered_at',
+      'agency_proposal_submission',
+      'agency_proposal',
+      \Drupal::service('entity_field.manager')
+        ->getFieldStorageDefinitions('agency_proposal_submission')['delivered_at'],
+    );
+  }
+  return 'Added the optional submission delivery time. Earlier submissions keep their recorded time.';
+}

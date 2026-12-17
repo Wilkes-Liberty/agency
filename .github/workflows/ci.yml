@@ -1711,6 +1711,7 @@ jobs:
             if ($skipped) { exit(1); }
             $required = [
               "testInstallRegistersTypesAndEmptyVocabularies",
+              "testUpdateAddsDeliveredAtAndKeepsSubmissions",
               "testEmptyModuleCanBeUninstalled",
               "testSchemaMatchesOntologyPropertiesAndMarkings",
               "testDefaultAccessDeniesEverything",

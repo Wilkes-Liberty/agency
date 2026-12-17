@@ -50,6 +50,41 @@ final class ProposalStorageTest extends ProposalKernelTestBase {
   }
 
   /**
+   * Upgrading adds the delivery time and keeps every submission.
+   *
+   * Failure mode: an upgraded site cannot record a delivery time because
+   * the column is missing, or the update drops earlier submissions.
+   */
+  public function testUpdateAddsDeliveredAtAndKeepsSubmissions(): void {
+    $storage = $this->container->get('entity_type.manager')->getStorage('agency_proposal_submission');
+    $submission = $storage->create([
+      'response_uuid' => '00000000-0000-4000-8000-000000000201',
+      'response_revision_id' => 1,
+      'response_digest' => hash('sha256', 'synthetic-upgrade'),
+      'channel' => $this->channel,
+      'submitted_at' => 1700000000,
+      'receipt_reference' => '00000000-0000-4000-8000-000000000202',
+    ]);
+    $submission->save();
+    $id = $submission->id();
+
+    $manager = $this->container->get('entity.definition_update_manager');
+    $manager->uninstallFieldStorageDefinition(
+      $manager->getFieldStorageDefinition('delivered_at', 'agency_proposal_submission'),
+    );
+    $this->container->get('module_handler')->loadInclude('agency_proposal', 'install');
+    agency_proposal_update_11001();
+    agency_proposal_update_11001();
+
+    $this->assertArrayNotHasKey('agency_proposal_submission', $manager->getChangeSummary());
+    $storage->resetCache();
+    $reloaded = $storage->load($id);
+    $this->assertNotNull($reloaded);
+    $this->assertSame(1700000000, (int) $reloaded->get('submitted_at')->value);
+    $this->assertNull($reloaded->get('delivered_at')->value);
+  }
+
+  /**
    * An empty install can be removed.
    */
   public function testEmptyModuleCanBeUninstalled(): void {
