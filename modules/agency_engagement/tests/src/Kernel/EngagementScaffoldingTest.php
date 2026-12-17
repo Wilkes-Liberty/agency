@@ -30,6 +30,7 @@ final class EngagementScaffoldingTest extends KernelTestBase {
   protected static $modules = [
     'system',
     'user',
+    'taxonomy',
     'agency',
     'agency_engagement',
   ];

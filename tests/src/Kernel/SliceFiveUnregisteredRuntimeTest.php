@@ -6,6 +6,7 @@ namespace Drupal\Tests\agency\Kernel;
 
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\agency_staff\Storage\DomainStore;
+use Drupal\agency\Readiness\AssignmentReadinessInterface;
 use Drupal\agency_workforce\WorkforceTypes;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -132,6 +133,9 @@ final class SliceFiveUnregisteredRuntimeTest extends KernelTestBase {
     $this->assertContains('agency_campaign.launch', $ids);
     $this->assertContains('agency_expense.record', $ids);
     $this->assertContains('agency_workforce.invitations', $ids);
+    // The readiness query builds without agency_credential; credential
+    // requirements then read unavailable instead of breaking the container.
+    $this->assertInstanceOf(AssignmentReadinessInterface::class, $this->container->get('agency_workforce.readiness'));
   }
 
   /**

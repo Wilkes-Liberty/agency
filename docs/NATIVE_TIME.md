@@ -21,6 +21,16 @@ order through the owned root transaction.
   explicitly verified Organization. A contributor or reviewer receives an offer
   and accepts it as the intended current Person. Legacy active flags cannot be
   converted into accepted offers without a qualified source contract.
+- An offer may list required credential kinds: published terms of the
+  `agency_credential_kind` vocabulary. Acceptance evaluates the
+  `participant_ready_for_assignment` criterion inside its transaction through
+  the workforce readiness query, and refuses with `participant_not_ready` when
+  any requirement is unmet. Readiness is computed at acceptance and never
+  stored, so an offer made while the person was ready is refused if a
+  credential has since expired, been rejected or had its evidence replaced.
+  Without the workforce readiness query, acceptance is refused.
+- The intended current Person may decline an offer at its inspected revision.
+  `declined` is terminal and creates no time; the offer revision is retained.
 - A coordinator changes commercial terms at the inspected engagement revision.
   The billable default applies to a new entry unless it supplies an explicit
   value. Timer completion uses the current engagement default. Only `open`

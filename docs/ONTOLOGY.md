@@ -69,9 +69,12 @@ contract only, with no storage or commands:
 | Corrections | `agency` | One generic CorrectionRequest |
 
 Outgoing requests to vendors and partners are deferred; no type is
-defined for them. Assignment gains a proposed `declineAssignment` action and a proposed
-readiness criterion on `acceptAssignment`. The choices and their reasons
-are in [Slice 5 ontology decisions](S5_OPEN_QUESTIONS.md).
+defined for them. Assignment implements `declineAssignment` and the
+`participant_ready_for_assignment` criterion on `acceptAssignment`. An
+assignment lists its required credential kinds as references to the
+`agency_credential_kind` vocabulary; the workforce readiness query reads
+them at acceptance. The choices and their reasons are in
+[Slice 5 ontology decisions](S5_OPEN_QUESTIONS.md).
 Organization, Membership, ProfileEvidence, StaffInvitation and
 StaffOnboard are proposed for slice 2 under `agency_workforce`.
 CareerPosting and Application storage is registered in
