@@ -1,0 +1,26 @@
+<?php
+
+/**
+ * @file
+ * Access-checked proposal queries return no rows.
+ */
+
+use Drupal\Core\Database\Query\AlterableInterface;
+use Drupal\Core\Database\Query\SelectInterface;
+
+/**
+ * Implements hook_query_alter().
+ */
+function agency_proposal_query_alter(AlterableInterface $query): void {
+  foreach ([
+    'agency_solicitation_access',
+    'agency_compliance_requirement_access',
+    'agency_proposal_response_access',
+    'agency_proposal_submission_access',
+  ] as $tag) {
+    if ($query->hasTag($tag) && $query instanceof SelectInterface) {
+      $query->where('1 = 0');
+      return;
+    }
+  }
+}

@@ -21,7 +21,7 @@ Where a fact is already specified for Discovery, that contract wins.
 
 | Status | Meaning |
 | --- | --- |
-| Implemented | Present in current storage and commands. Discovery types live in `agency_staff`. Posting and application storage live in `agency_recruiting`. Campaign storage and launch live in `agency_campaign`. Expense storage and its record, submit, approve, reject and reimbursement-request actions live in `agency_expense`. Agreement storage lives in `agency_agreement` with no write action. YAML status for Campaign and Agreement stays proposed. RosterParticipation and its four actions are implemented in `agency_roster`. Availability and AvailabilityHold, with their four actions, are implemented in `agency_availability`. Credential claims, verification decisions and their five actions are implemented in `agency_credential`. |
+| Implemented | Present in current storage and commands. Discovery types live in `agency_staff`. Posting and application storage live in `agency_recruiting`. Campaign storage and launch live in `agency_campaign`. Expense storage and its record, submit, approve, reject and reimbursement-request actions live in `agency_expense`. Agreement storage lives in `agency_agreement` with no write action. YAML status for Campaign and Agreement stays proposed. RosterParticipation and its four actions are implemented in `agency_roster`. Availability and AvailabilityHold, with their four actions, are implemented in `agency_availability`. Credential claims, verification decisions and their five actions are implemented in `agency_credential`. Proposal storage and its five actions are implemented in `agency_proposal`. |
 | Proposed | Design for a later slice. Not a route, command, copier or authority transfer. |
 
 Implemented object types are the five internal Discovery records
@@ -64,6 +64,12 @@ registers Arrangement storage and its propose, amend, review and end
 actions. The base `agency` module registers CorrectionRequest storage,
 `submitCorrection` and the owner-only outcome record that an owning
 module's amend action calls; see [Corrections](#corrections).
+
+The four proposal types, their four links and the actions
+`recordSolicitation`, `amendSolicitation`, `decideBid`, `draftResponse`
+and `submitResponse` are implemented in `agency_proposal`. Requirement
+categories and submission channels use the optional
+`agency_requirement_category` and `agency_submission_channel` vocabularies.
 
 The other Slice 5 types stay proposed in YAML. `agency_campaign` registers
 storage and its named action without flipping that status.

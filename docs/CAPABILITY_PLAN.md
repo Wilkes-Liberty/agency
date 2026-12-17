@@ -24,7 +24,7 @@ this plan or by installing the base module.
 | `agency_intake` | Qualified inquiries and durable delivery | Existing implementation; host delivery adapter required |
 | `agency_host` | Discovery identity, transport, console and custody | Existing implementation; host configuration required |
 | `agency_migrate` | Preservation, lineage, reconciliation and authority transfer | Existing framework; each source mapping requires qualification |
-| `agency_proposal` | RFP, RFI, RFQ and related response workflows; outgoing vendor/partner requests | Hidden experimental scaffold; no domain implementation |
+| `agency_proposal` | RFP, RFI, RFQ and related response workflows; outgoing vendor/partner requests | Solicitation, requirement, response and submission storage with five actions; outgoing requests deferred |
 | `agency_api` | Versioned business-command endpoints and authorized JSON projections. | Hidden experimental scaffold; no domain implementation |
 | `agency_mcp` | Governed agent tools grouped by the installed business capabilities. | Hidden experimental scaffold; no domain implementation |
 | `agency_crm` | Relationship and sales workflows over existing commercial records. | Hidden experimental scaffold; no domain implementation |

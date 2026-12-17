@@ -111,15 +111,13 @@ final class OntologyContractTest extends TestCase {
    * Availability and AvailabilityHold are implemented by
    * agency_availability. Credential and CredentialVerification are
    * implemented by agency_credential. Expense is implemented by
-   * agency_expense.
+   * agency_expense. Arrangement is implemented by agency_personnel and
+   * CorrectionRequest by agency. The proposal types are implemented by
+   * agency_proposal.
    */
   private const SLICE_FIVE_TYPES = [
     'Campaign',
     'Agreement',
-    'Solicitation',
-    'ComplianceRequirement',
-    'ProposalResponse',
-    'ProposalSubmission',
   ];
 
   /**
