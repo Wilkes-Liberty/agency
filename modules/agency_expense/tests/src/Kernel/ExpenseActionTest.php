@@ -357,12 +357,17 @@ final class ExpenseActionTest extends ExpenseKernelTestBase {
       'reimbursement_requested',
       'reimbursed',
     ], $this->stateHistory($expense));
-    $operations = $this->container->get('database')
+    $operations = [];
+    $rows = $this->container->get('database')
       ->select('agency_expense_outbox', 'o')
-      ->fields('o', ['operation'])
-      ->orderBy('recorded')
-      ->execute()
-      ->fetchCol();
+      ->fields('o', ['operation', 'metadata'])
+      ->execute();
+    foreach ($rows as $row) {
+      $metadata = json_decode($row->metadata, TRUE, 16, JSON_THROW_ON_ERROR);
+      $operations[$metadata['revision_id']] = $row->operation;
+    }
+    ksort($operations);
+    $operations = array_values($operations);
     $this->assertSame([
       'recordExpense',
       'submitExpense',
