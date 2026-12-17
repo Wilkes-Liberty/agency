@@ -1764,6 +1764,10 @@ jobs:
               "testDrainDeliversCommittedEvidenceOnce",
               "testCompetingHoldsAreSurfacedNotResolved",
               "testFreshnessAndExpiryAreComputed",
+              "testPersonReadListsOwnOffersInOrder",
+              "testCapacityReadRequiresCoordinator",
+              "testRequestEnvelopeDenials",
+              "testActionsDoNotCreateDiscoveryOrAccountRecords",
             ];
             echo "Executed availability boundaries: " . count(array_intersect($required, $executed)) . "\n";
             if (array_diff($required, $executed)) { exit(1); }
