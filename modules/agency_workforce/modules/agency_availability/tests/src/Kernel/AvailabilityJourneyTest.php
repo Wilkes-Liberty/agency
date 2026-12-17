@@ -50,10 +50,13 @@ final class AvailabilityJourneyTest extends AvailabilityKernelTestBase {
     foreach ($rows as $row) {
       $metadata = json_decode($row['metadata'], TRUE, 16, JSON_THROW_ON_ERROR);
       $operations[] = $metadata['operation'] . ':' . $metadata['state'];
+      // The ontology's evidence fields; these records have no revisions.
+      $this->assertNull($metadata['revision_id']);
       $this->assertSame([
         'event_id',
         'entity_type',
         'entity_uuid',
+        'revision_id',
         'operation',
         'actor_hash',
         'state',

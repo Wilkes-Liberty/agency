@@ -6,6 +6,7 @@ namespace Drupal\agency\Correction;
 
 use Drupal\agency\Entity\CorrectionRequest;
 use Drupal\agency\Evidence\MinimizedOutbox;
+use Drupal\agency\Identity\PersonBindingInterface;
 use Drupal\agency\Storage\TransactionScope;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Component\Uuid\Uuid;
@@ -34,7 +35,7 @@ final class CorrectionRequests {
    *   The database.
    * @param \Drupal\Core\Entity\EntityTypeManagerInterface $entities
    *   The entity type manager.
-   * @param \Drupal\agency\Correction\CorrectionSubjectInterface $subject
+   * @param \Drupal\agency\Identity\PersonBindingInterface $subject
    *   Resolves the acting entitled principal.
    * @param \Drupal\agency\Evidence\MinimizedOutbox $outbox
    *   Correction evidence outbox.
@@ -46,7 +47,7 @@ final class CorrectionRequests {
   public function __construct(
     private readonly Connection $database,
     private readonly EntityTypeManagerInterface $entities,
-    private readonly CorrectionSubjectInterface $subject,
+    private readonly PersonBindingInterface $subject,
     private readonly MinimizedOutbox $outbox,
     private readonly TimeInterface $time,
     iterable $targets,

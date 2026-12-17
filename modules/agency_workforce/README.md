@@ -71,7 +71,10 @@ and states only, never issuers, scopes or evidence references.
 
 The contract is `Drupal\agency\Readiness\AssignmentReadinessInterface`
 in the base module, so `agency_engagement` evaluates it at acceptance
-without depending on this module.
+without depending on this module. Acceptance calls
+`lockedReadinessFor()`, which computes the same answer with the
+credential rows it reads locked until the acceptance transaction ends, so
+a rejection that commits concurrently cannot slip through.
 
 ## Invitation digest custody
 

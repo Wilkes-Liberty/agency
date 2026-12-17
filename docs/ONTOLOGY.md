@@ -208,6 +208,12 @@ Participant actions authorize an entitled exact issuer/subject pair. They
 do not use a Drupal permission name. Coordinator actions require the
 listed Drupal permission, host eligibility and, except recovery, assignment.
 
+Implemented Slice 5 actions name the exact readable permission string the
+owning module defines, such as `coordinate agency roster` or
+`review agency expenses`. The roster and availability grants were renamed
+from `agency_roster.coordinate` and `agency_availability.coordinate`; a
+post-update moves them on existing roles.
+
 ## Compatibility
 
 The contract version is semantic. Adding a proposed type is compatible.

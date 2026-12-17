@@ -2,8 +2,8 @@ services:
   agency_roster.committer:
     class: Drupal\agency_roster\TransactionCommitter
   agency_roster.outbox:
-    class: Drupal\agency_roster\RosterOutbox
-    arguments: ['@database', '@audit_chain.logger', '@uuid', '@datetime.time']
+    class: Drupal\agency\Evidence\MinimizedOutbox
+    arguments: ['@database', '@?audit_chain.logger', '@uuid', '@datetime.time', 'agency_roster_outbox', 'agency_roster']
   agency_roster.authority:
     class: Drupal\agency_roster\RosterAuthority
     arguments:

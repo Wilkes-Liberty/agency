@@ -25,7 +25,7 @@ adds no route, form or menu item.
 ## Actions
 
 Service `agency_roster.actions`. Every action requires the explicit
-`agency_roster.coordinate` permission on a fresh, active account; user 1 is
+`coordinate agency roster` permission on a fresh, active account; user 1 is
 refused without it. Each action takes an idempotency key: a replay with the
 same payload returns the original receipt; a different payload is refused.
 Each action queues minimized Audit Chain evidence in the same transaction as
@@ -88,7 +88,8 @@ required.
 
 Outbox rows carry only `event_id`, `entity_type`, `entity_uuid`,
 `revision_id`, `operation`, `actor_hash`, `state` and `effective_at`. They
-never carry the reason, the person or contact data. `RosterOutbox::drain()`
+never carry the reason, the person or contact data. The base
+`MinimizedOutbox::drain()` on `agency_roster.outbox`
 delivers queued rows through Audit Chain after the domain transaction commits.
 
 ## Capability planning

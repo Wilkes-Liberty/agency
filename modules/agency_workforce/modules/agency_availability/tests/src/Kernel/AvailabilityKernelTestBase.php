@@ -97,7 +97,7 @@ abstract class AvailabilityKernelTestBase extends KernelTestBase {
     Role::create([
       'id' => 'availability_coordinator',
       'label' => 'Availability coordinator',
-      'permissions' => ['agency_availability.coordinate'],
+      'permissions' => ['coordinate agency availability holds'],
     ])->save();
     $this->coordinator = User::create([
       'name' => 'example-availability-coordinator',

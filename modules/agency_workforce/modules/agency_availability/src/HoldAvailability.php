@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_availability;
 
+use Drupal\agency\Evidence\MinimizedOutbox;
 use Drupal\agency_availability\Entity\Availability;
 use Drupal\agency_availability\Entity\AvailabilityHold;
 use Drupal\agency_availability\Exception\AvailabilityRefusal;
@@ -28,7 +29,7 @@ final class HoldAvailability {
     Connection $database,
     private readonly EntityTypeManagerInterface $entities,
     private readonly CoordinatorAccess $coordinators,
-    private readonly AvailabilityOutbox $outbox,
+    private readonly MinimizedOutbox $outbox,
     private readonly TimeInterface $time,
   ) {
     $this->ledger = new IntentLedger($database);
@@ -212,7 +213,7 @@ final class HoldAvailability {
     string $intent,
     string $hash,
   ): array {
-    $event = $this->outbox->recordRequired($operation, (string) $hold->uuid(), $actor);
+    $event = $this->outbox->recordRequired('agency_availability_hold', (string) $hold->uuid(), NULL, $operation, $actor, $hold->scalar('status'));
     $receipt = [
       'id' => $event,
       'entity_id' => $hold->uuid(),

@@ -40,6 +40,23 @@ final class AssignmentReadiness implements AssignmentReadinessInterface {
    * {@inheritdoc}
    */
   public function readinessFor(string $personUuid, FieldableEntityInterface $assignment): array {
+    return $this->compute($personUuid, $assignment, FALSE);
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function lockedReadinessFor(string $personUuid, FieldableEntityInterface $assignment): array {
+    return $this->compute($personUuid, $assignment, TRUE);
+  }
+
+  /**
+   * Reads each required credential kind, locked when asked.
+   *
+   * @return array{ready: bool, reasons: list<array{requirement: string, kind: int, state: string}>}
+   *   Readiness.
+   */
+  private function compute(string $personUuid, FieldableEntityInterface $assignment, bool $lock): array {
     if ($assignment->getEntityTypeId() !== 'agency_assignment' || !$assignment->hasField(self::REQUIREMENTS)) {
       throw new \InvalidArgumentException('Readiness is computed for an assignment record.');
     }
@@ -53,7 +70,7 @@ final class AssignmentReadiness implements AssignmentReadinessInterface {
     foreach ($kinds as $kind) {
       $state = $this->credentials === NULL
         ? self::UNAVAILABLE
-        : $this->credentials->currentVerification($personUuid, $kind)['state'];
+        : $this->credentials->currentVerification($personUuid, $kind, $lock)['state'];
       if ($state !== 'verified') {
         $reasons[] = ['requirement' => 'credential', 'kind' => $kind, 'state' => $state];
       }

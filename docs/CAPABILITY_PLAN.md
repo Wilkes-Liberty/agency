@@ -30,10 +30,10 @@ this plan or by installing the base module.
 | `agency_crm` | Relationship and sales workflows over existing commercial records. | Hidden experimental scaffold; no domain implementation |
 | `agency_billing` | Merchant invoice creation, review, issuance, corrections and obligation tracking. | Hidden experimental scaffold; no domain implementation |
 | `agency_time` | Time-entry and statement workflow presentation over the existing time owner. | Hidden experimental scaffold; no domain implementation |
-| `agency_personnel` | Confidential employment and contractor administration, personnel records and offboarding. | Hidden experimental scaffold; no domain implementation |
-| `agency_credential` | Credential evidence, verification source, scope, validity and renewal workflow. | Claim and append-only verification storage with submit, renew, verify, reject and expire actions; readiness not implemented |
-| `agency_availability` | Offered capacity, timezone, freshness, tentative holds and conflicts with accepted commitments. | Offer and hold storage, the four ontology actions and a coordinator capacity read; conflicts with accepted assignments are not yet projected |
-| `agency_roster` | Continuing approved participation, pause, return and departure between engagements. | Hidden experimental scaffold; no domain implementation |
+| `agency_personnel` | Confidential employment and contractor administration, personnel records and offboarding. | Effective-dated arrangement storage with propose, amend, review and end actions and correction outcomes; offboarding not implemented |
+| `agency_credential` | Credential evidence, verification source, scope, validity and renewal workflow. | Claim and append-only verification storage with submit, renew, verify, reject and expire actions; workforce readiness reads it at assignment acceptance |
+| `agency_availability` | Offered capacity, timezone, freshness, tentative holds and conflicts with accepted commitments. | Offer and hold storage, the four ontology actions, holds that reserve hours of capacity and a coordinator capacity read; conflicts with accepted assignments are not yet projected |
+| `agency_roster` | Continuing approved participation, pause, return and departure between engagements. | Participation storage with join, pause, resume and depart actions and an active roster read |
 | `agency_portal` | Audience-specific participant and client workspace composition. | Hidden experimental scaffold; no domain implementation |
 | `agency_jsonapi` | Explicitly reviewed entity resources for clients that need JSON:API. | Hidden experimental scaffold; no domain implementation |
 | `agency_graphql` | Optional typed projections over authorized Agency domain reads. | Hidden experimental scaffold; no domain implementation |
@@ -41,8 +41,8 @@ this plan or by installing the base module.
 Scaffolds contain metadata and a scope document only. They are deliberately hidden
 and experimental. They install no schema, routes, permissions, tools, configuration
 or authority adapters. A directory or installed scaffold is not readiness evidence.
-The optional credential, availability and roster boundaries settle package placement.
-Ontology ownership and proposed record contracts are in
+Credential, availability and roster are implemented as optional submodules under
+workforce. Ontology ownership and record contracts are in
 [Slice 5 ontology decisions](S5_OPEN_QUESTIONS.md); schemas and authoritative source
 mappings arrive with each implementation.
 

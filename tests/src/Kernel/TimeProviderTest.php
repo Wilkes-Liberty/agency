@@ -11,6 +11,7 @@ use Drupal\agency_engagement\Entity\TimeRecord;
 use Drupal\Core\Utility\UpdateException;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Database\Connection;
+use Drupal\Core\Database\Database;
 use Drupal\agency_engagement\TimeEnvironmentInterface;
 use Drupal\agency_engagement\TimeCommandCompletionInterface;
 use Drupal\agency_engagement\TimeRetainedAuthorityInterface;
@@ -22,7 +23,9 @@ use Drupal\agency_engagement\TimeActor;
 use Drupal\user\Entity\User;
 use Drupal\agency_engagement\TimeRecords;
 use Drupal\agency_engagement\Exception\AssignmentNotReady;
+use Drupal\agency\Identity\PersonBindingInterface;
 use Drupal\agency_credential\CredentialReads;
+use Drupal\agency_expense\Authority\EngagementAssignmentAuthority;
 use Drupal\agency_workforce\Read\AssignmentReadiness;
 use Drupal\taxonomy\Entity\Term;
 use Drupal\Core\Entity\EntityStorageException;
@@ -49,6 +52,7 @@ final class TimeProviderTest extends KernelTestBase {
     'system', 'user', 'field', 'text', 'filter', 'options', 'taxonomy',
     'key', 'encrypt', 'audit_chain', 'field_guard',
     'agency', 'agency_engagement', 'agency_workforce', 'agency_credential',
+    'agency_expense',
   ];
 
   /**
@@ -1185,6 +1189,7 @@ final class TimeProviderTest extends KernelTestBase {
     $this->installConfig(['system', 'user', 'agency_credential']);
     $this->installEntitySchema('agency_credential');
     $this->installEntitySchema('agency_credential_verification');
+    $this->installSchema('agency_credential', ['agency_credential_head']);
     $this->container->get('module_handler')->loadInclude('agency_engagement', 'install');
     $this->installSchema('agency_engagement', array_keys(agency_engagement_schema()));
     agency_engagement_install();
@@ -1228,7 +1233,7 @@ final class TimeProviderTest extends KernelTestBase {
     $clock->method('getCurrentTime')->willReturnCallback(static function () use (&$now): int {
       return $now;
     });
-    $readiness = new AssignmentReadiness(new CredentialReads($entities, $clock));
+    $readiness = new AssignmentReadiness(new CredentialReads($db, $clock));
     $commands = new TimeRecords($db, $entities, $environment, $clock, $readiness);
     $this->container->set('agency_engagement.time', $commands);
     $participant = $people['participant']->uuid();
@@ -1396,6 +1401,136 @@ final class TimeProviderTest extends KernelTestBase {
     $this->refuses(fn() => $commands->declineAssignment('ready-decline-04', $declined['id'], $decline['revision']), ConflictHttpException::class);
     $this->refuses(fn() => $commands->acceptAssignment('ready-accept-0005', $declined['id'], $decline['revision']), ConflictHttpException::class);
     self::assertSame([], $commands->listOwnAssignmentOffers());
+  }
+
+  /**
+   * Reviewer authority is read with locks inside the caller's transaction.
+   *
+   * Failure modes: an expense is approved by a reviewer whose assignment
+   * was revoked by a transaction that committed after the expense
+   * transaction took its snapshot; a reviewer of another engagement
+   * passes; the read is used outside a transaction and so holds no lock.
+   */
+  public function testAssignmentAuthorityReadsInsideCallerTransaction(): void {
+    $this->installEntitySchema('user');
+    $this->installEntitySchema('taxonomy_term');
+    $this->installSchema('user', ['users_data']);
+    $this->installConfig(['system', 'user', 'agency_credential']);
+    $this->container->get('module_handler')->loadInclude('agency_engagement', 'install');
+    $this->installSchema('agency_engagement', array_keys(agency_engagement_schema()));
+    agency_engagement_install();
+    foreach (TimeRecords::TYPES as $type) {
+      $this->installEntitySchema($type);
+    }
+    $db = $this->container->get('database');
+    $db->schema()->createTable('time_proof_evidence', [
+      'fields' => [
+        'id' => ['type' => 'serial', 'not null' => TRUE],
+        'operation' => ['type' => 'varchar', 'length' => 32, 'not null' => TRUE],
+        'metadata' => ['type' => 'text', 'not null' => TRUE],
+      ],
+      'primary key' => ['id'],
+    ]);
+    $entities = $this->container->get('entity_type.manager');
+    $people = [];
+    foreach (['reserved', 'manager', 'participant', 'reviewer', 'outsider'] as $name) {
+      $people[$name] = User::create(['name' => 'example-' . $name, 'status' => 1]);
+      $people[$name]->save();
+    }
+    $environment = new TimeProviderEnvironment($db, $entities);
+    $tenant = '11111111-1111-4111-8111-111111111111';
+    foreach (['manager', 'participant', 'reviewer', 'outsider'] as $name) {
+      $uid = (int) $people[$name]->id();
+      $environment->identities[$uid] = new TimeActor($uid, $tenant, $people[$name]->uuid());
+      $environment->permissions[$uid] = $name === 'manager' ? ['coordinate'] : ['participate', 'record'];
+    }
+    $commands = new TimeRecords($db, $entities, $environment, $this->container->get('datetime.time'), new AssignmentReadiness());
+    $this->container->set('agency_engagement.time', $commands);
+    $environment->uid = (int) $people['manager']->id();
+    $work = $commands->createEngagement('authority-work-01', 'Example work');
+    $other = $commands->createEngagement('authority-work-02', 'Example other work');
+    $offers = [
+      'participant' => [$work, 'contributor'],
+      'reviewer' => [$work, 'reviewer'],
+      'outsider' => [$other, 'reviewer'],
+    ];
+    $assignments = [];
+    foreach ($offers as $name => [$engagement, $capability]) {
+      $environment->uid = (int) $people['manager']->id();
+      $offer = $commands->offerAssignment('authority-offer-' . $name, $engagement['id'], $people[$name]->uuid(), $capability);
+      $environment->uid = (int) $people[$name]->id();
+      $assignments[$name] = $commands->acceptAssignment('authority-accept-' . $name, $offer['id'], $offer['revision']);
+      $assignments[$name]['uuid'] = $entities->getStorage('agency_assignment')->load($offer['id'])->uuid();
+    }
+    $contributor = $assignments['participant']['uuid'];
+    $authority = $this->container->get('agency_engagement.assignment_authority');
+    $this->refuses(fn() => $authority->reviewsEngagement($people['reviewer']->uuid(), $contributor), \LogicException::class);
+
+    $transaction = $db->startTransaction();
+    self::assertSame(['person' => $people['participant']->uuid(), 'current' => TRUE], $authority->assignment($contributor));
+    self::assertNull($authority->assignment('00000000-0000-4000-8000-0000000000ee'));
+    self::assertTrue($authority->reviewsEngagement($people['reviewer']->uuid(), $contributor));
+    self::assertFalse($authority->reviewsEngagement($people['outsider']->uuid(), $contributor));
+    self::assertFalse($authority->reviewsEngagement($people['participant']->uuid(), $contributor));
+    // The expense adapter answers its criteria from these reads for the
+    // acting account's bound person, and refuses any other account.
+    $binding = new class($people['reviewer']->uuid()) implements PersonBindingInterface {
+
+      public function __construct(public ?string $person) {}
+
+      /**
+       * {@inheritdoc}
+       */
+      public function currentPerson(): ?string {
+        return $this->person;
+      }
+
+    };
+    $this->container->get('current_user')->setAccount($people['reviewer']);
+    $expense = new EngagementAssignmentAuthority($this->container->get('current_user'), $binding, $authority);
+    self::assertTrue($expense->reviewsEngagement($people['reviewer'], $contributor));
+    self::assertFalse($expense->isAssignedPerson($people['reviewer'], $contributor));
+    self::assertFalse($expense->holdsActiveAssignment($people['reviewer'], $contributor));
+    self::assertFalse($expense->reviewsEngagement($people['outsider'], $contributor));
+    $binding->person = $people['participant']->uuid();
+    self::assertTrue($expense->holdsActiveAssignment($people['reviewer'], $contributor));
+    self::assertTrue($expense->isAssignedPerson($people['reviewer'], $contributor));
+    self::assertFalse($expense->reviewsEngagement($people['reviewer'], $contributor));
+    $binding->person = NULL;
+    self::assertFalse($expense->holdsActiveAssignment($people['reviewer'], $contributor));
+    $unwired = new EngagementAssignmentAuthority($this->container->get('current_user'), $binding);
+    self::assertFalse($unwired->reviewsEngagement($people['reviewer'], $contributor));
+    unset($transaction);
+
+    // A revocation committed by another connection is seen by the locked
+    // read even after this transaction took a snapshot.
+    if ($db->driver() === 'mysql') {
+      $db->query('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    }
+    $driver = $db->driver();
+    $other_connection = NULL;
+    if (in_array($driver, ['mysql', 'pgsql'], TRUE)) {
+      Database::addConnectionInfo('assignment_revoke_race', 'default', $db->getConnectionOptions());
+      $other_connection = Database::getConnection('default', 'assignment_revoke_race');
+    }
+    $transaction = $db->startTransaction();
+    try {
+      // A plain read takes the snapshot without locking the reviewer row.
+      self::assertSame('accepted', $db->select('agency_assignment', 'a')->fields('a', ['status'])
+        ->condition('uuid', $assignments['reviewer']['uuid'])->execute()->fetchField());
+      if ($other_connection !== NULL) {
+        $other_connection->update('agency_assignment')->fields(['status' => 'revoked'])
+          ->condition('uuid', $assignments['reviewer']['uuid'])->execute();
+        self::assertFalse($authority->reviewsEngagement($people['reviewer']->uuid(), $contributor));
+      }
+    }
+    finally {
+      unset($transaction);
+      if ($other_connection !== NULL) {
+        Database::closeConnection('default', 'assignment_revoke_race');
+        Database::removeConnection('assignment_revoke_race');
+      }
+    }
   }
 
   /**

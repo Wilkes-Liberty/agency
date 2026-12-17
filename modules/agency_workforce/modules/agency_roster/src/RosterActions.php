@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_roster;
 
+use Drupal\agency\Evidence\MinimizedOutbox;
 use Drupal\agency_roster\Entity\RosterParticipation;
 use Drupal\agency_roster\Exception\RosterRefusal;
 use Drupal\Component\Datetime\TimeInterface;
@@ -42,7 +43,7 @@ final class RosterActions {
     private readonly Connection $database,
     private readonly EntityTypeManagerInterface $entities,
     private readonly RosterAuthority $authority,
-    private readonly RosterOutbox $outbox,
+    private readonly MinimizedOutbox $outbox,
     private readonly TimeInterface $time,
     private readonly TransactionCommitter $committer,
     private readonly RelationshipEvidence $relationships,
@@ -157,19 +158,25 @@ final class RosterActions {
         : $this->transition($operation, $semantic, $account);
       $revision = (int) $participation->getRevisionId();
       $effective = (int) $participation->get('effective_from')->value;
+      $state = (string) $participation->get('status')->value;
       $event = $this->outbox->recordRequired(
-        $operation,
+        RosterParticipation::ENTITY_TYPE,
         (string) $participation->uuid(),
         $revision,
+        $operation,
         $actor,
+        $state,
         $effective,
       );
       if ($operation === 'departRoster') {
+        // An intent for personnel offboarding. Nothing here offboards.
         $this->outbox->recordRequired(
-          'offboardingHandoff',
+          RosterParticipation::ENTITY_TYPE,
           (string) $participation->uuid(),
           $revision,
+          'offboardingHandoff',
           $actor,
+          $state,
           $effective,
         );
       }

@@ -19,7 +19,7 @@ final class CoordinatorAccess {
   /**
    * The local permission named by the ontology for hold actions.
    */
-  public const PERMISSION = 'agency_availability.coordinate';
+  public const PERMISSION = 'coordinate agency availability holds';
 
   public function __construct(
     private readonly EntityTypeManagerInterface $entities,

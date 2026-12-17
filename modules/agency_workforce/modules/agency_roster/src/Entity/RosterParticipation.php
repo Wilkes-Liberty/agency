@@ -57,6 +57,11 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
 final class RosterParticipation extends ContentEntityBase {
 
   /**
+   * Entity type id, named in evidence.
+   */
+  public const ENTITY_TYPE = 'agency_roster_participation';
+
+  /**
    * Lifecycle states from the ontology.
    */
   public const STATES = ['active', 'paused', 'departed'];

@@ -60,10 +60,8 @@ transaction.
 | `rejectCredential` | `verify agency credentials` | Appends a `rejected` decision. |
 | `expireCredential` | `expire agency credentials` | `submitted` to `expired` in a new revision, only after `valid_until`. |
 
-The ontology names the verify permission `agency_credential.verify` and
-the maintenance permission `agency_credential.maintenance`. This module
-uses readable local permission names, mapped in the ontology. User 1 and
-administrator roles do not satisfy them; the grant must be explicit.
+The ontology uses the same permission names. User 1 and administrator
+roles do not satisfy them; the grant must be explicit.
 
 Submission criterion for submit and renew:
 
@@ -106,11 +104,12 @@ uninstalls normally.
 
 ## Entitled principal
 
-Submit and renew resolve the caller's person through the
-`agency_credential.principal` service
-(`CredentialPrincipalInterface::personFor()`). The package default refuses
-every account. A host binds its verified identity mapping there; request
-parameters and roles cannot supply it.
+Submit and renew resolve the caller's person through the shared
+`agency.person_binding` service (`PersonBindingInterface::currentPerson()`
+in the base module). The package default refuses every principal. With
+`agency_staff` installed it resolves the host identity's exact, active
+Discovery principal binding to an existing person. Request parameters and
+roles cannot supply it.
 
 ## currentVerification
 
@@ -123,6 +122,14 @@ contains ids and dates only, not issuer, scope or evidence references.
 The read has no route and makes no access decision; callers enforce their
 own audience.
 
+`currentVerification($person, $kind, TRUE)` is the locked form, used by
+assignment acceptance inside its transaction. It locks the person and
+kind fence row, the claims and the decisions it reads, and reads them
+with locking reads. A verify, reject, renew or expire for that person and
+kind moves the same fence row, so it either commits before the read and
+is seen, or waits until the acceptance commits. Outside a transaction the
+locked form throws `LogicException`.
+
 ## Authority
 
 | Domain | Authority | Source today | Import | Switch-over |
@@ -134,7 +141,7 @@ own audience.
 - The File Gate reference is validated in form only. This module does not
   call File Gate to confirm the object exists or that the submitter may
   disclose it.
-- Outbox rows are drained by `CredentialOutbox::drain()`; no cron or
+- Outbox rows are drained by `MinimizedOutbox::drain()` on `agency_credential.outbox`; no cron or
   queue worker is registered, matching the other Agency outboxes.
 - No admin listing ships. Records are denied to generic entity access.
 

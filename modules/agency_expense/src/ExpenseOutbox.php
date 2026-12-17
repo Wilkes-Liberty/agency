@@ -20,6 +20,7 @@ final class ExpenseOutbox {
    */
   private const OPERATIONS = [
     'recordExpense',
+    'attachAssignment',
     'submitExpense',
     'approveExpense',
     'rejectExpense',

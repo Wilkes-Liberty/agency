@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Drupal\Tests\agency_expense\Kernel;
 
 use Drupal\agency_expense\Access\DenyAccess;
-use Drupal\agency_expense\Authority\UnavailableAssignmentAuthority;
+use Drupal\agency_expense\Authority\EngagementAssignmentAuthority;
 use Drupal\agency_expense\ExpenseLifecycle;
 use Drupal\agency_expense\ExpenseOutbox;
 use Drupal\agency_expense\Entity\Expense;
@@ -92,7 +92,7 @@ final class ExpenseSeparationTest extends ExpenseKernelTestBase {
       RecordExpense::class,
       ExpenseLifecycle::class,
       ReimbursementObligations::class,
-      UnavailableAssignmentAuthority::class,
+      EngagementAssignmentAuthority::class,
       ExpenseOutbox::class,
     ];
     foreach ($classes as $class) {

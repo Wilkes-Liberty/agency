@@ -6,7 +6,6 @@ namespace Drupal\Tests\agency_credential\Kernel;
 
 use Drupal\agency_credential\Access\DenyAccess;
 use Drupal\agency_credential\CredentialCommands;
-use Drupal\agency_credential\CredentialOutbox;
 use Drupal\agency_credential\CredentialReads;
 use Drupal\agency_credential\Entity\Credential;
 use Drupal\agency_credential\Entity\CredentialRecord;
@@ -95,7 +94,6 @@ final class CredentialSeparationTest extends CredentialKernelTestBase {
       CredentialStorage::class,
       CredentialCommands::class,
       CredentialReads::class,
-      CredentialOutbox::class,
     ];
     foreach ($classes as $class) {
       $reflection = new \ReflectionClass($class);
