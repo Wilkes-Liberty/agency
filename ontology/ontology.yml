@@ -36,7 +36,7 @@ rules:
   - id: implemented_discovery_matches_storage
     statement: Implemented Discovery storage matches the internal entities.
   - id: s5_types_remain_proposed
-    statement: Slice 5 types, including the credential, proposal, personnel and correction records, stay proposed until their capability is implemented. RosterParticipation is implemented in agency_roster. Availability and AvailabilityHold are implemented in agency_availability.
+    statement: Slice 5 types, including the proposal, personnel and correction records, stay proposed until their capability is implemented. RosterParticipation is implemented in agency_roster. Availability and AvailabilityHold are implemented in agency_availability. Credential and CredentialVerification are implemented in agency_credential.
   - id: compatibility_follows_semver
     statement: Compatibility follows semantic versioning and a deprecation cycle.
   - id: machine_names_use_agency_prefix
@@ -2251,11 +2251,11 @@ objects:
   - id: Credential
     machine_name: agency_credential
     label: Credential
-    status: proposed
+    status: implemented
     slice: S5
     owning_submodule:
       name: agency_credential
-      status: proposed
+      status: existing
     identifiers:
       integer_id: true
       uuid: true
@@ -2270,6 +2270,7 @@ objects:
           terminal: true
         - id: expired
           terminal: true
+          notes: Renewal from expired creates a successor claim linked by supersedes_uuid and does not transition the expired claim.
       transitions:
         - from: none
           to: submitted
@@ -2303,8 +2304,9 @@ objects:
         type: uuid
         marking: internal
       - name: kind
-        type: string
+        type: entity_reference
         marking: confidential
+        notes: Term in the agency_credential_kind taxonomy vocabulary. The package ships the vocabulary and no terms. A term's agency_authoritative_only flag (default false) requires an authoritative_reference instead of File Gate evidence.
       - name: issuer
         type: string
         marking: confidential
@@ -2335,17 +2337,18 @@ objects:
       - name: status
         type: string
         marking: internal
+        notes: Closed list field holding the lifecycle state. Only the credential actions change it.
     tenant_scope: {isolation: tenant, cross_tenant_reads: denied}
     legacy_sources: []
     notes: A claim made by or for a person. Verification is not readiness and not an access grant. Lives in the agency_credential submodule under agency_workforce.
   - id: CredentialVerification
     machine_name: agency_credential_verification
     label: Credential verification
-    status: proposed
+    status: implemented
     slice: S5
     owning_submodule:
       name: agency_credential
-      status: proposed
+      status: existing
     identifiers:
       integer_id: true
       uuid: true
@@ -2380,6 +2383,7 @@ objects:
       - name: decision
         type: string
         marking: internal
+        notes: Closed list field, verified or rejected.
       - name: source
         type: string
         marking: confidential
@@ -3339,7 +3343,7 @@ links:
     cardinality: "N:1"
     reference_owner: from
     reference_property: person_uuid
-    status: proposed
+    status: implemented
     slice: S5
   - id: availability_person
     from: Availability
@@ -3355,7 +3359,7 @@ links:
     cardinality: "1:1"
     reference_owner: from
     reference_property: supersedes_uuid
-    status: proposed
+    status: implemented
     slice: S5
     notes: A renewal claim names the claim it supersedes.
   - id: credential_verification_credential
@@ -3364,7 +3368,7 @@ links:
     cardinality: "N:1"
     reference_owner: from
     reference_property: credential_uuid
-    status: proposed
+    status: implemented
     slice: S5
   - id: hold_availability
     from: AvailabilityHold
@@ -4499,8 +4503,9 @@ actions:
         denial_reason: not_engagement_reviewer
   - id: submitCredential
     target_type: Credential
-    status: proposed
+    status: implemented
     slice: S5
+    owning_service: agency_credential.commands
     input_schema:
       type: object
     validation_rules:
@@ -4521,15 +4526,22 @@ actions:
       pattern: '^[A-Za-z0-9_.:-]{8,128}$'
       fingerprint: SHA-256 of the canonical input after authorization.
     reduces_access: false
+    submission_criteria:
+      - id: kind_allows_evidence_form
+        statement: A kind flagged authoritative-only takes an authoritative reference, never a File Gate evidence reference.
+        over: [input]
+        denial_reason: authoritative_reference_required
   - id: renewCredential
     target_type: Credential
-    status: proposed
+    status: implemented
     slice: S5
+    owning_service: agency_credential.commands
     input_schema:
       type: object
     validation_rules:
       - A renewal is a new claim that supersedes exactly one current claim of the same person.
       - Evidence is a File Gate reference with a version digest.
+      - Renewal from expired creates a successor claim linked by supersedes_uuid; the expired claim keeps its terminal state.
     permission:
       id: agency_credential.entitled_principal
       kind: entitled_principal
@@ -4545,17 +4557,23 @@ actions:
       pattern: '^[A-Za-z0-9_.:-]{8,128}$'
       fingerprint: SHA-256 of the canonical input after authorization.
     reduces_access: false
+    submission_criteria:
+      - id: kind_allows_evidence_form
+        statement: A kind flagged authoritative-only takes an authoritative reference, never a File Gate evidence reference.
+        over: [input]
+        denial_reason: authoritative_reference_required
   - id: verifyCredential
     target_type: CredentialVerification
-    status: proposed
+    status: implemented
     slice: S5
+    owning_service: agency_credential.commands
     input_schema:
       type: object
     validation_rules:
       - Appends a verified decision with source, verifier, scope, ruled-on evidence digest and effective date.
       - Verification is not readiness and not an access grant.
     permission:
-      id: agency_credential.verify
+      id: verify agency credentials
       kind: drupal_permission
     approval_rule: optional verifier approval policy supplied by the host
     evidence:
@@ -4579,14 +4597,15 @@ actions:
         denial_reason: evidence_digest_stale
   - id: rejectCredential
     target_type: CredentialVerification
-    status: proposed
+    status: implemented
     slice: S5
+    owning_service: agency_credential.commands
     input_schema:
       type: object
     validation_rules:
       - Appends a rejected decision with source, verifier, scope, ruled-on evidence digest and effective date.
     permission:
-      id: agency_credential.verify
+      id: verify agency credentials
       kind: drupal_permission
     approval_rule: null
     evidence:
@@ -4610,15 +4629,16 @@ actions:
         denial_reason: evidence_digest_stale
   - id: expireCredential
     target_type: Credential
-    status: proposed
+    status: implemented
     slice: S5
+    owning_service: agency_credential.commands
     input_schema:
       type: object
     validation_rules:
       - Expires only claims whose validity window has ended.
       - Expiry changes no access by itself; readiness reads the expired state.
     permission:
-      id: agency_credential.maintenance
+      id: expire agency credentials
       kind: maintenance_permission
     approval_rule: null
     evidence:

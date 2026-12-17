@@ -31,7 +31,7 @@ this plan or by installing the base module.
 | `agency_billing` | Merchant invoice creation, review, issuance, corrections and obligation tracking. | Hidden experimental scaffold; no domain implementation |
 | `agency_time` | Time-entry and statement workflow presentation over the existing time owner. | Hidden experimental scaffold; no domain implementation |
 | `agency_personnel` | Confidential employment and contractor administration, personnel records and offboarding. | Hidden experimental scaffold; no domain implementation |
-| `agency_credential` | Credential evidence, verification source, scope, validity and renewal workflow. | Hidden experimental scaffold; no domain implementation |
+| `agency_credential` | Credential evidence, verification source, scope, validity and renewal workflow. | Claim and append-only verification storage with submit, renew, verify, reject and expire actions; readiness not implemented |
 | `agency_availability` | Offered capacity, timezone, freshness, tentative holds and conflicts with accepted commitments. | Offer and hold storage, the four ontology actions and a coordinator capacity read; conflicts with accepted assignments are not yet projected |
 | `agency_roster` | Continuing approved participation, pause, return and departure between engagements. | Hidden experimental scaffold; no domain implementation |
 | `agency_portal` | Audience-specific participant and client workspace composition. | Hidden experimental scaffold; no domain implementation |

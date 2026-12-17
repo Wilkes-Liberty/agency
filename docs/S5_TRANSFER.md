@@ -25,7 +25,7 @@ contracts are decided; storage is not registered yet:
 
 | Capability | Ontology | Registered here |
 | --- | --- | --- |
-| Credential | proposed S5 in `agency_credential`, claim plus append-only verification | no |
+| Credential | implemented S5 in `agency_credential`, claim plus append-only verification | yes |
 | Availability | implemented S5 in `agency_availability`, offer plus hold | yes |
 | Roster | proposed S5 participation record in `agency_roster`; no container type | no |
 
