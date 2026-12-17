@@ -611,7 +611,6 @@ final class RosterActionTest extends RosterKernelTestBase {
     return $rows;
   }
 
-
   /**
    * Returns the participation storage with its revision API.
    */
