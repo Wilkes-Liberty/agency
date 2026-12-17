@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace Drupal\Tests\agency_expense\Kernel;
 
 use Drupal\agency_expense\Access\DenyAccess;
+use Drupal\agency_expense\Authority\UnavailableAssignmentAuthority;
+use Drupal\agency_expense\ExpenseLifecycle;
 use Drupal\agency_expense\ExpenseOutbox;
 use Drupal\agency_expense\Entity\Expense;
 use Drupal\agency_expense\RecordExpense;
+use Drupal\agency_expense\ReimbursementObligations;
 use Drupal\agency_expense\Storage\IdentityPreservingStorage;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -87,6 +90,9 @@ final class ExpenseSeparationTest extends ExpenseKernelTestBase {
       DenyAccess::class,
       IdentityPreservingStorage::class,
       RecordExpense::class,
+      ExpenseLifecycle::class,
+      ReimbursementObligations::class,
+      UnavailableAssignmentAuthority::class,
       ExpenseOutbox::class,
     ];
     foreach ($classes as $class) {

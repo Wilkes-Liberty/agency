@@ -13,7 +13,7 @@ exists in this 1.x stack:
 | --- | --- |
 | Active-campaign launch is `not_found` | `CampaignActionTest` |
 | Pause and complete are not services | `CampaignActionTest` |
-| Later expense states are not services | `ExpenseActionTest` |
+| No expense action or service marks an expense reimbursed | `ExpenseActionTest` |
 | No agreement write service | `AgreementAccessTest` |
 | Agreement stays a proposed S5 type | `OntologyContractTest` |
 | No YAML action marks an expense reimbursed | `SliceFiveTransitionTest` |

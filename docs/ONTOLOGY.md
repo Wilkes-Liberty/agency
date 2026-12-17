@@ -21,7 +21,7 @@ Where a fact is already specified for Discovery, that contract wins.
 
 | Status | Meaning |
 | --- | --- |
-| Implemented | Present in current storage and commands. Discovery types live in `agency_staff`. Posting and application storage live in `agency_recruiting`. Campaign storage and launch live in `agency_campaign`. Expense storage and recordExpense live in `agency_expense`. Agreement storage lives in `agency_agreement` with no write action. YAML status for those Slice 5 types stays proposed. RosterParticipation and its four actions are implemented in `agency_roster`. Availability and AvailabilityHold, with their four actions, are implemented in `agency_availability`. Credential claims, verification decisions and their five actions are implemented in `agency_credential`. |
+| Implemented | Present in current storage and commands. Discovery types live in `agency_staff`. Posting and application storage live in `agency_recruiting`. Campaign storage and launch live in `agency_campaign`. Expense storage and its record, submit, approve, reject and reimbursement-request actions live in `agency_expense`. Agreement storage lives in `agency_agreement` with no write action. YAML status for Campaign and Agreement stays proposed. RosterParticipation and its four actions are implemented in `agency_roster`. Availability and AvailabilityHold, with their four actions, are implemented in `agency_availability`. Credential claims, verification decisions and their five actions are implemented in `agency_credential`. |
 | Proposed | Design for a later slice. Not a route, command, copier or authority transfer. |
 
 Implemented object types are the five internal Discovery records
@@ -32,8 +32,7 @@ Implemented object types are the five internal Discovery records
 Campaign as proposed. Implemented actions are the Discovery commands,
 invitation issue/resend/accept/revoke/inspect, and expired-record
 removal. Recruiting actions are not shipped. Campaign launch is
-registered storage-and-action, not an ontology status flip. Expense
-recording is the same pattern in `agency_expense`.
+registered storage-and-action, not an ontology status flip.
 
 RosterParticipation, its person link and `joinRoster`,
 `pauseParticipation`, `resumeParticipation` and `departRoster` are
@@ -52,9 +51,17 @@ Credential and CredentialVerification are implemented in
 verify, reject and expire actions. Credential kind is a taxonomy term
 reference to the shipped `agency_credential_kind` vocabulary.
 
-The other Slice 5 types stay proposed in YAML. `agency_campaign` and
-`agency_expense` register storage and the named actions without flipping
-that status. `agency_agreement` registers storage with empty ontology
+Expense, its five actions and the `expense_assignment` link are
+implemented. Expense status is a list field with the six lifecycle
+states; only the actions change it. Each action writes a new revision.
+`requestReimbursement` queues a payment-engine obligation. Only the
+engine's normalized settled outcome sets `reimbursed`, and no Agency
+action does. Expense category is a term reference to the
+`agency_expense_category` vocabulary, which ships with no terms.
+
+The other Slice 5 types stay proposed in YAML. `agency_campaign` registers
+storage and its named action without flipping that status.
+`agency_agreement` registers storage with empty ontology
 transitions and no action. Draft v0.2.0 records the Slice 5 decisions as
 contract only, with no storage or commands:
 
@@ -63,7 +70,7 @@ contract only, with no storage or commands:
 | Credential | `agency_credential` (under workforce) | Credential claim, append-only CredentialVerification |
 | Availability | `agency_availability` (under workforce) | Availability offer and AvailabilityHold (implemented) |
 | Roster | `agency_roster` (under workforce) | RosterParticipation (implemented); no Roster container type |
-| Expense | `agency_expense` | Expense with submit, approve, reject and reimbursement-request actions |
+| Expense | `agency_expense` | Expense with submit, approve, reject and reimbursement-request actions (implemented) |
 | Proposal | `agency_proposal` | Solicitation, ComplianceRequirement, ProposalResponse, ProposalSubmission |
 | Personnel | `agency_personnel` (under workforce) | Arrangement |
 | Corrections | `agency` | One generic CorrectionRequest |

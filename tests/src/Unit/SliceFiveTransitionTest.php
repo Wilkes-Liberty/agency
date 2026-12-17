@@ -96,13 +96,15 @@ final class SliceFiveTransitionTest extends TestCase {
   }
 
   /**
-   * Campaign, expense and agreement stay proposed.
+   * Campaign and agreement stay proposed.
+   *
+   * Expense is implemented by agency_expense.
    */
   public function testSliceFiveTypesRemainProposed(): void {
     $objects = $this->objects();
+    $this->assertSame('implemented', $objects['Expense']['status']);
     foreach ([
       'Campaign',
-      'Expense',
       'Agreement',
     ] as $id) {
       $this->assertArrayHasKey($id, $objects, $id);
@@ -246,14 +248,14 @@ final class SliceFiveTransitionTest extends TestCase {
   /**
    * Proposed Slice 5 write ids that no module may register yet.
    *
-   * Campaign and expense register storage and their named actions without
-   * flipping YAML status, so their ids are not needles.
+   * Campaign registers storage and its named action without flipping YAML
+   * status, so its ids are not needles. Agreement has no action.
    *
    * @return list<string>
    *   Action identifiers.
    */
   private function unregisteredSliceFiveWrites(): array {
-    $registered_while_proposed = ['Campaign', 'Expense', 'Agreement'];
+    $registered_while_proposed = ['Campaign', 'Agreement'];
     $needles = [];
     foreach ($this->contract()['actions'] as $action) {
       if (($action['slice'] ?? NULL) !== 'S5' || $action['status'] !== 'proposed') {

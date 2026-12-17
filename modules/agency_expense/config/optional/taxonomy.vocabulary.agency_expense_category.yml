@@ -1,0 +1,11 @@
+langcode: en
+status: true
+dependencies:
+  enforced:
+    module:
+      - agency_expense
+name: 'Expense category'
+vid: agency_expense_category
+description: 'Expense categories defined by the installation. Agency ships no terms.'
+weight: 0
+new_revision: false

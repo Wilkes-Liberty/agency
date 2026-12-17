@@ -34,9 +34,9 @@ module identifiers and storage owners are preserved.
 - `agency_campaign` registers marketing campaign storage and the launch
   action. Enabling it creates no campaigns and grants no relationship or
   roster authority.
-- `agency_expense` registers expense storage and the record action.
-  Enabling it creates no expenses and grants no assignment or roster
-  authority.
+- `agency_expense` registers expense storage and the record, submit,
+  review and reimbursement-request actions. Enabling it creates no
+  expenses and grants no assignment, engagement or roster authority.
 - `agency_agreement` registers agreement storage. Enabling it creates no
   agreements and grants no engagement or roster authority. Ontology
   transitions remain empty; this registration does not invent a write
@@ -74,8 +74,11 @@ after an explicit coordinator grant. Required evidence shares the write
 transaction. See the [campaign module note](modules/agency_campaign/README.md).
 
 `agency_expense` stores `agency_expense` records. Entity access is denied
-by default. `recordExpense` creates a drafted expense after an explicit
-coordinator grant. Amounts stay off the evidence metadata. See the
+by default. Principals with the record grant record and submit their own
+expenses on an active assignment. Reviewers with the review grant approve,
+reject and request reimbursement for engagements they review, never their
+own. Only the payment engine's outcome marks an expense reimbursed.
+Amounts stay off the evidence metadata. See the
 [expense module note](modules/agency_expense/README.md).
 
 `agency_agreement` stores `agency_agreement` records. Entity access is

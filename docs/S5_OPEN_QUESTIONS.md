@@ -89,9 +89,9 @@ Roster type; a roster is a read over participation records.
   only for an approved expense.
 - Approved is not reimbursed. Only the payment engine's normalized
   outcome marks an expense reimbursed; no Agency action does.
-- The shipped `recordExpense` command still checks its earlier local
-  grant. Moving the command to the contract permission is implementation
-  work for a later change.
+- Implemented in `agency_expense`: the earlier `coordinate agency
+  expenses` grant is replaced by `record agency expenses` on upgrade. The
+  review grant is not added automatically.
 
 ### Agreement
 

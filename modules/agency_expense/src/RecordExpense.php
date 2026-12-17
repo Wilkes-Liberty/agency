@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_expense;
 
+use Drupal\agency_expense\Authority\ExpenseAssignmentAuthorityInterface;
 use Drupal\agency_expense\Entity\Expense;
 use Drupal\agency_expense\Exception\ExpenseRefusal;
 use Drupal\Component\Datetime\TimeInterface;
@@ -15,9 +16,16 @@ use Drupal\field_guard\ExplicitPermissionChecker;
 use Drupal\user\UserInterface;
 
 /**
- * Named recordExpense action: deny paths, replay and required audit first.
+ * Named recordExpense action: deny paths, criterion, replay and evidence.
  */
 final class RecordExpense {
+
+  use ExpenseCommandSupport;
+
+  /**
+   * Local grant held by an entitled principal for their own expenses.
+   */
+  public const PERMISSION = 'record agency expenses';
 
   public function __construct(
     private readonly Connection $database,
@@ -27,15 +35,17 @@ final class RecordExpense {
     private readonly ExpenseOutbox $outbox,
     private readonly TimeInterface $time,
     private readonly TransactionCommitter $committer,
+    private readonly ExpenseAssignmentAuthorityInterface $authority,
   ) {}
 
   /**
-   * Creates a drafted expense. Later states have no ontology action yet.
+   * Creates a drafted expense on the principal's own active assignment.
    *
    * Recording does not grant relationship, assignment or roster authority.
    *
    * @param array<string, mixed> $input
-   *   Amount required. Optional assignment_uuid and not_after.
+   *   Amount and assignment_uuid required. Optional category_uuid (a
+   *   published term in the expense category vocabulary) and not_after.
    * @param string $key
    *   One user-intent idempotency key.
    *
@@ -43,17 +53,24 @@ final class RecordExpense {
    *   Minimal committed receipt.
    */
   public function record(array $input, string $key): array {
-    $this->assertRequest($input, $key);
-    $account = $this->coordinator();
-    $actor = hash('sha256', 'coordinator:' . $account->id());
+    $this->assertRequest(
+      $input,
+      $key,
+      ['amount', 'assignment_uuid', 'category_uuid'],
+    );
+    $account = $this->principal(self::PERMISSION);
+    $actor = $this->actorHash($account);
     $semantic = $this->semantic($input);
-    $intent = hash('sha256', json_encode(
-      [$actor, 'recordExpense', '', $key],
-      JSON_THROW_ON_ERROR,
-    ));
+    $intent = $this->intentId($actor, 'recordExpense', '', $key);
     $hash = $this->fingerprint($semantic);
     $transaction = $this->database->startTransaction();
     try {
+      if (!$this->authority->holdsActiveAssignment(
+        $account,
+        $semantic['assignment_uuid'],
+      )) {
+        throw new ExpenseRefusal('no_active_assignment');
+      }
       $replay = $this->replay($intent, $hash, $account);
       if ($replay !== NULL) {
         $this->committer->commit($transaction);
@@ -61,22 +78,22 @@ final class RecordExpense {
         return ['outcome' => 'committed', 'receipt' => $replay];
       }
       $expense = $this->write($semantic, $account);
+      $revision = (int) $expense->getRevisionId();
       $event = $this->outbox->recordRequired(
         $expense->uuid(),
         $actor,
-        (string) $expense->get('status')->value,
+        'drafted',
+        $revision,
+        'recordExpense',
       );
       $receipt = [
         'id' => $event,
         'expense_id' => $expense->uuid(),
+        'revision_id' => $revision,
         'effective_at' => $this->time->getCurrentTime(),
-        'state' => $expense->get('status')->value,
+        'state' => 'drafted',
       ];
-      $this->database->insert('agency_expense_intent')->fields([
-        'id' => $intent,
-        'payload_hash' => $hash,
-        'receipt' => json_encode($receipt, JSON_THROW_ON_ERROR),
-      ])->execute();
+      $this->storeReceipt($intent, $hash, $receipt);
       $this->committer->commit($transaction);
       unset($transaction);
       return ['outcome' => 'committed', 'receipt' => $receipt];
@@ -96,78 +113,55 @@ final class RecordExpense {
   }
 
   /**
-   * Refuses tenant arguments, stale deadlines and malformed keys first.
-   *
-   * @param array<string, mixed> $input
-   *   Caller payload.
-   * @param string $key
-   *   Idempotency key.
-   */
-  private function assertRequest(array $input, string $key): void {
-    if (array_key_exists('tenant', $input)) {
-      throw new ExpenseRefusal('forbidden');
-    }
-    $allowed = ['amount', 'assignment_uuid', 'not_after'];
-    foreach (array_keys($input) as $field) {
-      if (!in_array($field, $allowed, TRUE)) {
-        throw new ExpenseRefusal('invalid');
-      }
-    }
-    if (isset($input['not_after'])) {
-      if (!is_int($input['not_after'])
-        || $input['not_after'] <= $this->time->getCurrentTime()) {
-        throw new ExpenseRefusal('timeout');
-      }
-    }
-    if (!preg_match('/^[A-Za-z0-9_.:-]{8,128}$/', $key)) {
-      throw new ExpenseRefusal('invalid');
-    }
-  }
-
-  /**
-   * Requires an explicit coordinator grant on a fresh, non-anonymous account.
-   */
-  private function coordinator(): UserInterface {
-    $user = $this->entities->getStorage('user')
-      ->loadUnchanged($this->currentUser->id());
-    if (!$user instanceof UserInterface || !$user->isActive()
-      || $user->isAnonymous()
-      || !$this->permissions->hasExplicitPermission(
-        $this->currentUser,
-        'coordinate agency expenses',
-      )
-      || !$this->permissions->hasExplicitPermission(
-        $user,
-        'coordinate agency expenses',
-      )) {
-      throw new ExpenseRefusal('forbidden');
-    }
-    return $user;
-  }
-
-  /**
    * Returns the drafted write payload after validation.
    *
    * @param array<string, mixed> $input
    *   Caller payload.
    *
-   * @return array{amount: string, assignment_uuid?: string}
+   * @return array{amount: string, assignment_uuid: string, category_uuid?: string}
    *   Canonical write input.
    */
   private function semantic(array $input): array {
-    if (!array_key_exists('amount', $input)) {
+    if (!array_key_exists('amount', $input)
+      || !isset($input['assignment_uuid'])
+      || !is_string($input['assignment_uuid'])
+      || !Uuid::isValid($input['assignment_uuid'])) {
       throw new ExpenseRefusal('invalid');
     }
-    $amount = $this->amount($input['amount']);
-    $semantic = ['amount' => $amount];
-    if (array_key_exists('assignment_uuid', $input)) {
-      if (!is_string($input['assignment_uuid'])
-        || !Uuid::isValid($input['assignment_uuid'])) {
-        throw new ExpenseRefusal('invalid');
-      }
-      $semantic['assignment_uuid'] = $input['assignment_uuid'];
+    $semantic = [
+      'amount' => $this->amount($input['amount']),
+      'assignment_uuid' => $input['assignment_uuid'],
+    ];
+    if (array_key_exists('category_uuid', $input)) {
+      $semantic['category_uuid'] = $this->category($input['category_uuid']);
     }
     return $semantic;
+  }
+
+  /**
+   * Accepts only a published term of the expense category vocabulary.
+   *
+   * @param mixed $value
+   *   Caller term UUID.
+   *
+   * @return string
+   *   The term UUID; the write stores the term reference.
+   */
+  private function category(mixed $value): string {
+    if (!is_string($value) || !Uuid::isValid($value)
+      || !$this->entities->hasDefinition('taxonomy_term')) {
+      throw new ExpenseRefusal('invalid');
+    }
+    $terms = $this->entities->getStorage('taxonomy_term')
+      ->loadByProperties([
+        'uuid' => $value,
+        'vid' => Expense::CATEGORY_VOCABULARY,
+        'status' => 1,
+      ]);
+    if (count($terms) !== 1) {
+      throw new ExpenseRefusal('invalid');
+    }
+    return $value;
   }
 
   /**
@@ -197,14 +191,27 @@ final class RecordExpense {
   }
 
   /**
-   * Replays a matching receipt after current authority, or refuses drift.
+   * Resolves a validated category UUID to its term id.
+   */
+  private function categoryId(string $uuid): int {
+    $terms = $this->entities->getStorage('taxonomy_term')
+      ->loadByProperties(['uuid' => $uuid]);
+    $term = reset($terms);
+    if ($term === FALSE) {
+      throw new ExpenseRefusal('invalid');
+    }
+    return (int) $term->id();
+  }
+
+  /**
+   * Replays a matching receipt for the same owner, or refuses drift.
    *
    * @param string $intent
    *   Intent row id.
    * @param string $hash
    *   Payload fingerprint.
    * @param \Drupal\user\UserInterface $account
-   *   Fresh coordinator.
+   *   Fresh principal.
    *
    * @return array<string, mixed>|null
    *   Stored receipt, or NULL when this is a new intent.
@@ -214,20 +221,12 @@ final class RecordExpense {
     string $hash,
     UserInterface $account,
   ): ?array {
-    $row = $this->database->select('agency_expense_intent', 'i')
-      ->fields('i')
-      ->condition('id', $intent)
-      ->execute()
-      ->fetchAssoc();
-    if (!$row) {
+    $receipt = $this->storedReceipt($intent, $hash);
+    if ($receipt === NULL) {
       return NULL;
     }
-    if (!hash_equals($row['payload_hash'], $hash)) {
-      throw new ExpenseRefusal('invalid');
-    }
-    $receipt = json_decode($row['receipt'], TRUE, 16, JSON_THROW_ON_ERROR);
-    $storage = $this->entities->getStorage('agency_expense');
-    $loaded = $storage->loadByProperties(['uuid' => $receipt['expense_id']]);
+    $loaded = $this->entities->getStorage('agency_expense')
+      ->loadByProperties(['uuid' => $receipt['expense_id']]);
     $expense = $loaded ? reset($loaded) : NULL;
     if (!$expense instanceof Expense
       || (int) $expense->get('owner_uid')->value !== (int) $account->id()) {
@@ -239,41 +238,30 @@ final class RecordExpense {
   /**
    * Writes a new drafted expense.
    *
-   * @param array{amount: string, assignment_uuid?: string} $semantic
+   * @param array{amount: string, assignment_uuid: string, category_uuid?: string} $semantic
    *   Canonical write input.
    * @param \Drupal\user\UserInterface $account
-   *   Fresh coordinator.
+   *   Fresh principal.
    *
    * @return \Drupal\agency_expense\Entity\Expense
    *   The saved record.
    */
   private function write(array $semantic, UserInterface $account): Expense {
-    $storage = $this->entities->getStorage('agency_expense');
-    $expense = $storage->create([
+    $expense = $this->entities->getStorage('agency_expense')->create([
       'amount' => $semantic['amount'],
-      'assignment_uuid' => $semantic['assignment_uuid'] ?? '',
+      'assignment_uuid' => $semantic['assignment_uuid'],
+      'category' => isset($semantic['category_uuid'])
+        ? $this->categoryId($semantic['category_uuid'])
+        : NULL,
       'status' => 'drafted',
       'owner_uid' => $account->id(),
+      'revision_created' => $this->time->getCurrentTime(),
     ]);
     $expense->save();
     if (!$expense instanceof Expense) {
       throw new ExpenseRefusal('failed');
     }
     return $expense;
-  }
-
-  /**
-   * Hashes the semantic payload for replay comparison.
-   *
-   * @param array<string, string> $semantic
-   *   Canonical write input.
-   *
-   * @return string
-   *   Hex SHA-256 digest.
-   */
-  private function fingerprint(array $semantic): string {
-    ksort($semantic);
-    return hash('sha256', json_encode($semantic, JSON_THROW_ON_ERROR));
   }
 
 }

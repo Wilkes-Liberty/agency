@@ -36,7 +36,7 @@ rules:
   - id: implemented_discovery_matches_storage
     statement: Implemented Discovery storage matches the internal entities.
   - id: s5_types_remain_proposed
-    statement: Slice 5 types, including the proposal, personnel and correction records, stay proposed until their capability is implemented. RosterParticipation is implemented in agency_roster. Availability and AvailabilityHold are implemented in agency_availability. Credential and CredentialVerification are implemented in agency_credential.
+    statement: Slice 5 types, including the proposal, personnel and correction records, stay proposed until their capability is implemented. RosterParticipation is implemented in agency_roster. Availability and AvailabilityHold are implemented in agency_availability. Credential and CredentialVerification are implemented in agency_credential. Expense is implemented in agency_expense.
   - id: compatibility_follows_semver
     statement: Compatibility follows semantic versioning and a deprecation cycle.
   - id: machine_names_use_agency_prefix
@@ -2182,11 +2182,11 @@ objects:
   - id: Expense
     machine_name: agency_expense
     label: Expense
-    status: proposed
+    status: implemented
     slice: S5
     owning_submodule:
       name: agency_expense
-      status: proposed
+      status: existing
     identifiers:
       integer_id: true
       uuid: true
@@ -2249,9 +2249,24 @@ objects:
       - name: status
         type: string
         marking: internal
+      - name: receipt_reference
+        type: uuid
+        marking: confidential
+        notes: File Gate object reference to the receipt. Receipt bytes never live on the expense.
+      - name: category
+        type: entity_reference
+        marking: internal
+        notes: Taxonomy term in the agency_expense_category vocabulary. The package ships the vocabulary and no terms.
+      - name: reviewer_uid
+        type: integer
+        marking: internal
+        notes: Account that approved or rejected the expense. The submitter is the owner.
+      - name: rejection_reason
+        type: string_long
+        marking: confidential
     tenant_scope: {isolation: tenant, cross_tenant_reads: denied}
     legacy_sources: []
-    notes: Storage fields for the submitter, reviewer and rejection reason are added by the change that implements these actions.
+    notes: Every action writes a new revision. A reimbursement request queues one payment-engine obligation; only that engine's normalized settled outcome sets reimbursed.
   - id: Credential
     machine_name: agency_credential
     label: Credential
@@ -3339,7 +3354,7 @@ links:
     cardinality: "N:1"
     reference_owner: from
     reference_property: assignment_uuid
-    status: proposed
+    status: implemented
     slice: S5
   - id: credential_person
     from: Credential
@@ -4350,7 +4365,7 @@ actions:
     reduces_access: false
   - id: recordExpense
     target_type: Expense
-    status: proposed
+    status: implemented
     slice: S5
     input_schema:
       type: object
@@ -4379,7 +4394,7 @@ actions:
         denial_reason: no_active_assignment
   - id: submitExpense
     target_type: Expense
-    status: proposed
+    status: implemented
     slice: S5
     input_schema:
       type: object
@@ -4407,7 +4422,7 @@ actions:
         denial_reason: no_active_assignment
   - id: approveExpense
     target_type: Expense
-    status: proposed
+    status: implemented
     slice: S5
     input_schema:
       type: object
@@ -4439,7 +4454,7 @@ actions:
         denial_reason: not_engagement_reviewer
   - id: rejectExpense
     target_type: Expense
-    status: proposed
+    status: implemented
     slice: S5
     input_schema:
       type: object
@@ -4471,7 +4486,7 @@ actions:
         denial_reason: not_engagement_reviewer
   - id: requestReimbursement
     target_type: Expense
-    status: proposed
+    status: implemented
     slice: S5
     input_schema:
       type: object

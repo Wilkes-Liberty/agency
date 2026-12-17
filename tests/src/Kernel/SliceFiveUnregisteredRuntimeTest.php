@@ -57,6 +57,8 @@ final class SliceFiveUnregisteredRuntimeTest extends KernelTestBase {
     'field',
     'text',
     'filter',
+    'options',
+    'taxonomy',
     'key',
     'encrypt',
     'audit_chain',
@@ -85,6 +87,7 @@ final class SliceFiveUnregisteredRuntimeTest extends KernelTestBase {
     $this->installSchema('agency_expense', [
       'agency_expense_outbox',
       'agency_expense_intent',
+      'agency_expense_obligation',
     ]);
     $this->installEntitySchema('agency_agreement');
     foreach (WorkforceTypes::ALL as $type) {
