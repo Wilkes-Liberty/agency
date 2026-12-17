@@ -16,9 +16,9 @@ final class GrantEvidence {
   /**
    * Encodes stable evidence of ordered grant coordinates and decisions.
    */
-  public static function encode(string $kind, int $generation, int $cutoff, array $decisions): string {
+  public static function encode(string $kind, int $generation, int $cutoff, array $decisions, GrantReceiptFormat $format = new GrantReceiptFormat()): string {
     return GrantControl::encode([
-      $kind, GrantControl::DOMAIN, $generation, GrantControl::PROVIDER, $cutoff, $decisions,
+      $kind, GrantControl::DOMAIN, $generation, $format->provider, $cutoff, $decisions,
     ]);
   }
 
@@ -28,17 +28,17 @@ final class GrantEvidence {
    * @return array{counts: array<string, int>, observations: array<string, \Drupal\agency_workforce\PersonnelGrant\GrantObservation>}
    *   The decision totals and immutable observations in canonical order.
    */
-  public static function verify(string $payload, string $kind, int $generation): array {
+  public static function verify(string $payload, string $kind, int $generation, GrantReceiptFormat $format = new GrantReceiptFormat()): array {
     if ($payload === '' || strlen($payload) > GrantControl::MAX_DECISION_BYTES) {
       throw new PersonnelGrantRefusal('evidence');
     }
     $data = json_decode($payload, TRUE, 16, JSON_THROW_ON_ERROR);
-    $header = [$kind, GrantControl::DOMAIN, $generation, GrantControl::PROVIDER];
+    $header = [$kind, GrantControl::DOMAIN, $generation, $format->provider];
     if (!is_array($data) || !array_is_list($data) || count($data) !== 6
       || array_slice($data, 0, 4) !== $header
       || !is_int($data[4]) || $data[4] < 1
       || !is_array($data[5]) || !array_is_list($data[5]) || count($data[5]) > GrantControl::MAX_GRANTS
-      || self::encode($kind, $generation, $data[4], $data[5]) !== $payload) {
+      || self::encode($kind, $generation, $data[4], $data[5], $format) !== $payload) {
       throw new PersonnelGrantRefusal('evidence');
     }
     $counts = $kind === 'baseline'
@@ -47,7 +47,7 @@ final class GrantEvidence {
     $previous = '';
     $observations = [];
     foreach ($data[5] as $row) {
-      $observation = self::verifyDecision($row, $kind, $generation, $data[4]);
+      $observation = self::verifyDecision($row, $kind, $generation, $data[4], $format);
       $jti = $observation->record->grant->jti;
       if (strcmp($previous, $jti) >= 0 || !array_key_exists($observation->decision, $counts)) {
         throw new PersonnelGrantRefusal('evidence');
@@ -62,12 +62,12 @@ final class GrantEvidence {
   /**
    * Checks the original coordinates, origin, counters and decision.
    */
-  private static function verifyDecision(array $row, string $kind, int $generation, int $cutoff): GrantObservation {
+  private static function verifyDecision(array $row, string $kind, int $generation, int $cutoff, GrantReceiptFormat $format): GrantObservation {
     if (!array_is_list($row) || count($row) !== 6 || !is_array($row[0])) {
       throw new PersonnelGrantRefusal('evidence');
     }
     [$coords, $issued, $origin, $decision, $uses, $kill] = $row;
-    $grant = self::grant($coords);
+    $grant = self::grant($coords, $format);
     $closed = $uses === $grant->maxUses || $kill !== NULL;
     if ($grant->expiresAt <= $cutoff
       || !is_int($issued) || $issued < 1 || $issued > $generation
@@ -75,7 +75,7 @@ final class GrantEvidence {
       || ($origin === 'baseline') !== ($grant->gateMethod === NULL)
       || ($origin !== 'agency' && $issued === $generation)
       || ($kill === NULL && (!is_int($uses) || $uses < 0 || $uses > $grant->maxUses))
-      || ($kill !== NULL && ($uses !== PHP_INT_MAX || !is_int($kill) || $kill < $grant->expiresAt + GrantControl::KILL_MARGIN))) {
+      || ($kill !== NULL && ($uses !== PHP_INT_MAX || !is_int($kill) || $kill < $grant->expiresAt + $format->killMargin))) {
       throw new PersonnelGrantRefusal('evidence');
     }
 
@@ -95,7 +95,7 @@ final class GrantEvidence {
   /**
    * Accepts only exact ordered coordinates with no additional claims.
    */
-  private static function grant(array $coords): GrantCoordinates {
+  private static function grant(array $coords, GrantReceiptFormat $format): GrantCoordinates {
     $grant = new GrantCoordinates(
       $coords['jti'] ?? '',
       $coords['f'] ?? '',
@@ -105,8 +105,8 @@ final class GrantEvidence {
       $coords['max'] ?? 0,
       $coords['method'] ?? NULL,
     );
-    GrantControl::assertGrant($grant);
-    if ($grant->coordinates() !== $coords) {
+    GrantControl::assertGrant($grant, $format);
+    if ($format->coordinates($grant) !== $coords) {
       throw new PersonnelGrantRefusal('evidence');
     }
     return $grant;
