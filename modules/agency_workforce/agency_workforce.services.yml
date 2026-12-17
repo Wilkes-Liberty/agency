@@ -42,3 +42,6 @@ services:
       - '@agency_workforce.profile_source'
       - '@audit_chain.logger'
       - '@database'
+  agency_workforce.readiness:
+    class: Drupal\agency_workforce\Read\AssignmentReadiness
+    arguments: ['@?agency_credential.reads']

@@ -11,6 +11,28 @@ It grants no permissions, copies no host rows and transfers no authority.
 The native command service requires an explicit current-identity and atomic
 evidence adapter; its default adapter refuses. See [native time](../../docs/NATIVE_TIME.md).
 
+## Assignment readiness and decline
+
+`offerAssignment` accepts an optional list of required credential kinds:
+up to 20 distinct published terms of the `agency_credential_kind`
+vocabulary, stored on the assignment's `required_credential_kinds`
+reference field. `acceptAssignment` evaluates the
+`participant_ready_for_assignment` criterion inside its transaction
+through `agency_workforce.readiness`. An unmet requirement refuses with
+`AssignmentNotReady` and the reason `participant_not_ready`; nothing is
+written. Readiness is never stored. When `agency_workforce` is not
+installed, the criterion cannot report ready and acceptance is refused.
+
+`declineAssignment` moves the current offer to the terminal `declined`
+state for the participant it names, at the inspected revision. It follows
+the other assignment commands: current identity, the participate
+permission, exact retry receipts and required evidence in the same
+transaction.
+
+The module now depends on core Taxonomy for the requirement field.
+`agency_engagement_update_11013` enables Taxonomy when needed and adds
+the empty field; existing offers gain no requirements.
+
 The ports named from the proposed time-transfer reads are:
 
 - an engagement and assignment reader

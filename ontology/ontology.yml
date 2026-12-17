@@ -1567,6 +1567,10 @@ objects:
       - name: capability
         type: string
         marking: internal
+      - name: required_credential_kinds
+        type: entity_reference
+        marking: internal
+        notes: Terms in the agency_credential_kind taxonomy vocabulary that the person must hold verified at acceptance. Empty means no credential requirement. Set by offerAssignment.
     tenant_scope: *tenant_scope
     legacy_sources:
       - wl_time_assignment
@@ -4071,6 +4075,7 @@ actions:
       type: object
     validation_rules:
       - Verify same-tenant Person capability and active work; an offer is not accepted authority.
+      - Required credential kinds are at most 20 distinct published terms of the agency_credential_kind vocabulary.
       - Current identity and authority are checked under an owned transaction before retry and after callbacks.
     permission:
       id: agency_engagement.environment.coordinate
@@ -4103,30 +4108,25 @@ actions:
         statement: The workforce readiness query, evaluated at acceptance, reports the person ready for this assignment. Readiness is never stored.
         over: [assignment_person, assignment_engagement]
         denial_reason: participant_not_ready
-    notes: participant_ready_for_assignment is a proposed criterion. The implemented command does not evaluate it yet.
+    notes: The command evaluates participant_ready_for_assignment inside its transaction through the agency_workforce.readiness query. Each required credential kind must read verified through agency_credential.reads. Without the readiness query, or with a requirement and no credential reads, acceptance is refused.
   - id: declineAssignment
     target_type: Assignment
-    status: proposed
+    status: implemented
     slice: S4
+    owning_service: agency_engagement.time
     input_schema:
       type: object
     validation_rules:
       - Only the intended current Person declines the exact current offer.
       - Declining is terminal and creates no time.
+      - Current identity and authority are checked under an owned transaction before retry and after callbacks.
     permission:
       id: agency_engagement.environment.participate
       kind: entitled_principal
-      notes: The participant the offer names.
+      notes: The participant the offer names. Explicit TimeEnvironmentInterface authority; no Discovery entitlement or implicit Drupal role grants this capability.
     approval_rule: null
-    evidence:
-      emitted: true
-      when: Required local evidence commits atomically with the record; replay emits no duplicate event.
-      fields: [operation, id, uuid, revision, entity_type, actor]
-      forbidden: [note, seconds, billable, commercial_kind, commercial_state, default_billable, public_summary, task_label, tokens, credentials, file_bytes]
-    idempotency_key:
-      required: true
-      pattern: '^[A-Za-z0-9_-]{8,128}$'
-      fingerprint: current account, operation and SHA-256 of exact input
+    evidence: *native_time_evidence
+    idempotency_key: *native_time_idempotency
     reduces_access: false
   - id: revokeAssignment
     target_type: Assignment

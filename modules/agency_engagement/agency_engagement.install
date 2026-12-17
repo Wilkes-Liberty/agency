@@ -5,6 +5,7 @@
  * Empty private client journals. No backfill, roles or provider activation.
  */
 
+use Drupal\agency_engagement\Entity\Assignment;
 use Drupal\agency_engagement\Entity\Engagement;
 use Drupal\agency_engagement\TimeRecords;
 use Drupal\agency_engagement\TimeStatementMembership;
@@ -449,4 +450,35 @@ function agency_engagement_update_11012(): void {
     throw new UpdateException('Time preferences already exist; verify ownership before retrying.');
   }
   $schema->createTable('agency_time_preference', agency_engagement_schema()['agency_time_preference']);
+}
+
+/**
+ * Adds empty assignment credential requirements; existing offers gain none.
+ */
+function agency_engagement_update_11013(): void {
+  // Requirements reference the credential kind taxonomy, now a dependency.
+  if (!\Drupal::moduleHandler()->moduleExists('taxonomy')) {
+    \Drupal::service('module_installer')->install(['taxonomy']);
+  }
+  $manager = \Drupal::entityDefinitionUpdateManager();
+  $name = Assignment::REQUIREMENTS;
+  $expected = \Drupal::service('entity_field.manager')->getFieldStorageDefinitions('agency_assignment')[$name];
+  $installed = $manager->getFieldStorageDefinition($name, 'agency_assignment');
+  if ($installed !== NULL) {
+    if ($installed->getType() !== $expected->getType()
+      || $installed->getCardinality() !== $expected->getCardinality()
+      || $installed->isRevisionable() !== $expected->isRevisionable()
+      || $installed->getProvider() !== $expected->getProvider()
+      || $installed->getSetting('target_type') !== $expected->getSetting('target_type')) {
+      throw new UpdateException('Assignment requirement field definition differs; qualify the existing storage before retrying.');
+    }
+    return;
+  }
+  $schema = \Drupal::database()->schema();
+  foreach (['agency_assignment__' . $name, 'agency_assignment_revision__' . $name] as $table) {
+    if ($schema->tableExists($table)) {
+      throw new UpdateException('Assignment requirement storage is unregistered; verify ownership before retrying.');
+    }
+  }
+  $manager->installFieldStorageDefinition($name, 'agency_assignment', 'agency_engagement', $expected);
 }

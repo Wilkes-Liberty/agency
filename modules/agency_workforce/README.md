@@ -48,6 +48,31 @@ collection and digest. This module does not register
 gain the new types through `agency_workforce_update_10001`. Enabling the
 types does not transfer workforce authority.
 
+## Assignment readiness
+
+`agency_workforce.readiness` (`AssignmentReadiness::readinessFor()`)
+reports whether a person is ready for an assignment. It is computed on
+every call and never stored, and it is not an access decision.
+
+An assignment lists its required credential kinds in
+`required_credential_kinds`, a reference to terms of the
+`agency_credential_kind` taxonomy vocabulary that `agency_credential`
+ships with no terms. An assignment with no requirements is ready. Each
+required kind must read `verified` through `agency_credential.reads`
+(`currentVerification()`). Any other state is not ready and is returned
+as a reason with the kind's term id: `unknown` (no claim), `pending` (no
+decision on the current evidence, including evidence replaced after a
+verification), `not_yet_valid`, `rejected` or `expired`.
+
+This module does not require `agency_credential`. Without it, a
+credential requirement reads `unavailable` and is not ready; an
+assignment without requirements stays ready. The result holds term ids
+and states only, never issuers, scopes or evidence references.
+
+The contract is `Drupal\agency\Readiness\AssignmentReadinessInterface`
+in the base module, so `agency_engagement` evaluates it at acceptance
+without depending on this module.
+
 ## Invitation digest custody
 
 `agency_workforce_invitation` stores digest custody under the source
