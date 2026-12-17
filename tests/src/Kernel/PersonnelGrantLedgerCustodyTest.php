@@ -10,6 +10,7 @@ use Drupal\agency_workforce\PersonnelGrant\GrantControl;
 use Drupal\agency_workforce\PersonnelGrant\GrantCoordinates;
 use Drupal\agency_workforce\PersonnelGrant\GrantEvidence;
 use Drupal\agency_workforce\PersonnelGrant\GrantLedger;
+use Drupal\agency_workforce\PersonnelGrant\GrantReceiptFormat;
 use Drupal\KernelTests\KernelTestBase;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -189,6 +190,75 @@ final class PersonnelGrantLedgerCustodyTest extends KernelTestBase {
       ->validate('agency_workforce');
     $this->assertNotEmpty($reasons);
     $this->assertStringContainsString('recovery', implode(' ', $reasons));
+  }
+
+  /**
+   * Retained File Gate receipts preserve bytes, provider and kill horizon.
+   */
+  public function testFileGateReceiptPreservation(): void {
+    $format = new GrantReceiptFormat('example.staff_grants');
+    $coords = [
+      'jti' => self::JTI_A,
+      'f' => self::FILE,
+      'field' => GrantControl::FIELD,
+      'exp' => 1900000000,
+      'k' => 'staff',
+      'max' => 1,
+    ];
+    $decision = [$coords, 1, 'baseline', 'baseline', PHP_INT_MAX, 1900003600];
+    $values = ['baseline', 'workforce', 2, 'example.staff_grants', 1800000000, [$decision]];
+    $payload = GrantControl::encode($values);
+    $proof = GrantEvidence::verify($payload, 'baseline', 2, $format);
+    $this->assertSame(1, $proof['counts']['baseline']);
+    $this->assertSame(1900003600, $proof['observations'][self::JTI_A]->killThrough);
+    $this->assertSame($payload, GrantEvidence::encode('baseline', 2, 1800000000, [$decision], $format));
+
+    $database = $this->container->get('database');
+    $table = 'fixture_personnel_grant';
+    foreach (GrantLedger::TABLES as $original) {
+      $database->schema()->renameTable($original, $table . substr($original, strlen(GrantLedger::GRANTS)));
+    }
+    $ledger = new GrantLedger($database, $format, $table);
+    $rollback = GrantEvidence::encode('rollback', 2, $values[4], [
+      [$coords, 1, 'baseline', 'preserved', PHP_INT_MAX, 1900003600],
+    ], $format);
+    $this->inTransaction(function () use ($ledger, $payload, $rollback): void {
+      $ledger->enroll(2, hash('sha256', 'fixture'), $payload);
+      $this->assertSame(hash('sha256', $rollback), $ledger->seal(2, $rollback, [
+        'preserved' => 1,
+        'revoked' => 0,
+        'already_closed' => 0,
+      ]));
+    });
+    $this->assertSame(hash('sha256', $payload), $ledger->enrollment()['baseline_digest']);
+    $this->assertSame(hash('sha256', $rollback), $ledger->dispositionDigest(2));
+    $grant = $this->grant(self::JTI_A, method: NULL);
+    $this->inTransaction(function () use ($ledger, $grant): void {
+      $ledger->append($grant, 1, 'baseline');
+      $ledger->terminate($grant, 'revoked', 1900003600);
+    });
+    $this->assertSame(1900003600, $ledger->killThrough($grant));
+    $this->assertTrue($ledger->live(1800000000)[self::JTI_A]->matches($grant));
+
+    $native = $values;
+    $native[3] = GrantControl::PROVIDER;
+    $wrongShape = $values;
+    $wrongShape[5][0][0]['method'] = NULL;
+    $shortKill = $values;
+    $shortKill[5][0][5]--;
+    $wrongOrder = $values;
+    $wrongOrder[5][0][0] = $this->grant(self::JTI_A, method: NULL)->coordinates();
+    foreach ([$native, $wrongShape, $shortKill, $wrongOrder] as $invalid) {
+      try {
+        GrantEvidence::verify(GrantControl::encode($invalid), 'baseline', 2, $format);
+        $this->fail('Mixed receipt formats or insufficient kill horizons must refuse.');
+      }
+      catch (PersonnelGrantRefusal $error) {
+        $this->assertSame('evidence', $error->reason);
+      }
+    }
+    $this->expectException(PersonnelGrantRefusal::class);
+    GrantEvidence::verify($payload, 'baseline', 2);
   }
 
   /**
