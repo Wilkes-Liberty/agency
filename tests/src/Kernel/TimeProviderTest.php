@@ -91,7 +91,7 @@ final class TimeProviderTest extends KernelTestBase {
     $this->refuses(static fn() => agency_engagement_update_11003(), UpdateException::class);
     self::assertSame('1', (string) $db->select('agency_time_mutex', 'm')->fields('m', ['id'])->execute()->fetchField());
     $this->refuses(static fn() => agency_engagement_update_11002(), UpdateException::class);
-    // An upgraded site gains the empty requirement field once; a rerun keeps it.
+    // An upgraded site gains the empty requirement field; a rerun keeps it.
     $updates = \Drupal::entityDefinitionUpdateManager();
     $requirements = $updates->getFieldStorageDefinition(Assignment::REQUIREMENTS, 'agency_assignment');
     self::assertNotNull($requirements);
