@@ -63,4 +63,28 @@ final class ExpenseAccessTest extends ExpenseKernelTestBase {
     $this->assertSame([], $ids);
   }
 
+  /**
+   * The local grants are restricted and open no generic entity access.
+   */
+  public function testLocalGrantsOpenNoEntityAccess(): void {
+    $permissions = $this->container->get('user.permissions')->getPermissions();
+    $this->assertArrayNotHasKey('coordinate agency expenses', $permissions);
+    foreach (['record agency expenses', 'review agency expenses'] as $name) {
+      $this->assertArrayHasKey($name, $permissions);
+      $this->assertTrue($permissions[$name]['restrict access']);
+      $this->assertSame('agency_expense', $permissions[$name]['provider']);
+    }
+    $expense = $this->createExpense();
+    $expense->save();
+    $reviewer = $this->grantedUser('example-access-reviewer', 'review agency expenses');
+    foreach ([$this->coordinator, $reviewer] as $account) {
+      foreach (['view', 'update', 'delete'] as $operation) {
+        $this->assertTrue(
+          $expense->access($operation, $account, TRUE)->isForbidden(),
+          $operation,
+        );
+      }
+    }
+  }
+
 }

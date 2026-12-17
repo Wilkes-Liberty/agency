@@ -18,7 +18,7 @@ this plan or by installing the base module.
 | `agency_commercial_contacts` | Private person-shaped commercial contact history | Native storage registered; authority qualification remains separate |
 | `agency_recruiting` | Career postings, applications and candidate progression | Storage registered; full recruiting workflow remains incomplete |
 | `agency_engagement` | Engagement, client membership, time records, statement snapshots and invoice draft rules | Existing implementations; migration and authority work continues |
-| `agency_expense` | Expense submission, review and reimbursement obligations | Storage and recordExpense implemented; later transitions remain planned |
+| `agency_expense` | Expense submission, review and reimbursement obligations | Storage, record, submit, approve, reject and reimbursement request implemented; payment-engine adapter is host wiring |
 | `agency_agreement` | Agreements, changes, renewals and termination | Storage registered; named write actions remain planned |
 | `agency_campaign` | Campaign planning and launch | Storage and launchCampaign implemented; channel adapters remain planned |
 | `agency_intake` | Qualified inquiries and durable delivery | Existing implementation; host delivery adapter required |
@@ -31,8 +31,8 @@ this plan or by installing the base module.
 | `agency_billing` | Merchant invoice creation, review, issuance, corrections and obligation tracking. | Hidden experimental scaffold; no domain implementation |
 | `agency_time` | Time-entry and statement workflow presentation over the existing time owner. | Hidden experimental scaffold; no domain implementation |
 | `agency_personnel` | Confidential employment and contractor administration, personnel records and offboarding. | Hidden experimental scaffold; no domain implementation |
-| `agency_credential` | Credential evidence, verification source, scope, validity and renewal workflow. | Hidden experimental scaffold; no domain implementation |
-| `agency_availability` | Offered capacity, timezone, freshness, tentative holds and conflicts with accepted commitments. | Hidden experimental scaffold; no domain implementation |
+| `agency_credential` | Credential evidence, verification source, scope, validity and renewal workflow. | Claim and append-only verification storage with submit, renew, verify, reject and expire actions; readiness not implemented |
+| `agency_availability` | Offered capacity, timezone, freshness, tentative holds and conflicts with accepted commitments. | Offer and hold storage, the four ontology actions and a coordinator capacity read; conflicts with accepted assignments are not yet projected |
 | `agency_roster` | Continuing approved participation, pause, return and departure between engagements. | Hidden experimental scaffold; no domain implementation |
 | `agency_portal` | Audience-specific participant and client workspace composition. | Hidden experimental scaffold; no domain implementation |
 | `agency_jsonapi` | Explicitly reviewed entity resources for clients that need JSON:API. | Hidden experimental scaffold; no domain implementation |

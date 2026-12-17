@@ -6,6 +6,7 @@ namespace Drupal\Tests\agency\Kernel;
 
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Entity\RevisionableStorageInterface;
+use Drupal\agency_engagement\Entity\Assignment;
 use Drupal\agency_engagement\Entity\TimeRecord;
 use Drupal\Core\Utility\UpdateException;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
@@ -20,6 +21,10 @@ use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Drupal\agency_engagement\TimeActor;
 use Drupal\user\Entity\User;
 use Drupal\agency_engagement\TimeRecords;
+use Drupal\agency_engagement\Exception\AssignmentNotReady;
+use Drupal\agency_credential\CredentialReads;
+use Drupal\agency_workforce\Read\AssignmentReadiness;
+use Drupal\taxonomy\Entity\Term;
 use Drupal\Core\Entity\EntityStorageException;
 use Drupal\KernelTests\KernelTestBase;
 use PHPUnit\Framework\Attributes\Group;
@@ -41,8 +46,9 @@ final class TimeProviderTest extends KernelTestBase {
    * {@inheritdoc}
    */
   protected static $modules = [
-    'system', 'user', 'key', 'encrypt', 'audit_chain', 'field_guard',
-    'agency', 'agency_engagement',
+    'system', 'user', 'field', 'text', 'filter', 'options', 'taxonomy',
+    'key', 'encrypt', 'audit_chain', 'field_guard',
+    'agency', 'agency_engagement', 'agency_workforce', 'agency_credential',
   ];
 
   /**
@@ -85,6 +91,16 @@ final class TimeProviderTest extends KernelTestBase {
     $this->refuses(static fn() => agency_engagement_update_11003(), UpdateException::class);
     self::assertSame('1', (string) $db->select('agency_time_mutex', 'm')->fields('m', ['id'])->execute()->fetchField());
     $this->refuses(static fn() => agency_engagement_update_11002(), UpdateException::class);
+    // An upgraded site gains the empty requirement field; a rerun keeps it.
+    $updates = \Drupal::entityDefinitionUpdateManager();
+    $requirements = $updates->getFieldStorageDefinition(Assignment::REQUIREMENTS, 'agency_assignment');
+    self::assertNotNull($requirements);
+    $updates->uninstallFieldStorageDefinition($requirements);
+    self::assertNull($updates->getFieldStorageDefinition(Assignment::REQUIREMENTS, 'agency_assignment'));
+    agency_engagement_update_11013();
+    agency_engagement_update_11013();
+    self::assertNotNull($updates->getFieldStorageDefinition(Assignment::REQUIREMENTS, 'agency_assignment'));
+    self::assertArrayNotHasKey(Assignment::REQUIREMENTS, $updates->getChangeList()['agency_assignment']['field_storage_definitions'] ?? []);
     $entities = $this->container->get('entity_type.manager');
     foreach ([
       'agency_engagement', 'agency_assignment', 'agency_time_entry',
@@ -169,7 +185,8 @@ final class TimeProviderTest extends KernelTestBase {
     $clock->method('getCurrentTime')->willReturnCallback(static function () use (&$now): int {
       return $now;
     });
-    $commands = new TimeRecords($db, $this->container->get('entity_type.manager'), $environment, $clock);
+    // Offers in this journey set no credential requirement, so they read ready.
+    $commands = new TimeRecords($db, $this->container->get('entity_type.manager'), $environment, $clock, new AssignmentReadiness());
     $this->container->set('agency_engagement.time', $commands);
     $environment->uid = (int) $people['manager']->id();
     $work = $commands->createEngagement('work-key-0001', 'Internal work');
@@ -1151,6 +1168,234 @@ final class TimeProviderTest extends KernelTestBase {
     $environment->uid = (int) $people['other']->id();
     $environment->permissions[$environment->uid] = [];
     $this->refuses(fn() => $commands->undoEdit('draft-undo-move1', $moved['id'], $moved['revision'], $moved['entries']), AccessDeniedHttpException::class);
+  }
+
+  /**
+   * Acceptance evaluates computed readiness; decline is a terminal refusal.
+   *
+   * Failure modes: acceptance without the required verified credential,
+   * readiness that changed after the offer, missing credential or workforce
+   * reads, decline by another person or from a non-offered state, replay,
+   * and decline evidence failure.
+   */
+  public function testAssignmentReadinessCriterionAndDecline(): void {
+    $this->installEntitySchema('user');
+    $this->installEntitySchema('taxonomy_term');
+    $this->installSchema('user', ['users_data']);
+    $this->installConfig(['system', 'user', 'agency_credential']);
+    $this->installEntitySchema('agency_credential');
+    $this->installEntitySchema('agency_credential_verification');
+    $this->container->get('module_handler')->loadInclude('agency_engagement', 'install');
+    $this->installSchema('agency_engagement', array_keys(agency_engagement_schema()));
+    agency_engagement_install();
+    foreach (TimeRecords::TYPES as $type) {
+      $this->installEntitySchema($type);
+    }
+    $db = $this->container->get('database');
+    $db->schema()->createTable('time_proof_evidence', [
+      'fields' => [
+        'id' => ['type' => 'serial', 'not null' => TRUE],
+        'operation' => ['type' => 'varchar', 'length' => 32, 'not null' => TRUE],
+        'metadata' => ['type' => 'text', 'not null' => TRUE],
+      ],
+      'primary key' => ['id'],
+    ]);
+    $entities = $this->container->get('entity_type.manager');
+    $people = [];
+    foreach (['reserved', 'manager', 'participant', 'other'] as $name) {
+      $people[$name] = User::create(['name' => 'example-' . $name, 'status' => 1]);
+      $people[$name]->save();
+    }
+    $environment = new TimeProviderEnvironment($db, $entities);
+    $tenant = '11111111-1111-4111-8111-111111111111';
+    foreach (['manager', 'participant', 'other'] as $name) {
+      $uid = (int) $people[$name]->id();
+      $environment->identities[$uid] = new TimeActor($uid, $tenant, $people[$name]->uuid());
+      $environment->permissions[$uid] = $name === 'manager' ? ['coordinate'] : ['participate', 'record'];
+    }
+    $kinds = [];
+    foreach (['license', 'clearance', 'retired'] as $name) {
+      $term = Term::create([
+        'vid' => 'agency_credential_kind',
+        'name' => 'Example ' . $name,
+        'status' => $name !== 'retired',
+      ]);
+      $term->save();
+      $kinds[$name] = (int) $term->id();
+    }
+    $now = 1800000000;
+    $clock = $this->createMock(TimeInterface::class);
+    $clock->method('getCurrentTime')->willReturnCallback(static function () use (&$now): int {
+      return $now;
+    });
+    $readiness = new AssignmentReadiness(new CredentialReads($entities, $clock));
+    $commands = new TimeRecords($db, $entities, $environment, $clock, $readiness);
+    $this->container->set('agency_engagement.time', $commands);
+    $participant = $people['participant']->uuid();
+    $claim = function (string $kind, string $digest, int $until, ?string $supersedes = NULL) use ($entities, $participant, $kinds, &$now): string {
+      $record = $entities->getStorage('agency_credential')->create([
+        'person_uuid' => $participant,
+        'kind' => $kinds[$kind],
+        'issuer' => 'Example board',
+        'scope' => 'Example region',
+        'valid_from' => $now - 60,
+        'valid_until' => $until,
+        'evidence_reference' => '00000000-0000-4000-8000-00000000f001',
+        'evidence_digest' => hash('sha256', $digest),
+        'supersedes_uuid' => $supersedes,
+        'status' => 'submitted',
+      ]);
+      $record->save();
+      return $record->uuid();
+    };
+    $decide = function (string $credential, string $digest, string $decision) use ($entities, $people, &$now): void {
+      $entities->getStorage('agency_credential_verification')->create([
+        'credential_uuid' => $credential,
+        'decision' => $decision,
+        'source' => 'issuer_registry',
+        'verifier_uid' => $people['manager']->id(),
+        'scope' => 'Example region',
+        'evidence_digest' => hash('sha256', $digest),
+        'effective_at' => $now,
+      ])->save();
+    };
+    $notReady = function (\Closure $operation, array $expected): void {
+      $error = NULL;
+      try {
+        $operation();
+      }
+      catch (\Throwable $caught) {
+        $error = $caught;
+      }
+      self::assertInstanceOf(AssignmentNotReady::class, $error);
+      self::assertSame('participant_not_ready', $error->reason);
+      self::assertSame($expected, $error->unmet);
+    };
+    $evidence = static fn(string $operation): int => (int) $db->select('time_proof_evidence', 'e')
+      ->condition('operation', $operation)->countQuery()->execute()->fetchField();
+    $assignments = $entities->getStorage('agency_assignment');
+    self::assertInstanceOf(RevisionableStorageInterface::class, $assignments);
+    $status = function (int $id) use ($assignments): string {
+      $assignments->resetCache([$id]);
+      $record = $assignments->load($id);
+      self::assertInstanceOf(TimeRecord::class, $record);
+      return $record->get('status')->value;
+    };
+
+    $environment->uid = (int) $people['manager']->id();
+    $work = [];
+    foreach (range(1, 5) as $number) {
+      $work[$number] = $commands->createEngagement('ready-work-000' . $number, 'Example work ' . $number);
+    }
+    // Requirements must be distinct published terms of the shipped vocabulary.
+    $this->refuses(fn() => $commands->offerAssignment('ready-offer-bad1', $work[1]['id'], $participant, 'contributor', [$kinds['retired']]), \InvalidArgumentException::class);
+    $this->refuses(fn() => $commands->offerAssignment('ready-offer-bad2', $work[1]['id'], $participant, 'contributor', [999999]), \InvalidArgumentException::class);
+    $twice = [$kinds['license'], $kinds['license']];
+    $this->refuses(fn() => $commands->offerAssignment('ready-offer-bad3', $work[1]['id'], $participant, 'contributor', $twice), \InvalidArgumentException::class);
+    $required = $commands->offerAssignment('ready-offer-0001', $work[1]['id'], $participant, 'contributor', [$kinds['license']]);
+    self::assertSame($required, $commands->offerAssignment('ready-offer-0001', $work[1]['id'], $participant, 'contributor', [$kinds['license']]));
+    $this->refuses(fn() => $commands->offerAssignment('ready-offer-0001', $work[1]['id'], $participant, 'contributor', [$kinds['clearance']]), ConflictHttpException::class);
+    $changing = $commands->offerAssignment('ready-offer-0002', $work[2]['id'], $participant, 'contributor', [$kinds['license']]);
+    $plain = $commands->offerAssignment('ready-offer-0003', $work[3]['id'], $participant, 'contributor');
+    $unavailable = $commands->offerAssignment('ready-offer-0004', $work[4]['id'], $participant, 'contributor', [$kinds['clearance']]);
+    $declined = $commands->offerAssignment('ready-offer-0005', $work[5]['id'], $participant, 'contributor', [$kinds['clearance']]);
+    $stored = $assignments->load($required['id']);
+    self::assertInstanceOf(TimeRecord::class, $stored);
+    self::assertSame([['target_id' => (string) $kinds['license']]], array_map(static fn(array $item): array => ['target_id' => (string) $item['target_id']], $stored->get(Assignment::REQUIREMENTS)->getValue()));
+
+    // A missing credential refuses acceptance with the declared reason and
+    // leaves no write, evidence or retry receipt behind.
+    $environment->uid = (int) $people['participant']->id();
+    $acceptedEvidence = $evidence('assignment_accepted');
+    $notReady(fn() => $commands->acceptAssignment('ready-accept-0001', $required['id'], $required['revision']),
+      [['requirement' => 'credential', 'kind' => $kinds['license'], 'state' => 'unknown']]);
+    self::assertSame('offered', $status($required['id']));
+    self::assertSame($acceptedEvidence, $evidence('assignment_accepted'));
+
+    // A pending or rejected claim is not ready either.
+    $license = $claim('license', 'license-v1', $now + 86400);
+    $notReady(fn() => $commands->acceptAssignment('ready-accept-0001', $required['id'], $required['revision']),
+      [['requirement' => 'credential', 'kind' => $kinds['license'], 'state' => 'pending']]);
+    $decide($license, 'license-v1', 'rejected');
+    $notReady(fn() => $commands->acceptAssignment('ready-accept-0001', $required['id'], $required['revision']),
+      [['requirement' => 'credential', 'kind' => $kinds['license'], 'state' => 'rejected']]);
+
+    // Once verified, the same retry key accepts: the refusals stored nothing.
+    $now++;
+    $decide($license, 'license-v1', 'verified');
+    $accepted = $commands->acceptAssignment('ready-accept-0001', $required['id'], $required['revision']);
+    self::assertSame('accepted', $status($required['id']));
+    self::assertSame($acceptedEvidence + 1, $evidence('assignment_accepted'));
+    self::assertSame($accepted, $commands->acceptAssignment('ready-accept-0001', $required['id'], $required['revision']));
+    self::assertSame($acceptedEvidence + 1, $evidence('assignment_accepted'));
+
+    // The second offer was made while the participant was ready. Readiness
+    // read at acceptance wins: expiry, then replaced evidence, refuse it.
+    $now += 86400;
+    $notReady(fn() => $commands->acceptAssignment('ready-accept-0002', $changing['id'], $changing['revision']),
+      [['requirement' => 'credential', 'kind' => $kinds['license'], 'state' => 'expired']]);
+    $renewal = $claim('license', 'license-v2', $now + 86400, $license);
+    $notReady(fn() => $commands->acceptAssignment('ready-accept-0002', $changing['id'], $changing['revision']),
+      [['requirement' => 'credential', 'kind' => $kinds['license'], 'state' => 'pending']]);
+    $decide($renewal, 'license-v2', 'verified');
+    $commands->acceptAssignment('ready-accept-0002', $changing['id'], $changing['revision']);
+    self::assertSame('accepted', $status($changing['id']));
+
+    // Without credential reads, a requirement fails closed and an offer
+    // without requirements stays ready.
+    $withoutCredentials = new TimeRecords($db, $entities, $environment, $clock, new AssignmentReadiness());
+    $this->container->set('agency_engagement.time', $withoutCredentials);
+    $notReady(fn() => $withoutCredentials->acceptAssignment('ready-accept-0004', $unavailable['id'], $unavailable['revision']),
+      [['requirement' => 'credential', 'kind' => $kinds['clearance'], 'state' => 'unavailable']]);
+    // Without the workforce readiness query, nothing can report ready.
+    $withoutReadiness = new TimeRecords($db, $entities, $environment, $clock);
+    $this->container->set('agency_engagement.time', $withoutReadiness);
+    $notReady(fn() => $withoutReadiness->acceptAssignment('ready-accept-0003', $plain['id'], $plain['revision']),
+      [['requirement' => 'readiness', 'kind' => 0, 'state' => 'unavailable']]);
+    $this->container->set('agency_engagement.time', $withoutCredentials);
+    $withoutCredentials->acceptAssignment('ready-accept-0003', $plain['id'], $plain['revision']);
+    self::assertSame('accepted', $status($plain['id']));
+    $this->container->set('agency_engagement.time', $commands);
+
+    // Only the participant the offer names declines it.
+    foreach (['other', 'manager'] as $name) {
+      $environment->uid = (int) $people[$name]->id();
+      $this->refuses(fn() => $commands->declineAssignment('ready-decline-01', $declined['id'], $declined['revision']), AccessDeniedHttpException::class);
+    }
+    $environment->uid = (int) $people['participant']->id();
+    // Accepted and revoked assignments are not offers.
+    $this->refuses(fn() => $commands->declineAssignment('ready-decline-02', $required['id'], $accepted['revision']), ConflictHttpException::class);
+    $environment->uid = (int) $people['manager']->id();
+    $revoked = $commands->revokeAssignment('ready-revoke-0001', $unavailable['id'], $unavailable['revision']);
+    $environment->uid = (int) $people['participant']->id();
+    $this->refuses(fn() => $commands->declineAssignment('ready-decline-03', $unavailable['id'], $revoked['revision']), ConflictHttpException::class);
+    self::assertSame('revoked', $status($unavailable['id']));
+
+    // Decline evidence failure rolls back the state change and the receipt.
+    $declinedEvidence = $evidence('assignment_declined');
+    $environment->failEvidence = TRUE;
+    $environment->failOperation = 'assignment_declined';
+    $this->refuses(fn() => $commands->declineAssignment('ready-decline-01', $declined['id'], $declined['revision']), TimeProviderEvidenceFailure::class);
+    $environment->failEvidence = FALSE;
+    $environment->failOperation = '';
+    self::assertSame('offered', $status($declined['id']));
+    self::assertSame($declinedEvidence, $evidence('assignment_declined'));
+    self::assertSame(0, (int) $db->select('agency_time_command', 'c')->condition('operation', 'assignment_declined')->countQuery()->execute()->fetchField());
+
+    // Decline is terminal, keeps the offer revision and replays exactly.
+    $decline = $commands->declineAssignment('ready-decline-01', $declined['id'], $declined['revision']);
+    self::assertGreaterThan($declined['revision'], $decline['revision']);
+    self::assertSame('declined', $status($declined['id']));
+    $offerRevision = $assignments->loadRevision($declined['revision']);
+    self::assertInstanceOf(TimeRecord::class, $offerRevision);
+    self::assertSame('offered', $offerRevision->get('status')->value);
+    self::assertSame($declinedEvidence + 1, $evidence('assignment_declined'));
+    self::assertSame($decline, $commands->declineAssignment('ready-decline-01', $declined['id'], $declined['revision']));
+    self::assertSame($declinedEvidence + 1, $evidence('assignment_declined'));
+    $this->refuses(fn() => $commands->declineAssignment('ready-decline-01', $declined['id'], $decline['revision']), ConflictHttpException::class);
+    $this->refuses(fn() => $commands->declineAssignment('ready-decline-04', $declined['id'], $decline['revision']), ConflictHttpException::class);
+    $this->refuses(fn() => $commands->acceptAssignment('ready-accept-0005', $declined['id'], $decline['revision']), ConflictHttpException::class);
+    self::assertSame([], $commands->listOwnAssignmentOffers());
   }
 
   /**

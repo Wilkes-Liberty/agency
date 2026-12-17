@@ -107,16 +107,15 @@ final class OntologyContractTest extends TestCase {
 
   /**
    * Object type ids that remain proposed for slice 5.
+   *
+   * Availability and AvailabilityHold are implemented by
+   * agency_availability. Credential and CredentialVerification are
+   * implemented by agency_credential. Expense is implemented by
+   * agency_expense.
    */
   private const SLICE_FIVE_TYPES = [
-    'Expense',
-    'Credential',
-    'Availability',
     'Campaign',
     'Agreement',
-    'CredentialVerification',
-    'AvailabilityHold',
-    'RosterParticipation',
     'Solicitation',
     'ComplianceRequirement',
     'ProposalResponse',

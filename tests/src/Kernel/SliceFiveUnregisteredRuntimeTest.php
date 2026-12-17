@@ -6,14 +6,15 @@ namespace Drupal\Tests\agency\Kernel;
 
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\agency_staff\Storage\DomainStore;
+use Drupal\agency\Readiness\AssignmentReadinessInterface;
 use Drupal\agency_workforce\WorkforceTypes;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
- * Runtime proof that credential, availability and roster stay unregistered.
+ * Runtime proof that credential and roster stay unregistered.
  *
- * YAML still names Credential and Availability on agency_workforce. Enabling
+ * YAML still names Credential on agency_workforce. Enabling
  * that module with registered Slice 5 storage must not park those types.
  *
  * @group agency
@@ -27,7 +28,6 @@ final class SliceFiveUnregisteredRuntimeTest extends KernelTestBase {
    */
   private const UNREGISTERED_MODULES = [
     'agency_credential',
-    'agency_availability',
     'agency_roster',
   ];
 
@@ -36,7 +36,6 @@ final class SliceFiveUnregisteredRuntimeTest extends KernelTestBase {
    */
   private const UNREGISTERED_TYPES = [
     'agency_credential',
-    'agency_availability',
     'agency_roster',
   ];
 
@@ -45,10 +44,8 @@ final class SliceFiveUnregisteredRuntimeTest extends KernelTestBase {
    */
   private const UNREGISTERED_SERVICE_FRAGMENTS = [
     'agency_credential',
-    'agency_availability',
     'agency_roster',
     'verifyCredential',
-    'offerAvailability',
   ];
 
   /**
@@ -60,6 +57,8 @@ final class SliceFiveUnregisteredRuntimeTest extends KernelTestBase {
     'field',
     'text',
     'filter',
+    'options',
+    'taxonomy',
     'key',
     'encrypt',
     'audit_chain',
@@ -88,6 +87,7 @@ final class SliceFiveUnregisteredRuntimeTest extends KernelTestBase {
     $this->installSchema('agency_expense', [
       'agency_expense_outbox',
       'agency_expense_intent',
+      'agency_expense_obligation',
     ]);
     $this->installEntitySchema('agency_agreement');
     foreach (WorkforceTypes::ALL as $type) {
@@ -136,10 +136,13 @@ final class SliceFiveUnregisteredRuntimeTest extends KernelTestBase {
     $this->assertContains('agency_campaign.launch', $ids);
     $this->assertContains('agency_expense.record', $ids);
     $this->assertContains('agency_workforce.invitations', $ids);
+    // The readiness query builds without agency_credential; credential
+    // requirements then read unavailable instead of breaking the container.
+    $this->assertInstanceOf(AssignmentReadinessInterface::class, $this->container->get('agency_workforce.readiness'));
   }
 
   /**
-   * Credential, availability and roster stay off the enabled container.
+   * Credential and roster stay off the enabled container.
    */
   public function testCredentialAvailabilityRosterStayUnregisteredAtRuntime(): void {
     $this->assertUnregisteredStayAbsent();
@@ -208,7 +211,7 @@ final class SliceFiveUnregisteredRuntimeTest extends KernelTestBase {
   }
 
   /**
-   * Credential, availability and roster stay unregistered.
+   * Credential and roster stay unregistered.
    */
   private function assertUnregisteredStayAbsent(): void {
     $handler = $this->container->get('module_handler');

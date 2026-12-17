@@ -5,6 +5,8 @@
  * Expense records use the Entity API; intents and evidence are local.
  */
 
+use Drupal\agency_expense\Entity\Expense;
+
 /**
  * Implements hook_schema().
  */
@@ -77,5 +79,145 @@ function agency_expense_schema(): array {
       ],
       'primary key' => ['id'],
     ],
+    'agency_expense_obligation' => [
+      'description' => 'Reimbursement obligations for the payment engine and their normalized outcomes.',
+      'fields' => [
+        'id' => [
+          'type' => 'varchar',
+          'length' => 36,
+          'not null' => TRUE,
+        ],
+        'expense_uuid' => [
+          'type' => 'varchar',
+          'length' => 36,
+          'not null' => TRUE,
+        ],
+        'expense_revision' => [
+          'type' => 'int',
+          'not null' => TRUE,
+        ],
+        'amount' => [
+          'type' => 'varchar',
+          'length' => 32,
+          'not null' => TRUE,
+        ],
+        'recorded' => [
+          'type' => 'int',
+          'size' => 'big',
+          'not null' => TRUE,
+        ],
+        'outcome_id' => [
+          'type' => 'varchar',
+          'length' => 128,
+          'not null' => FALSE,
+        ],
+        'outcome_recorded' => [
+          'type' => 'int',
+          'size' => 'big',
+          'not null' => FALSE,
+        ],
+        'outcome_receipt' => [
+          'type' => 'text',
+          'not null' => FALSE,
+        ],
+      ],
+      'primary key' => ['id'],
+      'unique keys' => [
+        'expense' => ['expense_uuid'],
+      ],
+      'indexes' => [
+        'pending' => ['outcome_recorded', 'recorded'],
+      ],
+    ],
   ];
+}
+
+/**
+ * Adds review fields, the category reference, list status and obligations.
+ */
+function agency_expense_update_11001(): string {
+  $missing = array_values(array_filter(
+    ['options', 'taxonomy'],
+    static fn(string $module): bool => !\Drupal::moduleHandler()->moduleExists($module),
+  ));
+  if ($missing !== []) {
+    \Drupal::service('module_installer')->install($missing);
+  }
+  \Drupal::service('config.installer')->installOptionalConfig(NULL, [
+    'module' => 'agency_expense',
+  ]);
+  $manager = \Drupal::entityDefinitionUpdateManager();
+  $definitions = \Drupal::service('entity_field.manager')
+    ->getFieldStorageDefinitions('agency_expense');
+  foreach ([
+    'receipt_reference',
+    'category',
+    'reviewer_uid',
+    'rejection_reason',
+  ] as $name) {
+    if (!$manager->getFieldStorageDefinition($name, 'agency_expense')) {
+      $manager->installFieldStorageDefinition(
+        $name,
+        'agency_expense',
+        'agency_expense',
+        $definitions[$name],
+      );
+    }
+  }
+  $status = $manager->getFieldStorageDefinition('status', 'agency_expense');
+  if ($status && $status->getType() !== 'list_string') {
+    _agency_expense_status_to_list($definitions['status']);
+  }
+  $schema = \Drupal::database()->schema();
+  if (!$schema->tableExists('agency_expense_obligation')) {
+    $schema->createTable(
+      'agency_expense_obligation',
+      agency_expense_schema()['agency_expense_obligation'],
+    );
+  }
+  if (!\Drupal::entityTypeManager()->hasDefinition('taxonomy_vocabulary')
+    || !\Drupal::entityTypeManager()->getStorage('taxonomy_vocabulary')
+      ->load(Expense::CATEGORY_VOCABULARY)) {
+    throw new \RuntimeException('The expense category vocabulary is missing.');
+  }
+  return 'Added expense review fields, the category reference and the reimbursement obligation table.';
+}
+
+/**
+ * Converts the stored status field to the closed list field type.
+ *
+ * Core refuses a field type change on a column with data, so the values
+ * are held, cleared, converted and written back in one transaction.
+ *
+ * @param \Drupal\Core\Field\FieldStorageDefinitionInterface $definition
+ *   The list_string status definition from code.
+ */
+function _agency_expense_status_to_list($definition): void {
+  $database = \Drupal::database();
+  $transaction = $database->startTransaction();
+  try {
+    $held = [];
+    foreach (['agency_expense' => 'id', 'agency_expense_revision' => 'revision_id'] as $table => $key) {
+      $held[$table] = $database->select($table, 't')
+        ->fields('t', [$key, 'status'])
+        ->isNotNull('status')
+        ->execute()
+        ->fetchAllKeyed();
+      $database->update($table)->fields(['status' => NULL])->execute();
+    }
+    \Drupal::entityDefinitionUpdateManager()
+      ->updateFieldStorageDefinition($definition);
+    foreach (['agency_expense' => 'id', 'agency_expense_revision' => 'revision_id'] as $table => $key) {
+      foreach ($held[$table] as $id => $value) {
+        $database->update($table)->fields(['status' => $value])
+          ->condition($key, $id)
+          ->execute();
+      }
+    }
+  }
+  catch (\Throwable $exception) {
+    $transaction->rollBack();
+    throw $exception;
+  }
+  unset($transaction);
 }

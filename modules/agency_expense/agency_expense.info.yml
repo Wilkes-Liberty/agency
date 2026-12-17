@@ -1,9 +1,11 @@
 name: Agency Expense
 type: module
-description: 'Stores expense records and the recordExpense action. Enabling it creates no expenses and grants no assignment or roster authority.'
+description: 'Stores expense records and the record, submit, review and reimbursement-request actions. Enabling it creates no expenses and grants no assignment, engagement or roster authority.'
 core_version_requirement: ^11.4
 package: Agency
 dependencies:
   - agency:agency
   - audit_chain:audit_chain
+  - drupal:options
+  - drupal:taxonomy
   - field_guard:field_guard

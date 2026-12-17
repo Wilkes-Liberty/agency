@@ -21,7 +21,11 @@ final class ExpenseRefusal extends \RuntimeException {
       'timeout',
       'not_found',
       'collision',
+      'conflict',
       'failed',
+      'no_active_assignment',
+      'self_review_denied',
+      'not_engagement_reviewer',
     ], TRUE) ? $reason : 'failed';
     parent::__construct($this->reason);
   }

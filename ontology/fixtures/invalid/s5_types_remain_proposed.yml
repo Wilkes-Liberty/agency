@@ -51,13 +51,13 @@ objects:
     cross_tenant_reads: denied
   legacy_sources:
   - crm_contact
-- id: Expense
-  machine_name: agency_expense
-  label: Expense
+- id: Campaign
+  machine_name: agency_campaign
+  label: Campaign
   status: implemented
   slice: S5
   owning_submodule:
-    name: agency_expense
+    name: agency_campaign
     status: proposed
   identifiers:
     integer_id: true
@@ -66,13 +66,13 @@ objects:
   revisionable: true
   lifecycle:
     states:
-    - id: drafted
+    - id: draft
       terminal: false
     transitions: []
   properties:
-  - name: amount
-    type: decimal
-    marking: financial
+  - name: title
+    type: string
+    marking: internal
   tenant_scope:
     isolation: tenant
     cross_tenant_reads: denied

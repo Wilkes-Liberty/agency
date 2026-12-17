@@ -1,52 +1,123 @@
 # Agency Expense
 
-This module registers expense storage and the `recordExpense` action.
-Enabling it creates no expenses, routes, forms, Views or menu links. It
-copies no host data and grants no relationship, assignment or roster
-authority.
+This module registers expense storage and five actions: `recordExpense`,
+`submitExpense`, `approveExpense`, `rejectExpense` and
+`requestReimbursement`. Enabling it creates no expenses, routes, forms,
+Views or menu links. It copies no host data and grants no relationship,
+assignment, engagement or roster authority.
 
-Ontology YAML still marks Expense as proposed. This registration does
-not flip that status, write an authority row or run a copier. Agency is
-the sole authority for this type; there is no Chronicle source.
+Ontology YAML marks Expense, its five actions and the `expense_assignment`
+link as implemented. Agency is the sole authority for this type; there is
+no Chronicle source.
 
 ## Record type
 
 | Ontology row | Machine name | States |
 | --- | --- | --- |
-| Expense | `agency_expense` | `drafted`, `submitted`, `approved`, `reimbursed` |
+| Expense | `agency_expense` | `drafted`, `submitted`, `approved`, `rejected`, `reimbursement_requested`, `reimbursed` |
+
+`status` is a list field whose allowed values are exactly these states, so
+Views can filter on it. Only the actions below change it. Every change
+saves a new revision; earlier revisions are never rewritten.
+
+| Field | Marking | Notes |
+| --- | --- | --- |
+| `amount` | financial | Positive decimal, at most four places. |
+| `assignment_uuid` | internal | The assignment the expense belongs to. |
+| `category` | internal | Term in the `agency_expense_category` vocabulary. |
+| `receipt_reference` | confidential | File Gate object UUID. Receipt bytes never live on the expense. |
+| `reviewer_uid` | internal | Account that approved or rejected. The submitter is `owner_uid`. |
+| `rejection_reason` | confidential | Required on rejection. |
 
 Entity access is denied by default, including for user 1. Access-checked
-entity queries return no rows. Writes go through `recordExpense` only.
+entity queries return no rows.
 
-## recordExpense
+## Expense category vocabulary
 
-The action requires an explicit `coordinate agency expenses` grant on a
-fresh, non-anonymous account. User 1 does not satisfy that grant by the
-administrator shortcut. Ontology YAML names
-`agency_engagement.coordinate`; this module keeps a local permission so
-Slice 4 engagement remains a separate boundary.
+The module ships the `agency_expense_category` taxonomy vocabulary as
+optional config with no terms. Terms are installation configuration.
+`recordExpense` accepts an optional `category_uuid` naming a published term
+in that vocabulary; any other term is refused.
 
-| Input | Result |
-| --- | --- |
-| `amount` | Creates a `drafted` expense owned by the coordinator. |
-| `assignment_uuid` | Optional opaque UUID. Not resolved against assignment storage. |
+## Grants
 
-Submit, approve and reimburse remain ontology states without an action.
+| Permission | Ontology id | Actions |
+| --- | --- | --- |
+| `record agency expenses` | `agency_expense.record` | `recordExpense`, `submitExpense` on the holder's own expenses |
+| `review agency expenses` | `agency_expense.review` | `approveExpense`, `rejectExpense`, `requestReimbursement` |
 
-Deny paths, checked first:
+Both are explicit grants on a fresh, active, non-anonymous account. User 1
+does not satisfy them through the administrator shortcut. Neither grants
+nor requires an `agency_engagement` permission.
 
-- a caller-supplied `tenant` argument
-- a `not_after` deadline that is missing as an integer or has passed
-- a malformed idempotency key
-- anonymous, ungranted or inactive callers
-- a missing, non-positive or over-precise amount
-- a drifted payload on a reused key
+## Submission criteria
 
-The same coordinator, key and payload returns the original receipt.
-Required evidence is inserted in the same transaction as the expense
-row. Evidence metadata is limited to event id, expense id, actor hash,
-state and effective time. Amounts, assignment ids, contacts, tokens and
-files are forbidden there.
+Criteria are checked inside the action's transaction, before the write.
+
+| Criterion | Actions | Refusal |
+| --- | --- | --- |
+| `active_assignment_exists` | record, submit | `no_active_assignment` |
+| `approver_is_not_submitter` | approve, reject, request | `self_review_denied` |
+| `approver_reviews_engagement` | approve, reject, request | `not_engagement_reviewer` |
+
+Assignment and engagement review answers come from the
+`agency_expense.assignment_authority` service
+(`ExpenseAssignmentAuthorityInterface`). The default implementation
+answers no to every question, so every criterion refuses until an
+installation supplies an adapter that reads its assignment and engagement
+reviewer records. The adapter is called inside the expense transaction
+and must not write or commit.
+
+## Actions
+
+All actions take an idempotency key (`^[A-Za-z0-9_.:-]{8,128}$`) and an
+optional `not_after` deadline. Lifecycle actions take `expense_uuid` and
+the `revision_id` the caller saw; a stale revision or wrong state is
+refused with `conflict`.
+
+| Action | From | To | Extra input |
+| --- | --- | --- | --- |
+| `recordExpense` | none | `drafted` | `amount`, `assignment_uuid`, optional `category_uuid` |
+| `submitExpense` | `drafted` | `submitted` | optional `receipt_reference` |
+| `approveExpense` | `submitted` | `approved` | none |
+| `rejectExpense` | `submitted` | `rejected` | `reason` |
+| `requestReimbursement` | `approved` | `reimbursement_requested` | none |
+
+Deny paths are checked first: a caller-supplied `tenant`, unknown fields,
+a passed deadline, a malformed key, a missing grant, invalid input. The
+same account, key and payload returns the original receipt after current
+authority and criteria are rechecked. A changed payload on a reused key is
+refused.
+
+Required evidence is inserted in the same transaction as the revision.
+Evidence metadata is limited to event id, expense id, revision id, actor
+hash, state and effective time. Amounts, assignment ids, categories,
+receipt references, reasons, contacts, tokens and files are forbidden
+there.
+
+## Reimbursement
+
+Approved is not reimbursed and moves no money. `requestReimbursement`
+queues one obligation row (obligation id, expense id and revision, amount)
+in the same transaction. `ReimbursementObligations::pending()` lists
+obligations without an outcome for an installation's payment-engine
+adapter. This package sends no payment request.
+
+`ReimbursementObligations::recordOutcome()` accepts exactly
+`obligation_id`, `outcome_id` and `state: settled`. It is the only path to
+`reimbursed`. The same outcome id returns the original receipt with no
+second revision or event. A different outcome for a settled obligation is
+refused with `collision`.
+
+## Upgrade
+
+Update `11001` installs the options and taxonomy modules if needed, adds
+the new fields and the obligation table, converts `status` to the list
+field and installs the category vocabulary. The post-update replaces
+`coordinate agency expenses` with `record agency expenses` on every role
+that held it. The earlier grant authorized recording only, so the review
+grant is not added; grant it explicitly. Existing expenses without an
+assignment cannot be submitted until they name one.
 
 ## Authority
 
@@ -54,11 +125,11 @@ files are forbidden there.
 | --- | --- | --- | --- | --- |
 | Expenses | Agency | none | none | none |
 
-No host wiring ships in this package. A later host adapter may call the
-record service; that is configuration, not a second authority.
+No host wiring ships in this package. The assignment authority adapter and
+the payment-engine adapter are installation configuration, not a second
+authority.
 
 ## Capability planning
 
 See the [capability plan](../../docs/CAPABILITY_PLAN.md) for the complete domain
 scope and File Gate, Field Guard and Audit Chain integration acceptance.
-Future scaffold modules do not change this module's current storage or service ownership.

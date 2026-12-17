@@ -1,0 +1,11 @@
+langcode: en
+status: true
+dependencies:
+  enforced:
+    module:
+      - agency_roster
+name: 'Roster transition reasons'
+vid: agency_roster_transition_reason
+description: 'Optional reason codes for roster join, pause, resume and departure. The package ships no terms; each installation adds its own.'
+weight: 0
+new_revision: false
