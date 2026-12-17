@@ -18,7 +18,7 @@ this plan or by installing the base module.
 | `agency_commercial_contacts` | Private person-shaped commercial contact history | Native storage registered; authority qualification remains separate |
 | `agency_recruiting` | Career postings, applications and candidate progression | Storage registered; full recruiting workflow remains incomplete |
 | `agency_engagement` | Engagement, client membership, time records, statement snapshots and invoice draft rules | Existing implementations; migration and authority work continues |
-| `agency_expense` | Expense submission, review and reimbursement obligations | Storage and recordExpense implemented; later transitions remain planned |
+| `agency_expense` | Expense submission, review and reimbursement obligations | Storage, record, submit, approve, reject and reimbursement request implemented; payment-engine adapter is host wiring |
 | `agency_agreement` | Agreements, changes, renewals and termination | Storage registered; named write actions remain planned |
 | `agency_campaign` | Campaign planning and launch | Storage and launchCampaign implemented; channel adapters remain planned |
 | `agency_intake` | Qualified inquiries and durable delivery | Existing implementation; host delivery adapter required |

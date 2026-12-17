@@ -28,6 +28,23 @@ final class ExpenseSchemaTest extends ExpenseKernelTestBase {
   }
 
   /**
+   * The status list allows exactly the ontology lifecycle states.
+   */
+  public function testStatusAllowsOnlyLifecycleStates(): void {
+    $states = array_column(
+      $this->ontologyObjects()['agency_expense']['lifecycle']['states'],
+      'id',
+    );
+    $status = $this->container->get('entity_field.manager')
+      ->getFieldStorageDefinitions('agency_expense')['status'];
+    $this->assertSame('list_string', $status->getType());
+    $this->assertSame(
+      $states,
+      array_keys($status->getSetting('allowed_values')),
+    );
+  }
+
+  /**
    * Compares one ontology object to its entity field map.
    *
    * @param array<string, mixed> $object
@@ -66,6 +83,9 @@ final class ExpenseSchemaTest extends ExpenseKernelTestBase {
     if ($name === 'created' || $name === 'changed') {
       return $name;
     }
+    if ($name === 'status') {
+      return 'list_string';
+    }
     if ($name !== 'uuid' && $ontology_type === 'uuid') {
       return 'string';
     }
@@ -88,7 +108,7 @@ final class ExpenseSchemaTest extends ExpenseKernelTestBase {
       }
     }
     $this->assertArrayHasKey('agency_expense', $by_name);
-    $this->assertSame('proposed', $by_name['agency_expense']['status']);
+    $this->assertSame('implemented', $by_name['agency_expense']['status']);
     return $by_name;
   }
 
