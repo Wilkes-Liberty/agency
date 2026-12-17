@@ -35,7 +35,15 @@ final class ClientInstalledStorageTest extends KernelTestBase {
    * {@inheritdoc}
    */
   protected static $modules = [
-    'system', 'user', 'taxonomy', 'options', 'key', 'encrypt', 'audit_chain', 'agency', 'agency_engagement',
+    'system',
+    'user',
+    'taxonomy',
+    'options',
+    'key',
+    'encrypt',
+    'audit_chain',
+    'agency',
+    'agency_engagement',
   ];
 
   /**
