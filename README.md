@@ -153,7 +153,10 @@ that array. Enabling `agency_host` copies former `chronicle_agency` tables,
 config, state, key/value collections and queue items; it never drops the
 source, so a code rollback can still read custody. Uninstall
 `chronicle_agency` only after `agency_host` is enabled and copies succeed.
-Clean-origin qualification stays pinned to schema 10003. The reviewed
+Clean-origin qualification stays pinned to schema 10003. `agency:origin-plan`
+loads the configuration objects it compares before opening its read-only
+PostgreSQL snapshot, so a cold `cache_config` bin after cache rebuild does not
+refuse the first plan. The reviewed
 Externalauth writer reference is `2.0.15`. Writer bytes match 2.0.13 and
 2.0.14; the digest changes because the version string is part of it. See the
 [2.0.15 review](docs/EXTERNALAUTH_2.0.15.md). The reviewed OpenID Connect

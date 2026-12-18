@@ -41,6 +41,7 @@ worktree
 worktrees
 
 # Test, storage and CI identifiers.
+SQLSTATE
 BROWSERTEST
 innodb
 langcode
