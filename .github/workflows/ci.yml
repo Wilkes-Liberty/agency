@@ -2315,6 +2315,7 @@ jobs:
               "testCleanOriginQualificationLedgerFault with data set #5",
               "testCleanOriginQualificationLedgerFault with data set #6",
               "testCleanOriginQualificationLedgerFault with data set #7",
+              "testCleanOriginPlanColdConfigCache",
             ];
             foreach ($required as $name) {
               if (!in_array($name, $names, TRUE) || in_array($name, $skipped, TRUE)) {

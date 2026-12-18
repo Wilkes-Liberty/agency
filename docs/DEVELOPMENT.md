@@ -156,7 +156,8 @@ PostgreSQL 16, also run `modules/agency_recruiting`,
 `modules/agency_workforce/modules/agency_availability` and
 `modules/agency_proposal` kernel tests.
 The PostgreSQL 16 leg must
-execute the deferred clean-origin COMMIT-fault cases; it must not skip them.
+execute the deferred clean-origin COMMIT-fault cases and the cold
+`cache_config` plan case; it must not skip them.
 smtp and postmark_webhooks cases may skip when those modules are absent.
 The CLI-only workers accept kernel-test-prefixed connection options via
 standard input and use synthetic identities and signing material.
