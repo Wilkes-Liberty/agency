@@ -107,11 +107,15 @@ final class OntologyContractTest extends TestCase {
 
   /**
    * Object type ids that remain proposed for slice 5.
+   *
+   * Availability and AvailabilityHold are implemented by
+   * agency_availability. Credential and CredentialVerification are
+   * implemented by agency_credential. Expense is implemented by
+   * agency_expense. Arrangement is implemented by agency_personnel and
+   * CorrectionRequest by agency. The proposal types are implemented by
+   * agency_proposal.
    */
   private const SLICE_FIVE_TYPES = [
-    'Expense',
-    'Credential',
-    'Availability',
     'Campaign',
     'Agreement',
   ];
@@ -636,6 +640,9 @@ final class OntologyContractTest extends TestCase {
     if (!$this->recruitingKindDeclared($objects)) {
       $violations[] = 's2_recruiting_application_kind';
     }
+    if (!$this->submissionCriteriaClosed($actions, $links)) {
+      $violations[] = 'submission_criteria_name_declared_links';
+    }
     if ($this->tenantStringFound($contract, $scan_files)) {
       $violations[] = 'no_tenant_specific_strings';
     }
@@ -1049,6 +1056,52 @@ final class OntologyContractTest extends TestCase {
       }
     }
     return count($found) === count(self::SLICE_FIVE_TYPES);
+  }
+
+  /**
+   * Checks that submission criteria name declared links and are unique.
+   *
+   * @param array $actions
+   *   Action type definitions.
+   * @param array $links
+   *   Link type definitions.
+   *
+   * @return bool
+   *   TRUE when every criterion is closed over declared links or input.
+   */
+  private function submissionCriteriaClosed(array $actions, array $links): bool {
+    $link_ids = ['input'];
+    foreach ($links as $link) {
+      if (is_array($link) && isset($link['id']) && is_string($link['id'])) {
+        $link_ids[] = $link['id'];
+      }
+    }
+    foreach ($actions as $action) {
+      if (!is_array($action) || !array_key_exists('submission_criteria', $action)) {
+        continue;
+      }
+      if (!is_array($action['submission_criteria'])) {
+        return FALSE;
+      }
+      $seen = [];
+      foreach ($action['submission_criteria'] as $criterion) {
+        if (!is_array($criterion)
+          || !isset($criterion['id'])
+          || !is_string($criterion['id'])
+          || in_array($criterion['id'], $seen, TRUE)
+          || !is_array($criterion['over'] ?? NULL)
+          || $criterion['over'] === []) {
+          return FALSE;
+        }
+        $seen[] = $criterion['id'];
+        foreach ($criterion['over'] as $name) {
+          if (!in_array($name, $link_ids, TRUE)) {
+            return FALSE;
+          }
+        }
+      }
+    }
+    return TRUE;
   }
 
   /**

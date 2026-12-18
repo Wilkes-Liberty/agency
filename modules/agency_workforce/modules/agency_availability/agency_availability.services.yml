@@ -1,0 +1,34 @@
+services:
+  agency_availability.outbox:
+    class: Drupal\agency\Evidence\MinimizedOutbox
+    arguments: ['@database', '@?audit_chain.logger', '@uuid', '@datetime.time', 'agency_availability_outbox', 'agency_availability']
+  agency_availability.coordinators:
+    class: Drupal\agency_availability\CoordinatorAccess
+    arguments:
+      - '@entity_type.manager'
+      - '@current_user'
+      - '@field_guard.explicit_permission_checker'
+      - '@agency_staff.identity'
+  agency_availability.offers:
+    class: Drupal\agency_availability\OfferAvailability
+    arguments:
+      - '@database'
+      - '@entity_type.manager'
+      - '@agency_staff.identity'
+      - '@agency.person_binding'
+      - '@agency_availability.outbox'
+      - '@datetime.time'
+  agency_availability.holds:
+    class: Drupal\agency_availability\HoldAvailability
+    arguments:
+      - '@database'
+      - '@entity_type.manager'
+      - '@agency_availability.coordinators'
+      - '@agency_availability.outbox'
+      - '@datetime.time'
+  agency_availability.capacity:
+    class: Drupal\agency_availability\AvailabilityCapacity
+    arguments:
+      - '@entity_type.manager'
+      - '@agency_availability.coordinators'
+      - '@datetime.time'

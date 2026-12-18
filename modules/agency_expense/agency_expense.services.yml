@@ -4,6 +4,18 @@ services:
   agency_expense.outbox:
     class: Drupal\agency_expense\ExpenseOutbox
     arguments: ['@database', '@audit_chain.logger', '@uuid', '@datetime.time']
+  agency_expense.assignment_authority:
+    class: Drupal\agency_expense\Authority\EngagementAssignmentAuthority
+    arguments: ['@current_user', '@agency.person_binding', '@?agency_engagement.assignment_authority']
+  agency_expense.obligations:
+    class: Drupal\agency_expense\ReimbursementObligations
+    arguments:
+      - '@database'
+      - '@entity_type.manager'
+      - '@agency_expense.outbox'
+      - '@uuid'
+      - '@datetime.time'
+      - '@agency_expense.committer'
   agency_expense.record:
     class: Drupal\agency_expense\RecordExpense
     arguments:
@@ -14,3 +26,16 @@ services:
       - '@agency_expense.outbox'
       - '@datetime.time'
       - '@agency_expense.committer'
+      - '@agency_expense.assignment_authority'
+  agency_expense.lifecycle:
+    class: Drupal\agency_expense\ExpenseLifecycle
+    arguments:
+      - '@database'
+      - '@entity_type.manager'
+      - '@current_user'
+      - '@field_guard.explicit_permission_checker'
+      - '@agency_expense.outbox'
+      - '@agency_expense.obligations'
+      - '@datetime.time'
+      - '@agency_expense.committer'
+      - '@agency_expense.assignment_authority'

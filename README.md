@@ -16,9 +16,9 @@ engines remain independent dependencies.
 ## Capability plan
 
 The [capability inventory](docs/CAPABILITY_PLAN.md) distinguishes existing behavior
-from hidden experimental scaffolds for proposals/RFPs, API, MCP, CRM, billing,
-time, personnel, credentials, availability, roster, portal, JSON:API and GraphQL.
-All remain in
+from hidden experimental scaffolds for API, MCP, CRM, billing, time, portal,
+JSON:API and GraphQL. Proposals, personnel, credentials, availability and
+roster are implemented. All remain in
 one project. Scaffolds do not register endpoints or business records. Existing
 module identifiers and storage owners are preserved.
 
@@ -34,9 +34,9 @@ module identifiers and storage owners are preserved.
 - `agency_campaign` registers marketing campaign storage and the launch
   action. Enabling it creates no campaigns and grants no relationship or
   roster authority.
-- `agency_expense` registers expense storage and the record action.
-  Enabling it creates no expenses and grants no assignment or roster
-  authority.
+- `agency_expense` registers expense storage and the record, submit,
+  review and reimbursement-request actions. Enabling it creates no
+  expenses and grants no assignment, engagement or roster authority.
 - `agency_agreement` registers agreement storage. Enabling it creates no
   agreements and grants no engagement or roster authority. Ontology
   transitions remain empty; this registration does not invent a write
@@ -59,8 +59,10 @@ consumption and evidence intent together. The host supplies storage, policy,
 provisioning and writer-boundary adapters; all four default to refusal. Enabling
 the module supplies no public route, sends no mail and transfers no authority.
 See the [invitation adapter guide](modules/agency_workforce/README.md).
-Routine uninstall preserves populated migration and invitation recovery stores;
-retiring an installation requires a reviewed retention and recovery procedure.
+Routine uninstall preserves populated migration and invitation recovery stores,
+and the Slice 5 roster, availability, credential, expense, personnel, proposal
+and correction records; retiring an installation requires a reviewed retention
+and recovery procedure. An empty install still uninstalls.
 
 `agency_recruiting` stores `agency_career_posting` and `agency_application`
 records. Entity access is denied by default. There are no routes, forms, Views
@@ -74,16 +76,22 @@ after an explicit coordinator grant. Required evidence shares the write
 transaction. See the [campaign module note](modules/agency_campaign/README.md).
 
 `agency_expense` stores `agency_expense` records. Entity access is denied
-by default. `recordExpense` creates a drafted expense after an explicit
-coordinator grant. Amounts stay off the evidence metadata. See the
+by default. Principals with the record grant record and submit their own
+expenses on an active assignment. Reviewers with the review grant approve,
+reject and request reimbursement for engagements they review, never their
+own. Only the payment engine's outcome marks an expense reimbursed.
+Amounts stay off the evidence metadata. See the
 [expense module note](modules/agency_expense/README.md).
 
 `agency_agreement` stores `agency_agreement` records. Entity access is
 denied by default. There is no named write action yet. See the
 [agreement module note](modules/agency_agreement/README.md).
-Credential, availability and roster now have hidden development scaffolds;
-their record and action contracts remain proposed. See
-[Slice 5 remaining placement](docs/S5_OPEN_QUESTIONS.md).
+Credential, availability and roster are implemented as optional submodules
+under workforce: `agency_credential`, `agency_availability` and
+`agency_roster`. Personnel arrangements and proposals are implemented in
+`agency_personnel` and `agency_proposal`. Each stores its records with the
+Entity API, writes only through its named actions and is disabled until a
+site enables it. See [Slice 5 ontology decisions](docs/S5_OPEN_QUESTIONS.md).
 
 The alpha7 migration scope adds a value-based post-cutover writer with a durable
 operation journal, ordered replay for reviewed equal-layout copiers, and
@@ -145,7 +153,10 @@ that array. Enabling `agency_host` copies former `chronicle_agency` tables,
 config, state, key/value collections and queue items; it never drops the
 source, so a code rollback can still read custody. Uninstall
 `chronicle_agency` only after `agency_host` is enabled and copies succeed.
-Clean-origin qualification stays pinned to schema 10003. The reviewed
+Clean-origin qualification stays pinned to schema 10003. `agency:origin-plan`
+loads the configuration objects it compares before opening its read-only
+PostgreSQL snapshot, so a cold `cache_config` bin after cache rebuild does not
+refuse the first plan. The reviewed
 Externalauth writer reference is `2.0.15`. Writer bytes match 2.0.13 and
 2.0.14; the digest changes because the version string is part of it. See the
 [2.0.15 review](docs/EXTERNALAUTH_2.0.15.md). The reviewed OpenID Connect

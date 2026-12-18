@@ -34,7 +34,17 @@ final class ClientInstalledStorageTest extends KernelTestBase {
   /**
    * {@inheritdoc}
    */
-  protected static $modules = ['system', 'user', 'key', 'encrypt', 'audit_chain', 'agency', 'agency_engagement'];
+  protected static $modules = [
+    'system',
+    'user',
+    'taxonomy',
+    'options',
+    'key',
+    'encrypt',
+    'audit_chain',
+    'agency',
+    'agency_engagement',
+  ];
 
   /**
    * Currently authorized fixture actor.
@@ -56,6 +66,7 @@ final class ClientInstalledStorageTest extends KernelTestBase {
     $this->assertCount(10, array_filter(agency_engagement_schema(), static fn(string $name): bool => str_starts_with($name, 'agency_client_access_'), ARRAY_FILTER_USE_KEY));
     $this->installSchema('agency_engagement', array_keys(agency_engagement_schema()));
     $this->installEntitySchema('user');
+    $this->installEntitySchema('agency_correction_request');
     foreach (TimeRecords::TYPES as $type) {
       $this->installEntitySchema($type);
     }

@@ -56,6 +56,7 @@ use Drupal\agency_host\Console\ConsoleFieldInventory;
 use Drupal\agency_host\Form\DiscoveryPrepareForm;
 use Drupal\agency_host\Controller\DiscoveryConsoleController;
 use Symfony\Component\EventDispatcher\EventDispatcher;
+use Drupal\Core\Config\CachedStorage;
 use Drupal\Core\Config\ConfigFactory;
 use Drupal\Core\Database\IntegrityConstraintViolationException;
 use Drupal\openid_connect\Entity\OpenIDConnectClientEntity;
@@ -641,6 +642,64 @@ final class DiscoveryHostTest extends KernelTestBase {
   }
 
   /**
+   * Retirement applies when the issuer is a runtime override, not stored.
+   *
+   * Failure mode: uninstall deletes the former token object, the fingerprint
+   * keeps reading it, and retirement refuses its own context.
+   */
+  public function testRetirementWithRuntimeTokenOverride(): void {
+    $database = $this->container->get('database');
+    if ($database->getConnectionOptions()['driver'] !== 'pgsql') {
+      $this->markTestSkipped('Requires the PostgreSQL binding-writer fence.');
+    }
+    $names = ['agency_host.identity_tokens', 'chronicle_agency.identity_tokens'];
+    $empty = ['issuer' => '', 'audience' => '', 'paladin_issuer' => '', 'paladin_audience' => ''];
+    $storage = $this->container->get('config.storage');
+    $original = array_map(fn(string $name) => $GLOBALS['config'][$name] ?? NULL, array_combine($names, $names));
+    try {
+      foreach ($names as $name) {
+        $storage->write($name, $empty);
+        $GLOBALS['config'][$name] = [
+          'issuer' => self::ISSUER,
+          'audience' => 'synthetic-agency',
+          'paladin_issuer' => self::ISSUER,
+          'paladin_audience' => 'synthetic-agency',
+        ];
+        $this->container->get('config.factory')->reset($name);
+      }
+      $history = $this->container->get('agency_host.binding_history');
+      $modules = $this->container->get('module_handler');
+      $installed = $modules->getModuleList();
+      $modules->setModuleList($installed + ['chronicle_agency' => $installed['agency_host']]);
+      $this->config('agency_host.settings')->set('enabled', FALSE)->save();
+      $database->update('agency_host_binding_coverage')->fields(['fingerprint' => $history->fingerprint()])->execute();
+      $this->assertTrue($history->qualificationReady());
+
+      // Uninstall removes the module, its schema record and its config.
+      $modules->setModuleList($installed);
+      $this->container->get('update.update_hook_registry')->deleteInstalledVersion('chronicle_agency');
+      $storage->delete('chronicle_agency.identity_tokens');
+      $this->assertFalse($history->qualificationReady());
+
+      $plan = $history->reconcileRetiredAdapter();
+      $this->assertSame('ready', $plan['outcome']);
+      $this->assertSame('reconciled', $history->reconcileRetiredAdapter($plan['plan_sha256'])['outcome']);
+      $this->assertTrue($history->qualificationReady());
+    }
+    finally {
+      foreach ($original as $name => $value) {
+        if ($value === NULL) {
+          unset($GLOBALS['config'][$name]);
+        }
+        else {
+          $GLOBALS['config'][$name] = $value;
+        }
+        $this->container->get('config.factory')->reset($name);
+      }
+    }
+  }
+
+  /**
    * A pinned synthetic initial origin is separate from all old retained history.
    */
   private function cleanOriginQualification(bool $invalidateOld = TRUE): array {
@@ -855,6 +914,56 @@ final class DiscoveryHostTest extends KernelTestBase {
   }
 
   /**
+   * Planning succeeds on the first attempt after a cold cache_config bin.
+   *
+   * Kernel tests use a memory config cache, which hides the PostgreSQL
+   * read-only INSERT. This case switches that bin onto the same connection
+   * as the snapshot so a miss without the preload refuses, and a miss with
+   * the preload does not.
+   */
+  public function testCleanOriginPlanColdConfigCache(): void {
+    [$planner, $bytes] = $this->cleanOriginPlanner('https://identity.example.test/realms/fresh-origin');
+    $this->installDatabaseConfigCache();
+    $factory = $this->container->get('config.factory');
+    $cache = $this->container->get('cache.config');
+    $database = $this->container->get('database');
+    $old = $database->select('agency_host_binding_coverage', 'c')->fields('c', ['epoch'])->execute()->fetchField();
+    $this->container->get('agency_host.qualification_latch')->invalidate($old);
+    $factory->reset();
+    $cache->deleteAll();
+
+    $transaction = $database->startTransaction();
+    try {
+      $database->prepareStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY', [])->execute([]);
+      try {
+        $factory->reset('agency_host.settings')->get('agency_host.settings');
+        $this->fail('A cold config cache filled inside a read-only snapshot.');
+      }
+      catch (\Throwable $error) {
+        $this->assertTrue($this->isReadOnlyCacheFill($error), $error->getMessage());
+      }
+    }
+    finally {
+      $transaction->rollBack();
+    }
+
+    $factory->reset();
+    $cache->deleteAll();
+    $plan = $planner->report($bytes);
+    $this->assertFalse($plan['qualification_performed']);
+    $this->assertSame(64, strlen($plan['plan_sha256']));
+
+    $approval = Settings::get('agency_host_origin_approval');
+    $approval['plan_sha256'] = $plan['plan_sha256'];
+    new Settings(array_replace(Settings::getAll(), ['agency_host_origin_approval' => $approval]));
+    $factory->reset();
+    $cache->deleteAll();
+    $qualified = $this->container->get('agency_host.clean_origin_qualifier')->qualify($bytes);
+    $this->assertSame('completed', $qualified['outcome']);
+    $this->assertFalse($qualified['activation_performed']);
+  }
+
+  /**
    * The CLI discovers the service but rejects unprotected receipt files.
    */
   public function testCleanOriginPlanCommandBoundary(): void {
@@ -914,6 +1023,35 @@ final class DiscoveryHostTest extends KernelTestBase {
     if ($this->container->get('database')->getConnectionOptions()['driver'] !== 'pgsql') {
       $this->markTestSkipped($reason);
     }
+  }
+
+  /**
+   * Routes config cache writes onto the snapshot connection.
+   */
+  private function installDatabaseConfigCache(): void {
+    $storage = $this->container->get('config.storage');
+    $this->assertInstanceOf(CachedStorage::class, $storage);
+    $backend = $this->container->get('cache.backend.database')->get('config');
+    $property = new \ReflectionProperty(CachedStorage::class, 'cache');
+    $property->setAccessible(TRUE);
+    $property->setValue($storage, $backend);
+    $this->container->set('cache.config', $backend);
+    $backend->set('agency.origin.cache_bin', TRUE);
+    $backend->deleteAll();
+  }
+
+  /**
+   * Detects the PostgreSQL read-only INSERT that a cold cache_config fill hits.
+   */
+  private function isReadOnlyCacheFill(\Throwable $error): bool {
+    do {
+      $message = $error->getMessage();
+      if (str_contains($message, '25006') || str_contains($message, 'read-only transaction')) {
+        return TRUE;
+      }
+      $error = $error->getPrevious();
+    } while ($error !== NULL);
+    return FALSE;
   }
 
   /**

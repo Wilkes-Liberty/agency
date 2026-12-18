@@ -95,6 +95,7 @@ services:
 
   agency_host.contact_policy:
     class: Drupal\agency_host\Identity\EmailContactPolicy
+    arguments: ['@?agency_host.contact_lookup']
 
   agency_host.coordinator_policy:
     class: Drupal\agency_host\Identity\CoordinatorPolicy

@@ -19,8 +19,62 @@ final class RecoveryUninstallValidator implements ModuleUninstallValidatorInterf
 
   /**
    * Recovery records remain protected whether evidence was delivered or not.
+   *
+   * Slice 5 modules list their append-only history, intent and evidence
+   * tables, so a module that holds records refuses uninstall with one
+   * reason. An empty install still uninstalls.
    */
   private const TABLES = [
+    'agency' => [
+      'agency_correction_request',
+      'agency_correction_outbox',
+      'agency_correction_intent',
+    ],
+    'agency_roster' => [
+      'agency_roster_participation',
+      'agency_roster_participation_revision',
+      'agency_roster_outbox',
+      'agency_roster_intent',
+      'agency_roster_open',
+    ],
+    'agency_availability' => [
+      'agency_availability',
+      'agency_availability_hold',
+      'agency_availability_outbox',
+      'agency_availability_intent',
+    ],
+    'agency_credential' => [
+      'agency_credential',
+      'agency_credential_revision',
+      'agency_credential_verification',
+      'agency_credential_outbox',
+      'agency_credential_intent',
+      'agency_credential_head',
+    ],
+    'agency_expense' => [
+      'agency_expense',
+      'agency_expense_revision',
+      'agency_expense_outbox',
+      'agency_expense_intent',
+      'agency_expense_obligation',
+    ],
+    'agency_personnel' => [
+      'agency_arrangement',
+      'agency_arrangement_revision',
+      'agency_arrangement_outbox',
+      'agency_arrangement_intent',
+    ],
+    'agency_proposal' => [
+      'agency_solicitation',
+      'agency_solicitation_revision',
+      'agency_compliance_requirement',
+      'agency_proposal_response',
+      'agency_proposal_response_revision',
+      'agency_proposal_submission',
+      'agency_proposal_coverage',
+      'agency_proposal_outbox',
+      'agency_proposal_intent',
+    ],
     'agency_commercial' => [
       'agency_activity_request',
       'agency_account_number_request',
@@ -114,7 +168,7 @@ final class RecoveryUninstallValidator implements ModuleUninstallValidatorInterf
     $tables = self::TABLES[$module] ?? [];
     if ($module === 'agency') {
       foreach (self::TABLES as $child => $child_tables) {
-        if ($this->moduleHandler->moduleExists($child)) {
+        if ($child !== 'agency' && $this->moduleHandler->moduleExists($child)) {
           $tables = array_merge($tables, $child_tables);
         }
       }

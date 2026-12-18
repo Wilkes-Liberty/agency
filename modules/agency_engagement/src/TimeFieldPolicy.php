@@ -98,7 +98,7 @@ trait TimeFieldPolicy {
     }
     $type = match ($operation) {
       'engagement_created', 'engagement_configured', 'engagement_favorite' => 'agency_engagement',
-      'assignment_offered', 'assignment_reoffered', 'assignment_accepted', 'assignment_revoked' => 'agency_assignment',
+      'assignment_offered', 'assignment_reoffered', 'assignment_accepted', 'assignment_declined', 'assignment_revoked' => 'agency_assignment',
       'entry_created', 'entry_corrected' => 'agency_time_entry',
       'timer_opened', 'timer_closed', 'timer_voided', 'timer_stopped' => 'agency_time_session',
       'time_submitted', 'submission_reviewed', 'week_submitted', 'week_resubmitted', 'week_returned' => 'agency_time_submission',

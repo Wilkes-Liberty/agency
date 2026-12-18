@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_expense;
 
+use Drupal\agency_expense\Entity\Expense;
 use Drupal\audit_chain\AuditChainLoggerInterface;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Component\Uuid\UuidInterface;
@@ -15,11 +16,25 @@ use Drupal\Core\Database\Connection;
 final class ExpenseOutbox {
 
   /**
+   * Operations that write expense evidence.
+   */
+  private const OPERATIONS = [
+    'recordExpense',
+    'attachAssignment',
+    'submitExpense',
+    'approveExpense',
+    'rejectExpense',
+    'requestReimbursement',
+    'recordPaymentOutcome',
+  ];
+
+  /**
    * Evidence fields allowed in expense metadata.
    */
   private const FIELDS = [
     'event_id',
     'expense_id',
+    'revision_id',
     'subject_hash',
     'state',
     'effective_at',
@@ -41,6 +56,10 @@ final class ExpenseOutbox {
    *   SHA-256 of the coordinator actor.
    * @param string $state
    *   The resulting expense state.
+   * @param int $revision
+   *   The expense revision the event describes.
+   * @param string $operation
+   *   The action or boundary entry point that wrote the revision.
    *
    * @return string
    *   The event UUID.
@@ -49,11 +68,15 @@ final class ExpenseOutbox {
     string $expense,
     string $actorHash,
     string $state,
+    int $revision,
+    string $operation,
   ): string {
     if (!$this->database->inTransaction()) {
       throw new \LogicException('Evidence must share a domain transaction.');
     }
-    if (!in_array($state, ['drafted'], TRUE)
+    if (!array_key_exists($state, Expense::STATES)
+      || !in_array($operation, self::OPERATIONS, TRUE)
+      || $revision < 1
       || !preg_match('/^[a-f0-9]{64}$/', $actorHash)
       || !preg_match('/^[a-f0-9-]{36}$/', $expense)) {
       throw new \InvalidArgumentException('Invalid evidence metadata.');
@@ -63,6 +86,7 @@ final class ExpenseOutbox {
     $metadata = [
       'event_id' => $id,
       'expense_id' => $expense,
+      'revision_id' => $revision,
       'subject_hash' => $actorHash,
       'state' => $state,
       'effective_at' => $now,
@@ -71,7 +95,7 @@ final class ExpenseOutbox {
     $this->database->insert('agency_expense_outbox')->fields([
       'id' => $id,
       'expense_uuid' => $expense,
-      'operation' => 'recordExpense',
+      'operation' => $operation,
       'metadata' => json_encode($metadata, JSON_THROW_ON_ERROR),
       'recorded' => $now,
       'delivered' => NULL,

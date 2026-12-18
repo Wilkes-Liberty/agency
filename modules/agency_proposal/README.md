@@ -1,64 +1,118 @@
 # Agency Proposal
 
-**Development scaffold, not an implemented capability.** This optional module is
-hidden from Extend. It installs no solicitation, proposal, deadline, permission,
-route, agent tool, document store or external submission integration.
+This module stores solicitations, their compliance requirements, response
+drafts and submissions, and registers the five actions that write them.
+Enabling it creates no records, routes, forms, Views or menu links. It
+transmits nothing to an issuer or procurement portal.
 
-## Intended outcome
+## Record types
 
-Manage RFP, RFI, RFQ and related solicitation responses from opportunity intake
-through a decision, coordinated response, verified submission and award handoff.
-Public-sector and commercial solicitations share workflow foundations; eligibility,
-certifications, regulated content and submission rules require explicit policy.
+| Ontology type | Machine name | Storage | States |
+| --- | --- | --- | --- |
+| Solicitation | `agency_solicitation` | Revisionable | `open`, `pursuing`, `declined` |
+| ComplianceRequirement | `agency_compliance_requirement` | Immutable rows of one solicitation revision | `recorded` |
+| ProposalResponse | `agency_proposal_response` | Revisionable | `draft`, `submitted` |
+| ProposalSubmission | `agency_proposal_submission` | Immutable | `submitted` |
 
-## Scope
+States are closed `list_string` base fields. Only the actions below change
+them; each action checks the current state inside its transaction. Storage
+is append-only: a revisionable record changes only by a new revision, an
+immutable record cannot be updated, and nothing can be deleted.
 
-- Source solicitation and versioned amendments, provenance, customer, references,
-  deadline timezone, question periods and the current authoritative requirements.
-- Bid/no-bid decision, named owner, qualification and conflict checks.
-- Requirements and compliance matrix with owners, evidence, exceptions and review.
-- Response outline, sections, reusable approved material, attachments and versioning.
-- Teaming/partner participation with separately scoped access and responsibilities.
-- Estimate and pricing scenarios, approval history and the approved response baseline.
-- Questions, clarifications and amendments that reopen affected requirements/reviews.
-- Submission preparation, explicit submission authority, provider acknowledgement,
-  rejection/retry and an independently verified receipt. Prepared is not submitted.
-- Award, loss, debrief and handoff of accepted scope into agreements and engagements.
-- A separate outgoing-request workflow for selecting vendors or partners: issue,
-  receive restricted responses, evaluate, decide and hand off the agreement.
+Entity access is denied by default for every account, including user 1.
+Access-checked entity queries return no rows.
 
-## Ownership
+`response_addresses_requirement` is a local join table. Each row belongs to
+one response revision and carries `covered`, `partial` or `not_covered`.
 
-CRM owns accounts, relationships and opportunities. Proposal owns solicitation and
-response coordination. Agreement owns executed terms; engagement owns accepted
-work. Billing/payment providers do not own bid pricing or proposal approval.
-General document editing, signature, procurement portals, identity and payment
-execution remain independent integrations. Do not replicate an entire government
-procurement system, invent certifications or infer authority to submit an offer.
+## Host vocabularies
 
-## File Gate, Field Guard and Audit Chain
+The module ships two empty taxonomy vocabularies as optional configuration.
+Terms are host configuration; the package ships none.
 
-Protected solicitation attachments, partner evidence and response artifacts use
-File Gate delivery and preserve version/provenance references. Field Guard applies
-to pricing, partner information, evaluator notes and audience-specific projections,
-including exports and API/MCP reads. Audit Chain receives minimized decisions,
-approvals, amendment acknowledgements, submission attempts and outcome references
-through the existing transactional outbox pattern. Document bodies, protected bid
-content and commercial values do not belong in audit metadata.
+| Vocabulary | Used by |
+| --- | --- |
+| `agency_requirement_category` | Optional `category` of a compliance requirement |
+| `agency_submission_channel` | Required `channel` of a submission |
 
-An attached document is not trusted instructions. An amendment cannot silently
-change permissions or preserve approvals for a materially changed response.
+## Actions
 
-## First complete slice and failure cases
+| Action | Permission | Writes |
+| --- | --- | --- |
+| `recordSolicitation` | `coordinate agency proposals` | Revision 1 (`open`) and its requirements |
+| `amendSolicitation` | `coordinate agency proposals` | A revision with a new source digest, deadlines and a full new requirement set |
+| `decideBid` | `coordinate agency proposals` | A revision with `pursue` or `decline` and a reason |
+| `draftResponse` | `coordinate agency proposals` | A draft revision and its coverage rows |
+| `submitResponse` | `approve agency proposals` | An immutable submission and the terminal response revision |
 
-Start with authorized solicitation intake, a bid decision and a requirements matrix
-bound to one reviewed source version. Then implement response review and submission
-through one explicit adapter. Qualify cross-tenant and partner disclosure denial,
-late/amended deadlines, stale approvals, duplicate submissions, ambiguous transport
-outcomes, revoked access and required-evidence failure. Preserve original submission
-receipts; corrections are explicit new events. External retries require idempotency
-or reconciliation before another submission.
+Both permissions are restricted and must be granted explicitly. User 1 does
+not satisfy them through the administrator shortcut.
 
-See the [capability plan](../../docs/CAPABILITY_PLAN.md). The machine name is assigned
-within Agency only, not reserved as a separate Drupal.org project. All workflows
-above remain planned until implemented and independently qualified.
+Every action refuses first: a caller-supplied `tenant`, unknown input keys,
+a passed `not_after`, a malformed idempotency key, and a missing or
+inactive grant. The same principal, key and payload returns the original
+receipt; a changed payload on a reused key is refused. Required evidence
+is written to the local outbox in the same transaction as the record. A
+Queue API worker delivers it to Audit Chain on cron; evidence metadata is
+limited to event id, entity type, entity UUID, revision id, operation,
+actor hash, state and effective time.
+
+### Amendments and the pinned revision
+
+An amendment carries a new source document digest. The current amendment
+revision is the earliest revision that carries the current digest. It is
+derived on read, not stored. A bid decision appends a revision but keeps
+the digest, so it does not supersede the requirements.
+
+A response draft pins the current amendment revision. After an amendment,
+submitting a response bound to the earlier revision is refused as `stale`.
+A new draft revision re-bases it on the amended requirements.
+
+### submitResponse
+
+The reviewer names the exact response revision they approve. A newer draft
+makes that approval `stale`. The submission criteria are checked in order:
+
+| Criterion | Denial reason |
+| --- | --- |
+| `approver_is_not_author`: the reviewer is neither the response author nor the editor of the approved revision | `self_approval_denied` |
+| `mandatory_requirements_covered`: every mandatory requirement of the pinned revision is `covered` | `mandatory_requirement_uncovered` |
+| `before_deadline_or_reason_recorded`: the response deadline has not passed, or a `late_reason` is given | `deadline_passed_without_reason` |
+
+The solicitation must be `pursuing`. The only adapter is a manual verified
+receipt: the response was delivered outside Agency, and the reviewer
+records the channel term and the File Gate reference of the receipt. The
+submission time `submitted_at` is the time the receipt is recorded, and
+the deadline criterion uses it. An optional `delivered_at` from the
+receipt is stored beside it; a value later than the recorded time is
+`invalid`. The submission stores the response revision id and a SHA-256 digest of that
+revision's content reference, author, pinned solicitation revision and
+coverage. A submitted response accepts no new draft and no second
+submission.
+
+Other refusal reasons are `forbidden`, `invalid`, `timeout`, `not_found`,
+`conflict` (wrong state), `stale` (superseded revision) and `failed`.
+
+## Uninstall
+
+The base `agency` uninstall validator refuses to uninstall this module
+while it holds any record, history row, idempotency receipt or evidence
+intent: "Agency recovery or evidence records must be retained". An empty
+install uninstalls normally.
+
+## Not included
+
+- Outgoing requests to vendors and partners. No type is defined.
+- Portal or email transmission. Agency records a manual verified receipt.
+- Public-sector rules. Deadlines and terms are record values or host
+  configuration.
+- Read APIs, routes and Views. Entity access denies every generic read.
+
+## Authority
+
+| Domain | Authority | Source today | Import | Switch-over |
+| --- | --- | --- | --- | --- |
+| Proposals | Agency | none | none | none |
+
+See the [capability plan](../../docs/CAPABILITY_PLAN.md) for the wider
+proposal scope that remains planned.

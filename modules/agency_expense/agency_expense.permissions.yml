@@ -1,4 +1,8 @@
-coordinate agency expenses:
-  title: 'Coordinate agency expenses'
-  description: 'Explicit grant. Does not grant assignment or roster authority.'
+record agency expenses:
+  title: 'Record and submit own agency expenses'
+  description: 'Explicit grant for an entitled principal on their own expenses. Each action also requires an accepted, current assignment. Grants no assignment, engagement or roster authority.'
+  restrict access: true
+review agency expenses:
+  title: 'Review agency expenses'
+  description: 'Explicit grant to approve, reject and request reimbursement. Each action also requires current review authority on the expense engagement and refuses the submitter. Grants no engagement authority and moves no money.'
   restrict access: true

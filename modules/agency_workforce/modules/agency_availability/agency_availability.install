@@ -1,0 +1,38 @@
+<?php
+
+/**
+ * @file
+ * Availability records use the Entity API; intents and evidence are local.
+ */
+
+use Drupal\agency\Evidence\MinimizedOutbox;
+
+/**
+ * Implements hook_schema().
+ */
+function agency_availability_schema(): array {
+  return [
+    'agency_availability_outbox' => MinimizedOutbox::schema('Required minimized availability and hold intents.'),
+    'agency_availability_intent' => MinimizedOutbox::intentSchema('Idempotency fingerprints and availability receipts.'),
+  ];
+}
+
+/**
+ * Adds the hold quantity: the hours a hold reserves from its offer.
+ *
+ * Holds stored earlier have no quantity and reserve their whole offer
+ * until they are released or expire.
+ */
+function agency_availability_update_11001(): string {
+  $manager = \Drupal::entityDefinitionUpdateManager();
+  if (!$manager->getFieldStorageDefinition('quantity', 'agency_availability_hold')) {
+    $manager->installFieldStorageDefinition(
+      'quantity',
+      'agency_availability_hold',
+      'agency_availability',
+      \Drupal::service('entity_field.manager')
+        ->getFieldStorageDefinitions('agency_availability_hold')['quantity'],
+    );
+  }
+  return 'Added the hold quantity. Existing holds reserve their whole offer until released or expired.';
+}

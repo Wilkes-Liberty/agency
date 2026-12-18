@@ -1,0 +1,11 @@
+langcode: en
+status: true
+dependencies:
+  enforced:
+    module:
+      - agency_proposal
+name: 'Proposal submission channel'
+vid: agency_submission_channel
+description: 'Host-defined channels through which a response was delivered outside Agency. The package ships no terms.'
+weight: 0
+new_revision: false

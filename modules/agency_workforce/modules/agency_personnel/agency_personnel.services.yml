@@ -1,0 +1,20 @@
+services:
+  agency_personnel.outbox:
+    class: Drupal\agency\Evidence\MinimizedOutbox
+    arguments: ['@database', '@?audit_chain.logger', '@uuid', '@datetime.time', 'agency_arrangement_outbox', 'agency_personnel']
+  agency_personnel.correction_target:
+    class: Drupal\agency_personnel\ArrangementCorrectionTarget
+    arguments: ['@entity_type.manager']
+    tags:
+      - { name: agency.correction_target }
+  agency_personnel.arrangements:
+    class: Drupal\agency_personnel\ArrangementCommands
+    arguments:
+      - '@database'
+      - '@entity_type.manager'
+      - '@current_user'
+      - '@field_guard.explicit_permission_checker'
+      - '@agency_personnel.outbox'
+      - '@datetime.time'
+      - '@agency.correction_requests'
+      - '@agency_personnel.correction_target'

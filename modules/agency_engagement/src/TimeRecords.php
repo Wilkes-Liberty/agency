@@ -4,12 +4,18 @@ declare(strict_types=1);
 
 namespace Drupal\agency_engagement;
 
+use Drupal\agency\Readiness\AssignmentReadinessInterface;
 use Drupal\agency_engagement\ClientAccess\CurrentReadScope;
+use Drupal\agency_engagement\Entity\Assignment;
 use Drupal\agency_engagement\Entity\TimeRecord;
+use Drupal\agency_engagement\Exception\AssignmentNotReady;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Component\Uuid\Uuid;
 use Drupal\Core\Database\Connection;
+use Drupal\Core\Entity\EntityPublishedInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\Core\Entity\Sql\DefaultTableMapping;
+use Drupal\Core\Entity\Sql\SqlContentEntityStorage;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
@@ -58,6 +64,7 @@ final class TimeRecords {
     private readonly EntityTypeManagerInterface $entities,
     private readonly TimeEnvironmentInterface $environment,
     private readonly TimeInterface $clock,
+    private readonly ?AssignmentReadinessInterface $readiness = NULL,
   ) {}
 
   /**
@@ -102,16 +109,40 @@ final class TimeRecords {
 
   /**
    * Offers an explicit capability; an offer is not permission to record time.
+   *
+   * @param string $key
+   *   Opaque retry key.
+   * @param int $engagement
+   *   Current engagement id.
+   * @param string $person
+   *   Person record UUID.
+   * @param string $capability
+   *   The contributor or reviewer capability.
+   * @param list<int> $requiredKinds
+   *   Published credential kind term ids the person must hold verified at
+   *   acceptance. An empty list sets no credential requirement.
    */
-  public function offerAssignment(string $key, int $engagement, string $person, string $capability): array {
+  public function offerAssignment(string $key, int $engagement, string $person, string $capability, array $requiredKinds = []): array {
     if (!Uuid::isValid($person) || !in_array($capability, ['contributor', 'reviewer'], TRUE)) {
       throw new \InvalidArgumentException('Use a contributor or reviewer capability.');
     }
-    return $this->command('assignment_offered', $key, [$engagement, $person, $capability], 'coordinate',
-      function (TimeActor $actor) use ($engagement, $person, $capability): void {
+    if (!array_is_list($requiredKinds) || count($requiredKinds) > 20
+      || array_filter($requiredKinds, static fn(mixed $kind): bool => !is_int($kind) || $kind < 1)
+      || count(array_unique($requiredKinds)) !== count($requiredKinds)) {
+      throw new \InvalidArgumentException('Use at most 20 distinct credential kind ids.');
+    }
+    sort($requiredKinds);
+    // Offers without requirements keep their existing retry fingerprint.
+    $input = [$engagement, $person, $capability];
+    if ($requiredKinds !== []) {
+      $input[] = $requiredKinds;
+    }
+    return $this->command('assignment_offered', $key, $input, 'coordinate',
+      function (TimeActor $actor) use ($engagement, $person, $capability, $requiredKinds): void {
         $this->engagement($engagement, $actor);
         $this->environment->person($actor->tenant, $person, $capability);
-      }, function (TimeActor $actor) use ($engagement, $person, $capability): array {
+        $this->assertCredentialKinds($requiredKinds);
+      }, function (TimeActor $actor) use ($engagement, $person, $capability, $requiredKinds): array {
         $work = $this->engagement($engagement, $actor);
         $existing = $this->database->select('agency_assignment', 'a')->condition('tenant_uuid', $actor->tenant)
           ->condition('engagement_uuid', $work->uuid())->condition('person_uuid', $person)
@@ -124,6 +155,7 @@ final class TimeRecords {
           'person_uuid' => $person,
           'capability' => $capability,
           'status' => 'offered',
+          Assignment::REQUIREMENTS => $requiredKinds,
         ]), $actor, 'assignment_offered');
       });
   }
@@ -166,8 +198,29 @@ final class TimeRecords {
         else {
           $this->expected($record, $revision, 'offered');
         }
+        $this->assertReady($record, $actor);
         $record->set('status', 'accepted');
         return $this->save($record, $actor, 'assignment_accepted');
+      });
+  }
+
+  /**
+   * Records the intended person's terminal refusal of the current offer.
+   */
+  public function declineAssignment(string $key, int $assignment, int $revision): array {
+    return $this->command('assignment_declined', $key, [$assignment, $revision], 'participate',
+      function (TimeActor $actor) use ($assignment): void {
+        $record = $this->load('agency_assignment', $assignment, $actor);
+        if ($record->get('person_uuid')->value !== $actor->person) {
+          throw new AccessDeniedHttpException();
+        }
+        $this->workForAssignment($record, $actor);
+        $this->environment->person($actor->tenant, $actor->person, $record->get('capability')->value);
+      }, function (TimeActor $actor) use ($assignment, $revision): array {
+        $record = $this->load('agency_assignment', $assignment, $actor);
+        $this->expected($record, $revision, 'offered');
+        $record->set('status', 'declined');
+        return $this->save($record, $actor, 'assignment_declined');
       });
   }
 
@@ -865,6 +918,47 @@ final class TimeRecords {
   }
 
   /**
+   * Evaluates participant_ready_for_assignment inside the acceptance write.
+   *
+   * Readiness is computed now with the credential rows it reads locked
+   * until this transaction ends, and never stored. Without the workforce
+   * readiness query the criterion cannot report ready, so acceptance fails
+   * closed.
+   */
+  private function assertReady(TimeRecord $assignment, TimeActor $actor): void {
+    $result = $this->readiness?->lockedReadinessFor($actor->person, $assignment)
+      ?? ['ready' => FALSE, 'reasons' => [['requirement' => 'readiness', 'kind' => 0, 'state' => 'unavailable']]];
+    if ($result['ready'] !== TRUE) {
+      throw new AssignmentNotReady($result['reasons']);
+    }
+  }
+
+  /**
+   * Requires published terms of the shipped credential kind vocabulary.
+   *
+   * @param list<int> $kinds
+   *   Term ids.
+   */
+  private function assertCredentialKinds(array $kinds): void {
+    if ($kinds === []) {
+      return;
+    }
+    if (!$this->entities->hasDefinition('taxonomy_term')) {
+      throw new ConflictHttpException('Credential kinds are unavailable.');
+    }
+    $storage = $this->entities->getStorage('taxonomy_term');
+    $storage->resetCache($kinds);
+    $terms = $storage->loadMultiple($kinds);
+    foreach ($kinds as $kind) {
+      $term = $terms[$kind] ?? NULL;
+      if ($term === NULL || $term->bundle() !== Assignment::KIND_VOCABULARY
+        || !$term instanceof EntityPublishedInterface || !$term->isPublished()) {
+        throw new \InvalidArgumentException('Use published credential kinds.');
+      }
+    }
+  }
+
+  /**
    * Expected revisions and states prevent stale or terminal edits.
    */
   private function expected(TimeRecord $record, int $revision, string $state): void {
@@ -928,7 +1022,19 @@ final class TimeRecords {
     if (!$base || !$history) {
       throw new ConflictHttpException('Private time persistence is incomplete.');
     }
-    return [$base, $history];
+    $snapshot = [$base, $history];
+    // Multi-value fields, such as credential requirements, live in their own
+    // revision tables and must not change during required evidence either.
+    $storage = $this->entities->getStorage($type);
+    $mapping = $storage instanceof SqlContentEntityStorage ? $storage->getTableMapping() : NULL;
+    if ($mapping instanceof DefaultTableMapping) {
+      foreach ($mapping->getDedicatedTableNames() as $table) {
+        $rows = $this->database->select($table, 'd')->fields('d')
+          ->condition('revision_id', $revision)->orderBy('delta')->execute()->fetchAll();
+        $snapshot[$table] = array_map(static fn(object $row): array => (array) $row, $rows);
+      }
+    }
+    return $snapshot;
   }
 
   /**

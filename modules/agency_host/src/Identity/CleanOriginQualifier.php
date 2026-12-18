@@ -54,6 +54,10 @@ final class CleanOriginQualifier {
         throw new \UnexpectedValueException();
       }
       $transaction = $this->fence();
+      // Recapture reloads configuration under this writable REPEATABLE READ
+      // fence so a concurrent save still changes plan_sha256. The fence is
+      // not READ ONLY; cache_config fills would succeed here. report() is
+      // what must preload before its own read-only snapshot.
       $captured = $this->plan->captureInFence($receiptBytes);
       if (!hash_equals($approved, $captured['plan_sha256'])) {
         throw new \UnexpectedValueException();
@@ -168,6 +172,7 @@ final class CleanOriginQualifier {
    * Compares all retained state except the three exact protocol-owned records.
    */
   private function assertContext(string $receipt, array $record): void {
+    // Same writable fence as the recapture above; do not reuse report() pairs.
     $plan = $this->plan->captureInFence($receipt, [
       'agency_host_binding_origin' => $record['issuer_key'],
       'agency_host_binding_guard' => $record['guard'],

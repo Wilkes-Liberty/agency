@@ -1,9 +1,12 @@
 name: Agency Roster
 type: module
-description: 'Development scaffold only; no business capability is registered.'
+description: 'Stores roster participation and the join, pause, resume and depart actions. Enabling it creates no participation and grants no access, assignment or entitlement.'
 core_version_requirement: ^11.4
 package: Agency
-lifecycle: experimental
-hidden: true
 dependencies:
   - agency:agency
+  - agency:agency_staff
+  - audit_chain:audit_chain
+  - drupal:options
+  - drupal:taxonomy
+  - field_guard:field_guard
