@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha34] - 2026-12-18
+
+### Fixed
+- Clean-origin planning no longer refuses after a cold `cache_config` bin. `agency:origin-plan` and `agency:origin-qualify` load every compared configuration object before the PostgreSQL `REPEATABLE READ, READ ONLY` snapshot, so a cache miss cannot `INSERT` inside that transaction.
+
 ## [1.0.0-alpha33] - 2026-12-17
 
 ### Added
