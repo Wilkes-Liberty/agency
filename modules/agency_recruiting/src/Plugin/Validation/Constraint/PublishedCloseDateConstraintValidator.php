@@ -13,6 +13,9 @@ use Symfony\Component\Validator\ConstraintValidator;
 
 /**
  * Refuses published open postings without an upcoming close deadline.
+ *
+ * A posting that does not require a deadline may omit one. A deadline that
+ * is present must still be in the future, whatever the policy.
  */
 final class PublishedCloseDateConstraintValidator extends ConstraintValidator implements ContainerInjectionInterface {
 
@@ -46,7 +49,11 @@ final class PublishedCloseDateConstraintValidator extends ConstraintValidator im
     }
     $close = $value->get('valid_through')->value;
     if ($close === NULL || $close === '' || (int) $close === 0) {
-      $this->context->addViolation($constraint->missingCloseDate);
+      // An open-until-filled role publishes without a deadline. Closing it
+      // is the only way it stops accepting applications.
+      if ($value->requiresDeadline()) {
+        $this->context->addViolation($constraint->missingCloseDate);
+      }
       return;
     }
     if ((int) $close <= $this->time->getRequestTime()) {

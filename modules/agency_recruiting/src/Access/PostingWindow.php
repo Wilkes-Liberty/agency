@@ -17,10 +17,13 @@ final class PostingWindow {
     public readonly string $status,
     public readonly string $hiringStatus,
     public readonly ?int $validThrough,
+    public readonly bool $deadlineRequired = TRUE,
   ) {}
 
   /**
    * Plans the transition at the reviewed revision, preserving the deadline.
+   *
+   * The deadline policy is preserved too.
    *
    * The caller must authorize the coordinator and persist the result as a
    * new revision with required evidence under the same lock as submission.
@@ -30,16 +33,25 @@ final class PostingWindow {
       || $this->status !== 'published') {
       return NULL;
     }
-    return new self($this->uuid, $this->revision, 'closed', $this->hiringStatus, $this->validThrough);
+    return new self($this->uuid, $this->revision, 'closed', $this->hiringStatus, $this->validThrough, $this->deadlineRequired);
   }
 
   /**
-   * Tests the exclusive deadline using the adapter's current time.
+   * Tests the posting state and deadline using the adapter's current time.
+   *
+   * A deadline, when present, is exclusive under either policy. Without a
+   * deadline, only a posting that does not require one accepts applications.
+   * Closing, pausing or filling the role stops them.
    */
   public function acceptsApplications(int $now): bool {
-    return $this->revision > 0 && $this->status === 'published'
-      && $this->hiringStatus === 'open' && $this->validThrough !== NULL
-      && $now > 0 && $now < $this->validThrough;
+    if ($this->revision < 1 || $this->status !== 'published'
+      || $this->hiringStatus !== 'open' || $now < 1) {
+      return FALSE;
+    }
+    if ($this->validThrough === NULL) {
+      return !$this->deadlineRequired;
+    }
+    return $now < $this->validThrough;
   }
 
 }
