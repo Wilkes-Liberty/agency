@@ -27,7 +27,11 @@ storage. Map a career application to `agency_application`. The
 `agency_intake_submission` type serves business intake. See
 [Workforce transfer](WORKFORCE_TRANSFER.md) and [CRM transfer](CRM_TRANSFER.md).
 
-Hosts own the public listing, detail page and application form. The module
+Hosts own the public listing, detail page and site URLs. The target is a
+reusable Agency application form and submission command, with an optional
+GraphQL adapter applying the same rules. Existing host forms remain active
+until their records, file claims, review workflow and rollback are qualified.
+The module
 grants no recruiting authority at installation. See the
 [recruiting module](../modules/agency_recruiting/README.md) for current
 access defaults, posting deadlines and revision-preserving imports.
