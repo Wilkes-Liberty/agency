@@ -899,11 +899,13 @@ jobs:
             $required = array_merge($required, [
               "testInstalledContactFieldTypesAndWidgets",
               "testContactUpgradeIsIdempotent",
-              "testContactUpgradePreservesCurrentAndHistoricalValues",
+              "testContactUpgradePreservesCurrentAndHistoricalValues with data set #0",
+              "testContactUpgradePreservesCurrentAndHistoricalValues with data set #1",
               "testContactUpgradeRefusesUnreviewedConversion",
             ]);
             if (str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
-              $required[] = "testContactUpgradeRollsBackFailedReplacement";
+              $required[] = "testContactUpgradeRollsBackFailedReplacement with data set #0";
+              $required[] = "testContactUpgradeRollsBackFailedReplacement with data set #1";
               $required[] = "testContactUpgradeWaitsForIndependentWriter";
               $required[] = "testContactUpgradeRefusesParentTransaction";
               $required[] = "testContactUpgradeDeferredCommitFailure";
@@ -1238,7 +1240,8 @@ jobs:
                 "CommercialInquirySourceTest::testReviewedInquiryRejectsChangedSourceAndLinkage",
                 "CommercialInquirySourceTest::testReviewedInquiryEvidenceRollbackAndRetry",
                 "CommercialInquirySourceTest::testReviewedInquiryUsesInspectedDeliveryReference",
-                "CommercialContactFieldsTest::testContactUpgradeRollsBackFailedReplacement",
+                "CommercialContactFieldsTest::testContactUpgradeRollsBackFailedReplacement with data set #0",
+                "CommercialContactFieldsTest::testContactUpgradeRollsBackFailedReplacement with data set #1",
                 "CommercialContactFieldsTest::testContactUpgradeWaitsForIndependentWriter",
                 "CommercialContactFieldsTest::testContactUpgradeRefusesParentTransaction",
                 "CommercialContactFieldsTest::testContactUpgradeDeferredCommitFailure",
