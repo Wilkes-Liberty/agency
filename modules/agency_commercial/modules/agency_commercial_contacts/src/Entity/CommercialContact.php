@@ -15,28 +15,6 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
 
 /**
  * Native private record with retained revision history and no public routes.
- *
- * @\Drupal\Core\Entity\Annotation\ContentEntityType(
- *   id = "agency_commercial_contact",
- *   label = @Translation("Private commercial contact"),
- *   handlers = {
- *     "access" = "Drupal\agency_commercial\Access\DenyAccess",
- *     "storage" = "Drupal\agency_migrate\SharedIdentityStorage",
- *     "storage_schema" = "Drupal\agency_commercial_contacts\ContactStorageSchema"
- *   },
- *   base_table = "agency_commercial_contact",
- *   revision_table = "agency_commercial_contact_revision",
- *   entity_keys = {
- *     "id" = "id", "uuid" = "uuid",
- *     "revision" = "revision_id", "label" = "label"
- *   },
- *   revision_metadata_keys = {
- *     "revision_user" = "revision_user",
- *     "revision_created" = "revision_created",
- *     "revision_log_message" = "revision_log_message"
- *   },
- *   internal = TRUE
- * )
  */
 #[ContentEntityType(
   id: 'agency_commercial_contact',

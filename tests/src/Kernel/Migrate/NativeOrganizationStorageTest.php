@@ -413,6 +413,7 @@ final class NativeOrganizationStorageTest extends MigrateKernelTestBase {
    * Current and historical identities share the enrolled source namespace.
    */
   public function testQualifiedOrganizationStorageAndDefaultDenial(): void {
+    $this->requireRowLockingDriver();
     $this->installEntitySchema('agency_organization');
     $this->installEntitySchema('agency_commercial_contact');
     $manager = $this->container->get('entity_type.manager');

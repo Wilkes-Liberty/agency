@@ -7,8 +7,9 @@ namespace Drupal\Tests\agency\Kernel;
 use Drupal\audit_chain\AuditChainLoggerInterface;
 use Drupal\agency_staff\Entity\InternalRecord;
 use Drupal\agency_staff\EvidenceOutbox;
-use Drupal\agency_staff\Storage\TransactionBoundary;
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\agency_staff\ObservationRecorder;
+use Drupal\mysql\Driver\Database\mysql\Connection as MysqlConnection;
 use Psr\Log\LoggerInterface;
 use Drupal\Core\Database\Query\SelectInterface;
 use Drupal\Core\State\StateInterface;
@@ -1147,7 +1148,10 @@ final class DiscoveryDomainTest extends KernelTestBase {
   private function removeFailureConstraint(string $table): void {
     $database = $this->container->get('database');
     $name = 'agency_failure_' . substr(hash('sha256', $database->getPrefix()), 0, 12);
-    $clause = $database->driver() === 'mysql' ? ' DROP CHECK ' : ' DROP CONSTRAINT ';
+    // MySQL names CHECK constraints in DROP CHECK; MariaDB and PostgreSQL
+    // use DROP CONSTRAINT.
+    $mysql = $database instanceof MysqlConnection && !$database->isMariaDb();
+    $clause = $mysql ? ' DROP CHECK ' : ' DROP CONSTRAINT ';
     $database->query('ALTER TABLE {' . $table . '}' . $clause . $name);
   }
 

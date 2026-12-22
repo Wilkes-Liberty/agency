@@ -7,7 +7,7 @@ namespace Drupal\agency_migrate_disposition_test;
 use Drupal\agency_migrate\AuthorityRegister;
 use Drupal\agency_migrate\RollbackDispositionInterface;
 use Drupal\agency_migrate\RollbackDispositionPlan;
-use Drupal\agency_migrate\TransactionBoundary;
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Database\Transaction;
 

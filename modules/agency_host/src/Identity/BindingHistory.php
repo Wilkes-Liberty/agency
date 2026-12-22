@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\agency_host\Identity;
 
 use Composer\InstalledVersions;
+use Drupal\agency\Storage\TransactionScope;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Config\StorageInterface;
@@ -13,7 +14,6 @@ use Drupal\Core\Database\IntegrityConstraintViolationException;
 use Drupal\Core\Database\StatementInterface;
 use Drupal\Core\Database\Statement\FetchAs;
 use Drupal\agency_host\HostSettings;
-use Drupal\agency_host\TransactionSupport;
 use Drupal\Core\Extension\ModuleHandlerInterface;
 use Drupal\Core\Site\Settings;
 use Drupal\Core\Update\UpdateHookRegistry;
@@ -245,7 +245,7 @@ final class BindingHistory implements BindingHistoryInterface {
         }
         $outcome = 'reconciled';
       }
-      TransactionSupport::commit($transaction);
+      TransactionScope::commit($transaction);
       return ['outcome' => $outcome, 'plan_sha256' => $plan, 'activation_performed' => FALSE];
     }
     catch (\Throwable $error) {
@@ -415,10 +415,10 @@ final class BindingHistory implements BindingHistoryInterface {
   }
 
   /**
-   * Returns associative rows on Drupal 10 PDO modes and Drupal 11 FetchAs.
+   * Returns associative rows.
    */
   private function fetchAssociative(StatementInterface $statement): array {
-    return $statement->fetchAll(class_exists(FetchAs::class) ? FetchAs::Associative : \PDO::FETCH_ASSOC);
+    return $statement->fetchAll(FetchAs::Associative);
   }
 
   /**

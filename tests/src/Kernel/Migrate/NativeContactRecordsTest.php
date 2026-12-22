@@ -13,7 +13,7 @@ use Drupal\agency_commercial_contacts\SourceClaimGuardInterface;
 use Drupal\Core\Database\Connection;
 use Drupal\agency_commercial_contacts\Entity\CommercialContact;
 use Drupal\agency_migrate\SharedIdentityAllocator;
-use Drupal\agency_migrate\TransactionBoundary;
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\Core\Database\Transaction\TransactionManagerBase;
 use Drupal\Core\Database\Database;
 use Drupal\Core\Database\DatabaseExceptionWrapper;
@@ -22,6 +22,7 @@ use Drupal\Core\Entity\EntityStorageBase;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Entity\RevisionableStorageInterface;
 use Drupal\Core\Entity\Sql\SqlContentEntityStorage;
+use Drupal\mysql\Driver\Database\mysql\Connection as MysqlConnection;
 use Drupal\user\Entity\User;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -51,6 +52,7 @@ final class NativeContactRecordsTest extends MigrateKernelTestBase {
    * Actual native create/edit, stale denial, callback refusal and rollback.
    */
   public function testNativeContactCommands(): void {
+    $this->requireRowLockingDriver();
     $this->installEntitySchema('agency_organization');
     $this->installEntitySchema('agency_commercial_contact');
     $this->container->get('module_handler')->loadInclude('agency_commercial_contacts', 'install');
@@ -292,12 +294,22 @@ final class NativeContactRecordsTest extends MigrateKernelTestBase {
       $locked = $other->select('agency_commercial_contact', 'c')->fields('c', ['id']);
       $locked->condition('id', $id)->forUpdate();
       $locked->execute()->fetchField();
+      $started = microtime(TRUE);
       try {
         $lookup->lookup('person@example.test');
         $this->fail('A busy match must refuse without waiting on the contact writer.');
       }
       catch (DatabaseExceptionWrapper $error) {
-        $this->assertStringContainsString($database->driver() === 'pgsql' ? '55P03' : '3572', $error->getMessage());
+        // MariaDB reports NOWAIT with the lock-wait code 1205, so also prove
+        // the refusal did not wait for the default lock timeout.
+        $this->assertLessThan(5, microtime(TRUE) - $started, 'A busy match must refuse immediately.');
+        // NOWAIT refusals: PostgreSQL 55P03, MySQL 3572, MariaDB 1205.
+        $code = match (TRUE) {
+          $database->driver() === 'pgsql' => '55P03',
+          $database instanceof MysqlConnection && $database->isMariaDb() => '1205',
+          default => '3572',
+        };
+        $this->assertStringContainsString($code, $error->getMessage());
       }
     }
     finally {

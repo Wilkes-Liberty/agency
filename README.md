@@ -18,11 +18,11 @@ engines remain independent dependencies.
 The [capability inventory](docs/CAPABILITY_PLAN.md) distinguishes existing behavior
 from hidden experimental scaffolds for API, MCP, CRM, billing, time, portal,
 JSON:API and GraphQL. Proposals, personnel, credentials, availability and
-roster are implemented. All remain in
-one project. Scaffolds do not register endpoints or business records. Existing
-module identifiers and storage owners are preserved.
+roster are implemented. All modules ship in this one project. Scaffolds do not
+register endpoints or business records. Existing module identifiers and
+storage owners are preserved.
 
-## Initial modules
+## Modules
 
 - `agency` provides the shared package foundation and tenant configuration.
 - `agency_staff` is the capability boundary for workforce relationships and the
@@ -215,23 +215,64 @@ boundaries; Agency does not reproduce that access primitive.
 
 ### Database support
 
-Use MySQL 8.0 or PostgreSQL 16 for migration authority and commercial
-contact source claims. These operations require row locks. MariaDB uses
-Drupal's `mysql` driver and passes the driver checks, but the dedicated
-MariaDB job tests only contact phone storage.
+| Database | Supported for |
+| --- | --- |
+| MySQL 8.0 | Everything |
+| MariaDB 10.11 | Everything |
+| PostgreSQL 16 | Everything |
+| SQLite | Contact phone storage only |
 
-SQLite support is limited to contact phone storage. Migration authority and
-contact source claims refuse SQLite even if the modules are installed.
+Migration authority and commercial contact source claims need row locks.
+SQLite cannot provide them, so Agency Migrate and Agency Commercial Contacts
+refuse to install on SQLite and report an error on the status report. CI runs
+the full test suite on MySQL 8.0 and PostgreSQL 16 with Drupal 11.4 and 11.5,
+and on MariaDB 10.11 with Drupal 11.4.
 See [database requirements and test coverage](docs/DEVELOPMENT.md#database-requirements-and-test-coverage)
 before choosing a database.
 
 ## Supported versions
 
 - PHP 8.3 or later
-- Drupal 11.4 or later
+- Drupal 11.4 or later. Drupal 12 is not supported yet.
 
-GitHub and Drupal.org CI are configured to exercise supported core branches.
-Actual passing results, not the presence of a workflow, establish compatibility.
+CI tests Drupal 11.4 on PHP 8.3 and Drupal 11.5 on PHP 8.4. A separate,
+non-required check analyses the code against the Drupal 11.x development
+branch and fails when shipped code calls a deprecated core API. Actual passing
+results, not the presence of a workflow, establish compatibility.
+
+## Installation
+
+Require the package with Composer, then enable only the modules you need:
+
+```sh
+composer require drupal/agency
+drush pm:install agency_staff
+```
+
+Composer installs Audit Chain and Field Guard with the package. Some
+submodules need further projects. Composer lists them as suggestions; require
+them before enabling the module.
+
+| Module | Also require | Notes |
+| --- | --- | --- |
+| `agency`, `agency_staff`, `agency_workforce` and its submodules, `agency_recruiting`, `agency_campaign`, `agency_expense`, `agency_agreement`, `agency_proposal`, `agency_engagement`, `agency_intake`, `agency_migrate` | Nothing further | `agency_migrate` needs MySQL, MariaDB or PostgreSQL; see [Database support](#database-support). |
+| `agency_commercial` | Nothing further | Contact phone input checks use `giggsey/libphonenumber-for-php` 9, installed with Telephone 2. Inquiry drafts read Webform submissions when `drupal/webform` 6.3 is present. |
+| `agency_commercial_contacts` | `drupal/telephone:^2.0`, `drupal/address:^2.0` | Also enables `agency_organization` and `agency_migrate`. |
+| `agency_contact_phone_review` | As `agency_commercial_contacts` | |
+| `agency_host` | `drupal/consumers:^1.24`, `drupal/externalauth:2.0.15`, `drupal/openid_connect:3.0.0-alpha11`, `drupal/simple_oauth:^6.1`, `firebase/php-jwt` | `drupal/smtp:^1.4` is optional for private invitation delivery. The Externalauth and OpenID Connect versions are the reviewed identity writers. |
+| `agency_api`, `agency_mcp`, `agency_crm`, `agency_billing`, `agency_time`, `agency_portal`, `agency_jsonapi`, `agency_graphql` | Nothing | Hidden experimental scaffolds. They provide no features. |
+
+For example, to enable commercial contacts:
+
+```sh
+composer require drupal/telephone:^2.0 drupal/address:^2.0
+drush pm:install agency_commercial_contacts
+```
+
+Release archives include `tests/` and the ontology fixtures, so an
+installed copy can run the module's own tests on a qualification host.
+Repository tooling such as CI configuration and changelog fragments is left
+out.
 
 ## Development and contribution
 
@@ -242,7 +283,7 @@ Actual passing results, not the presence of a workflow, establish compatibility.
 - [Migration](docs/MIGRATION.md): identity-preserving copy, reconciliation and rollback.
 - [Workforce transfer](docs/WORKFORCE_TRANSFER.md): Slice 2 design; posting and application storage is registered, copiers and recruiting authority are not.
 - [Staff onboarding compatibility](docs/WORKFORCE_INVITATION_CONTRACT.md): anonymous invitation, transaction and migration requirements; implementation and host qualification remain separate.
-- [Test port](docs/TEST_PORT.md): generic proofs copied from the host scan; tenant values stay on the webcms host.
+- [Test port](docs/TEST_PORT.md): generic proofs copied from the host scan; tenant values stay on the host.
 - [CRM transfer](docs/CRM_TRANSFER.md): proposed Slice 3 CRM, intake and contact-lookup design.
 - [Time transfer](docs/TIME_TRANSFER.md): accepted Slice 4 design, native time storage and remaining migration qualification.
 - [Maintaining](docs/MAINTAINING.md): development line, remotes and release verification.
