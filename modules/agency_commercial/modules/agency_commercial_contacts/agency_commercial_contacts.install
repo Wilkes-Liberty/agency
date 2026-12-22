@@ -5,6 +5,8 @@
  * Installs private commerce components without a second root lineage.
  */
 
+use Drupal\agency_commercial\ContactMigration\ContactFieldDefinitions;
+use Drupal\agency_commercial\ContactMigration\ContactFieldUpgrade;
 use Drupal\agency_commercial_contacts\CommerceRevision;
 use Drupal\agency_commercial_contacts\SourceClaimHistory;
 
@@ -26,4 +28,18 @@ function agency_commercial_contacts_update_10001(): void {
   if (!$schema->tableExists('agency_contact_source_claim')) {
     $schema->createTable('agency_contact_source_claim', SourceClaimHistory::schema());
   }
+}
+
+/**
+ * Preserve current and revision phone values when adopting Telephone 2.
+ */
+function agency_commercial_contacts_update_10002(): void {
+  $upgrade = new ContactFieldUpgrade(
+    \Drupal::entityDefinitionUpdateManager(),
+    \Drupal::entityTypeManager(),
+    \Drupal::database(),
+    \Drupal::service('entity.last_installed_schema.repository'),
+    \Drupal::state(),
+  );
+  $upgrade->apply('agency_commercial_contact', 'agency_commercial_contacts', ContactFieldDefinitions::build());
 }

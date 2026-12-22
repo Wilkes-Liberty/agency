@@ -1,20 +1,23 @@
 # Contact source field upgrades
 
-`ContactFieldDefinitions::build()` supplies the existing revisioned business
-email, telephone and address fields, their form widgets and the Telephone
-constraint. It registers no entity type and transfers no contact authority.
-Install Address, core Telephone and the separate Telephone Validation module.
-For a fresh Composer host, require `drupal/telephone:^1.0.1` together with
-`drupal/telephone_validation:^2.6`. Telephone 2.0 satisfies the latter
-constraint through Composer replacement without installing the module that
-Commercial Contacts declares. Keep the existing pair until migration to
-the combined provider has been qualified.
+Commercial Contacts requires Address and the contributed Telephone 2 module.
+Require `drupal/telephone:^2.0` with a current, audited phone library. Telephone 2
+validates field items directly and replaces the separate Telephone Validation
+package. Leave validation enabled for new contact fields.
 
-`ContactFieldUpgrade` is called by a host's existing update hook with its entity
-type, field provider and current definitions. Missing phone/address fields are
-installed; already-current definitions are a no-op. The only accepted type
-conversion is a revisioned, single-value string phone to telephone in shared
-storage on a nontranslatable revisioned entity.
+Before updating an existing site, inventory all consumers of the retired module.
+Back up configuration and data together and rehearse on a private copy. Keep the
+old settings available for Telephone's configuration migration. Check country
+rules, existing forms and validation separately. Stop if any enabled module
+still requires the retired extension or the storage layout is unrecognized.
+
+The native contact update covers the Agency contact base and revision tables.
+Other hosts must call `ContactFieldUpgrade::apply()` in their own update hook
+with their entity ID, provider and current field definitions. Telephone's
+configurable field updates do not migrate shared base fields. A single-column
+Telephone 1 field becomes a value and a nullable E.164 column. Existing rows
+retain the original value without inferring normalized data. New saves use
+the provider's normalization. Verify historical digests before resuming writes.
 
 Conversion requires PostgreSQL transactional DDL. Other database drivers refuse
 before mutation; this is separate from the package's supported Drupal/PHP
