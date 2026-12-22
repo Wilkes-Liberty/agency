@@ -9,6 +9,7 @@ use Drupal\Core\Extension\Dependency;
 use Drupal\Core\Extension\ModuleExtensionList;
 use Drupal\Core\KeyValueStore\KeyValueFactoryInterface;
 use Drupal\Core\Update\UpdateHookRegistry;
+use Drupal\Core\Utility\UpdateException;
 
 /**
  * Removes the stale Telephone Validation entry after the move to Telephone 2.
@@ -35,6 +36,11 @@ final class TelephoneValidationRetirement {
    * A class that exists only in Telephone 2.
    */
   public const REPLACEMENT = 'Drupal\telephone\Service\TelephoneValidatorInterface';
+
+  /**
+   * The Agency post-update that removes the entry.
+   */
+  public const POST_UPDATE = 'agency_commercial_contacts_post_update_retire_telephone_validation';
 
   /**
    * Telephone's post-updates that migrate the old module's settings.
@@ -92,12 +98,33 @@ final class TelephoneValidationRetirement {
   public function retire(): string {
     $blocker = $this->blocker();
     if ($blocker !== NULL) {
-      return 'Telephone Validation entry kept. ' . $blocker;
+      $message = 'Telephone Validation entry kept. ' . $blocker;
+      // A stale entry whose code is gone leaves the site broken. Fail so the
+      // post-update stays pending and runs again once the blocker is fixed.
+      if ($this->stale()) {
+        throw new UpdateException($message);
+      }
+      return $message;
     }
     $this->migrateSettings();
     $this->configFactory->getEditable('core.extension')->clear('module.' . self::MODULE)->save();
     $this->updates->deleteInstalledVersion(self::MODULE);
     return 'Removed the stale Telephone Validation module entry. Telephone 2 now provides phone validation.';
+  }
+
+  /**
+   * Reports whether core.extension lists the module while its code is gone.
+   */
+  public function stale(): bool {
+    $installed = $this->configFactory->get('core.extension')->get('module') ?? [];
+    return array_key_exists(self::MODULE, $installed) && !$this->modules->exists(self::MODULE);
+  }
+
+  /**
+   * Reports whether the retirement post-update has not run yet.
+   */
+  public function pending(): bool {
+    return !in_array(self::POST_UPDATE, $this->keyValue->get('post_update')->get('existing_updates', []), TRUE);
   }
 
   /**

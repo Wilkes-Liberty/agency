@@ -20,7 +20,7 @@ final class UnreadablePhones {
    */
   public static function query(Connection $database): SelectInterface {
     return $database->select('agency_commercial_contact', 'c')
-      ->fields('c', ['id', 'uuid', 'tenant_uuid', 'label', 'phone__value'])
+      ->fields('c', ['id', 'uuid', 'tenant_uuid', 'phone__value'])
       ->isNotNull('c.phone__value')
       ->condition('c.phone__value', '', '<>')
       ->isNull('c.phone__e164')

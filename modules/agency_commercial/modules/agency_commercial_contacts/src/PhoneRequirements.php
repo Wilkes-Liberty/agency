@@ -42,7 +42,8 @@ final class PhoneRequirements {
         $missing[] = $module;
       }
     }
-    if ($missing !== [TelephoneValidationRetirement::MODULE] || $this->retirement->blocker() !== NULL) {
+    if ($missing !== [TelephoneValidationRetirement::MODULE] || !$this->retirement->pending()
+      || $this->retirement->blocker() !== NULL) {
       return;
     }
     $requirements['invalid_module']['severity'] = RequirementSeverity::Warning;

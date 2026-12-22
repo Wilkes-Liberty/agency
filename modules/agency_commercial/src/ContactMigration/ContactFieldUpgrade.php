@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\agency_commercial\ContactMigration;
 
 use Drupal\Core\Database\Connection;
+use Drupal\Core\Database\Statement\FetchAs;
 use Drupal\Core\Database\Transaction;
 use Drupal\Core\Entity\EntityDefinitionUpdateManagerInterface;
 use Drupal\Core\Entity\EntityLastInstalledSchemaRepositoryInterface;
@@ -59,6 +60,13 @@ final class ContactFieldUpgrade {
       }
       $definition->setName($name)->setTargetEntityTypeId($entityTypeId)->setProvider($provider);
       $installed = $this->definitions->getFieldStorageDefinition($name, $entityTypeId);
+      if ($installed !== NULL && $installed->getSetting('column_changes_handled')
+        && $installed->getColumns() === $definition->getColumns()) {
+        // A run stopped after core recorded the flagged definition. The
+        // columns are current, so record the clean definition.
+        $this->installedSchema->setLastInstalledFieldStorageDefinition($definition);
+        $installed = $this->definitions->getFieldStorageDefinition($name, $entityTypeId);
+      }
       if ($installed !== NULL && $installed->getType() === $type) {
         if ($name === 'phone' && $this->needsPhoneUpgrade($installed, $definition)) {
           $changes[$name] = [$installed, $definition];
@@ -256,6 +264,33 @@ final class ContactFieldUpgrade {
   }
 
   /**
+   * Hashes every stored phone in key order without holding all rows.
+   *
+   * @return array{0: int, 1: string}
+   *   The row count and a SHA-256 digest of keys and exact values.
+   */
+  private function fingerprint(string $table, array $keys, string $column): array {
+    $hash = hash_init('sha256');
+    $count = 0;
+    $chunk = 1000;
+    for ($offset = 0;; $offset += $chunk) {
+      $query = $this->database->select($table, 'c')->fields('c', $keys);
+      $query->addField('c', $column, 'stored_phone');
+      foreach ($keys as $key) {
+        $query->orderBy($key);
+      }
+      $rows = $query->range($offset, $chunk)->execute()->fetchAll(FetchAs::List);
+      foreach ($rows as $row) {
+        hash_update($hash, json_encode($row, JSON_THROW_ON_ERROR) . "\n");
+        $count++;
+      }
+      if (count($rows) < $chunk) {
+        return [$count, hash_final($hash)];
+      }
+    }
+  }
+
+  /**
    * Reports whether this connection converts inside one DDL transaction.
    */
   private function transactionalDdl(): bool {
@@ -317,7 +352,7 @@ final class ContactFieldUpgrade {
           throw new UpdateException('Missing contact history column.');
         }
       }
-      $before[$table] = $this->snapshot($table, $keys, $state === 'legacy' ? $legacy : $value);
+      $before[$table] = $this->fingerprint($table, $keys, $state === 'legacy' ? $legacy : $value);
     }
     foreach ($tables as $table) {
       if ($this->phoneState($table, $legacy, $value, $e164) === 'legacy') {
@@ -338,8 +373,7 @@ final class ContactFieldUpgrade {
     $this->installedSchema->setLastInstalledFieldStorageDefinition($definition);
     $this->entities->clearCachedDefinitions();
     foreach ($tables as $table) {
-      $after = $this->snapshot($table, $keys, $value);
-      if (array_map('get_object_vars', $after) !== array_map('get_object_vars', $before[$table])) {
+      if ($this->fingerprint($table, $keys, $value) !== $before[$table]) {
         throw new UpdateException('Restored contact history differs from the source.');
       }
     }

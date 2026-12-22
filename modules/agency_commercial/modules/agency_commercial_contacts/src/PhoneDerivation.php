@@ -84,40 +84,80 @@ final class PhoneDerivation {
       return sprintf('Derived E.164 numbers for %d contacts. %d stored phones could not be read and are listed on the contact phone report.', $sandbox['derived'], $sandbox['unreadable']);
     }
     $region = PhoneRegion::resolve();
-    $util = PhoneNumberUtil::getInstance();
-    $transaction = $this->database->startTransaction();
     foreach ($rows as $row) {
       $sandbox['last'] = (int) $row->id;
       $sandbox['seen']++;
-      try {
-        $e164 = $util->format($util->parse((string) $row->phone__value, $region), PhoneNumberFormat::E164);
-      }
-      catch (NumberParseException) {
+      $e164 = self::normalize((string) $row->phone__value, $region);
+      if ($e164 === NULL) {
         $sandbox['unreadable']++;
         continue;
       }
-      // Each write repeats the read conditions, so a concurrent change wins.
-      $base = $this->database->update(self::BASE)->fields(['phone__e164' => $e164])
-        ->condition('id', $row->id)->condition('revision_id', $row->revision_id)
-        ->condition('phone__value', $row->phone__value)->isNull('phone__e164')->execute();
-      $revision = $this->database->update(self::REVISION)->fields(['phone__e164' => $e164])
-        ->condition('revision_id', $row->revision_id)
-        ->condition('phone__value', $row->phone__value)->isNull('phone__e164')->execute();
-      if ($base !== 1 || $revision !== 1) {
-        $transaction->rollBack();
-        throw new \RuntimeException('Contact phone rows changed during derivation; run the update again.');
+      // One transaction per contact keeps base, revision and ledger together.
+      $transaction = $this->database->startTransaction();
+      try {
+        // Each write repeats the read conditions, so a concurrent change wins.
+        $base = $this->database->update(self::BASE)->fields(['phone__e164' => $e164])
+          ->condition('id', $row->id)->condition('revision_id', $row->revision_id)
+          ->condition('phone__value', $row->phone__value)->isNull('phone__e164')->execute();
+        $revision = $this->database->update(self::REVISION)->fields(['phone__e164' => $e164])
+          ->condition('revision_id', $row->revision_id)
+          ->condition('phone__value', $row->phone__value)->isNull('phone__e164')->execute();
+        if ($base === 0 && $revision === 0) {
+          // A native write changed the contact after it was read; it wins.
+          $transaction->rollBack();
+          unset($transaction);
+          continue;
+        }
+        if ($base !== 1 || $revision !== 1) {
+          throw new \RuntimeException('Contact base and revision phone rows disagree; run the update again.');
+        }
+        $this->database->insert(self::TABLE)->fields([
+          'revision_id' => $row->revision_id,
+          'id' => $row->id,
+          'e164' => $e164,
+          'derived' => $this->time->getRequestTime(),
+        ])->execute();
       }
-      $this->database->insert(self::TABLE)->fields([
-        'revision_id' => $row->revision_id,
-        'id' => $row->id,
-        'e164' => $e164,
-        'derived' => $this->time->getRequestTime(),
-      ])->execute();
+      catch (\Throwable $error) {
+        $transaction->rollBack();
+        throw $error;
+      }
+      unset($transaction);
       $sandbox['derived']++;
     }
-    unset($transaction);
     $sandbox['#finished'] = $sandbox['total'] > 0 ? min(0.99, $sandbox['seen'] / $sandbox['total']) : 0.99;
     return NULL;
+  }
+
+  /**
+   * Returns the E.164 form of a stored phone, or NULL when it cannot be read.
+   *
+   * Uses the same rule as interactive input: the number must parse in the
+   * region and have a possible length.
+   */
+  public static function normalize(string $phone, string $region): ?string {
+    $util = PhoneNumberUtil::getInstance();
+    try {
+      $number = $util->parse($phone, $region);
+    }
+    catch (NumberParseException) {
+      return NULL;
+    }
+    return $util->isPossibleNumber($number) ? $util->format($number, PhoneNumberFormat::E164) : NULL;
+  }
+
+  /**
+   * Deletes ledger rows for a deleted contact or revision.
+   */
+  public static function forget(Connection $database, int $id, ?int $revision = NULL): void {
+    if (!$database->schema()->tableExists(self::TABLE)) {
+      return;
+    }
+    $delete = $database->delete(self::TABLE)->condition('id', $id);
+    if ($revision !== NULL) {
+      $delete->condition('revision_id', $revision);
+    }
+    $delete->execute();
   }
 
   /**

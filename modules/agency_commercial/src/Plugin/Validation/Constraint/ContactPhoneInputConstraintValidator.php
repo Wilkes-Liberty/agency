@@ -46,15 +46,18 @@ final class ContactPhoneInputConstraintValidator extends ConstraintValidator imp
       return;
     }
     $phone = (string) $value->first()?->get('value')->getValue();
-    if (trim($phone) === '' || $this->unchanged($value, $phone)) {
+    if ($phone === '' || $this->unchanged($value, $phone)) {
       return;
     }
     $region = PhoneRegion::resolve();
     $util = PhoneNumberUtil::getInstance();
     try {
-      $util->parse($phone, $region);
+      $readable = trim($phone) !== '' && $util->isPossibleNumber($util->parse($phone, $region));
     }
     catch (NumberParseException) {
+      $readable = FALSE;
+    }
+    if (!$readable) {
       $example = $util->getExampleNumber($region);
       $this->context->addViolation($constraint->message, [
         '@example' => $example === NULL ? '+1 202 555 0143' : $util->format($example, PhoneNumberFormat::INTERNATIONAL),

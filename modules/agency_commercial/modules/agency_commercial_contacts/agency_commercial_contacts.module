@@ -7,10 +7,13 @@
 
 declare(strict_types=1);
 
+use Drupal\agency_commercial_contacts\PhoneDerivation;
 use Drupal\agency_commercial_contacts\PhoneRequirements;
 use Drupal\agency_commercial_contacts\TelephoneValidationRetirement;
 use Drupal\Core\Database\Query\AlterableInterface;
 use Drupal\Core\Database\Query\SelectInterface;
+use Drupal\Core\Entity\EntityInterface;
+use Drupal\Core\Entity\RevisionableInterface;
 
 /**
  * Implements hook_entity_type_build().
@@ -32,6 +35,22 @@ function agency_commercial_contacts_entity_type_build(array &$entity_types): voi
 function agency_commercial_contacts_query_agency_commercial_contact_access_alter(AlterableInterface $query): void {
   if ($query instanceof SelectInterface) {
     $query->where('1 = 0');
+  }
+}
+
+/**
+ * Implements hook_ENTITY_TYPE_delete() for agency_commercial_contact.
+ */
+function agency_commercial_contacts_agency_commercial_contact_delete(EntityInterface $entity): void {
+  PhoneDerivation::forget(\Drupal::database(), (int) $entity->id());
+}
+
+/**
+ * Implements hook_ENTITY_TYPE_revision_delete() for agency_commercial_contact.
+ */
+function agency_commercial_contacts_agency_commercial_contact_revision_delete(EntityInterface $entity): void {
+  if ($entity instanceof RevisionableInterface && $entity->getRevisionId() !== NULL) {
+    PhoneDerivation::forget(\Drupal::database(), (int) $entity->id(), (int) $entity->getRevisionId());
   }
 }
 
