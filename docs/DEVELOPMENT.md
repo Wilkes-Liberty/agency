@@ -52,8 +52,9 @@ the job result and confirm `testSeededFixtureFails` and
 
 ## Database requirements and test coverage
 
-The [functional matrix](../.github/workflows/ci.yml) targets MySQL 8.0
-and PostgreSQL 16. Choose one of these engines for a full test host.
+The [functional matrix](../.github/workflows/ci.yml) targets MySQL 8.0,
+MariaDB 10.11 and PostgreSQL 16. Choose one of these engines for a full test
+host.
 The following operations require Drupal's `mysql` or `pgsql` driver.
 
 | Operation | Requirement | Refusal on SQLite |
@@ -72,10 +73,11 @@ For `authority_storage_unavailable`, also check that database updates have
 created the `agency_migrate_authority_state` table. A missing table produces
 the same refusal on a supported driver.
 
-MariaDB uses the `mysql` driver. Check that the server supports the required
-locking behavior before using these operations. The dedicated MariaDB and
-SQLite jobs run only the `agency_phone_storage` kernel group. To reproduce
-that coverage on a disposable host with `SIMPLETEST_DB` set, run
+MariaDB uses the `mysql` driver. The MariaDB functional leg runs the full
+suite, including the locking cases. MariaDB reports a NOWAIT refusal as error
+1205; MySQL reports 3572 and PostgreSQL `55P03`. The separate phone storage
+jobs run only the `agency_phone_storage` kernel group on SQLite and MariaDB.
+To reproduce that coverage on a disposable host with `SIMPLETEST_DB` set, run
 
 ```sh
 vendor/bin/phpunit -c "$PWD/web/core/phpunit.xml.dist" \
@@ -172,7 +174,8 @@ on PHP 8.4. Each functional lane also runs the tenant-string unit check. The fun
 job runs on the GitHub-hosted Ubuntu 24.04 runner and starts that image's MySQL 8.0
 or PostgreSQL 16 server for the leg under test, then checks the server version.
 Both minors run on MySQL and on PostgreSQL 16 because lock, savepoint and
-transaction behavior differs by engine. Each job asserts
+transaction behavior differs by engine. A third Drupal 11.4 leg replaces MySQL
+with the distribution's MariaDB (10.11 on Ubuntu 24.04) and runs the same steps. Each job asserts
 the resolved version and candidate symlink and requires executed, non-skipped
 functional tests. A separate job runs PHPStan against a Drupal 11.4 analysis host.
 Every database lane also executes the domain suite and explicitly checks that
