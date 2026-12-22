@@ -73,7 +73,8 @@ final class ContactPhoneReviewToolsTest extends MigrateKernelTestBase {
     $this->contact(3, self::OTHER, '+1 202 555 0101', '+12025550101');
     $this->assertSame([NULL, TenantContextInterface::AMBIGUOUS], [$context->tenant(), $context->resolution()]);
 
-    $this->config('agency.settings')->set('installation_tenant', self::OTHER)->save();
+    // Configured UUIDs match stored lowercase ones on every database.
+    $this->config('agency.settings')->set('installation_tenant', strtoupper(self::OTHER))->save();
     $this->assertSame([self::OTHER, TenantContextInterface::CONFIGURED], [$context->tenant(), $context->resolution()]);
 
     // The setting is optional, and only a UUID is valid.
@@ -88,7 +89,12 @@ final class ContactPhoneReviewToolsTest extends MigrateKernelTestBase {
 
     // The form validates and saves only this setting.
     $forms = $this->container->get('form_builder');
-    foreach (['not-a-tenant' => self::OTHER, ' ' . self::TENANT . ' ' => self::TENANT, '' => NULL] as $input => $stored) {
+    $inputs = [
+      'not-a-tenant' => strtoupper(self::OTHER),
+      ' ' . strtoupper(self::TENANT) . ' ' => self::TENANT,
+      '' => NULL,
+    ];
+    foreach ($inputs as $input => $stored) {
       $state = (new FormState())->setValues(['installation_tenant' => $input]);
       $forms->submitForm(InstallationTenantForm::class, $state);
       $this->assertSame($input === 'not-a-tenant', $state->getErrors() !== [], $input);
@@ -142,11 +148,11 @@ final class ContactPhoneReviewToolsTest extends MigrateKernelTestBase {
     $json = json_decode($this->download('json'), TRUE, 8, JSON_THROW_ON_ERROR);
     $this->assertSame([
       'tenant_uuid' => self::TENANT,
-      'count' => 2,
       'contacts' => [
         ['contact_uuid' => '00000000-0000-4000-8000-000000000001', 'phone_as_stored' => '=HYPERLINK("x")'],
         ['contact_uuid' => '00000000-0000-4000-8000-000000000002', 'phone_as_stored' => '+1 555'],
       ],
+      'count' => 2,
     ], $json);
   }
 

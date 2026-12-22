@@ -49,7 +49,8 @@ final class InstallationTenantContext implements TenantContextInterface {
    */
   public function configured(): ?string {
     $tenant = $this->configFactory->get('agency.settings')->get('installation_tenant');
-    return is_string($tenant) && Uuid::isValid($tenant) ? $tenant : NULL;
+    // Stored tenant UUIDs are lowercase; PostgreSQL and SQLite compare case.
+    return is_string($tenant) && Uuid::isValid($tenant) ? strtolower($tenant) : NULL;
   }
 
   /**

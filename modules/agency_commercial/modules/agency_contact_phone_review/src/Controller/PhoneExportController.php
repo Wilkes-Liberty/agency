@@ -62,7 +62,7 @@ final class PhoneExportController extends ControllerBase {
       '@format' => strtoupper($format),
     ]);
     $filename = sprintf('agency-contact-phones-%s.%s', gmdate('Ymd', $this->time->getRequestTime()), $format);
-    $response = new StreamedResponse(fn() => $format === 'csv' ? $this->csv($tenant) : $this->json($tenant, $count));
+    $response = new StreamedResponse(fn() => $format === 'csv' ? $this->csv($tenant) : $this->json($tenant));
     $response->headers->set('Content-Type', $format === 'csv' ? 'text/csv; charset=utf-8' : 'application/json');
     $response->headers->set('Content-Disposition', 'attachment; filename="' . $filename . '"');
     $response->headers->set('Cache-Control', 'no-store, private');
@@ -94,19 +94,23 @@ final class PhoneExportController extends ControllerBase {
 
   /**
    * Writes one JSON document without holding every row in memory.
+   *
+   * The count comes last, after the rows it counts. Invalid UTF-8 in a stored
+   * value is replaced, because an encoding error after the headers are sent
+   * would leave a truncated document.
    */
-  private function json(string $tenant, int $count): void {
-    $flags = JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
-    echo '{"tenant_uuid":' . json_encode($tenant, $flags) . ',"count":' . $count . ',"contacts":[';
-    $first = TRUE;
+  private function json(string $tenant): void {
+    $flags = JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE;
+    echo '{"tenant_uuid":' . json_encode($tenant, $flags) . ',"contacts":[';
+    $count = 0;
     foreach ($this->rows($tenant) as $row) {
-      echo ($first ? '' : ',') . json_encode([
+      echo ($count === 0 ? '' : ',') . json_encode([
         'contact_uuid' => (string) $row->uuid,
         'phone_as_stored' => (string) $row->phone__value,
       ], $flags);
-      $first = FALSE;
+      $count++;
     }
-    echo ']}';
+    echo '],"count":' . $count . '}';
   }
 
   /**

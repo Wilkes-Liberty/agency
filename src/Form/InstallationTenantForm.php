@@ -78,7 +78,7 @@ final class InstallationTenantForm extends FormBase {
    * {@inheritdoc}
    */
   public function validateForm(array &$form, FormStateInterface $form_state): void {
-    $tenant = trim((string) $form_state->getValue('installation_tenant'));
+    $tenant = strtolower(trim((string) $form_state->getValue('installation_tenant')));
     $form_state->setValue('installation_tenant', $tenant);
     if ($tenant === '') {
       return;
