@@ -61,6 +61,13 @@ The following operations require Drupal's `mysql` or `pgsql` driver.
 | [Migration authority](../modules/agency_migrate/src/AuthorityRegister.php) | Lock the domain row and reread its current version before changing authority. | `authority_storage_unavailable` |
 | [Contact source claims](../modules/agency_commercial/modules/agency_commercial_contacts/src/SourceClaimHistory.php) | Read current claims with `SELECT … FOR UPDATE NOWAIT` so a competing lock fails immediately. | `contact_claims_database_unqualified` |
 
+When a database has been selected, Drupal's Extend form checks the configured
+default driver before installing Agency Migrate or Agency Commercial Contacts.
+Existing sites can check **Reports > Status report** for the same errors.
+These checks do not probe the server's locking capabilities. Programmatic
+installers that bypass Drupal's requirements checks still need to verify the
+driver before installation.
+
 For `authority_storage_unavailable`, also check that database updates have
 created the `agency_migrate_authority_state` table. A missing table produces
 the same refusal on a supported driver.
