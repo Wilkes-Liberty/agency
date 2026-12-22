@@ -296,7 +296,8 @@ Allowlisted audiences for Slice 2:
 | `account_summary` | Not a staff-invite side effect | The entitled person | Existing account-summary contract. Discovery, CRM and payment facts are not smuggled in. |
 
 Coordinator and network audiences remain out of this scaffolding until
-G1 reviews the network profile contract (item 14: out of this expand).
+G1 reviews the [proposed field visibility matrix and interface checks](PROFILE_VISIBILITY.md)
+for the network profile contract (item 14).
 
 Rules:
 
