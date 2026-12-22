@@ -46,3 +46,16 @@ threshold changes, backoff, stale profile caches and queue scope on both databas
 engines. Independent session-lock contention is additionally exercised with a
 PostgreSQL adapter. Hosts remain responsible for qualifying their installed lock,
 configuration and role adapters.
+
+## Measuring time in stage
+
+Set `opportunities.stage_entered_field` for the review and `stage_entered_field`
+for `ToolRecordQueries` to the same trusted field name. Supply a Unix timestamp
+from the most recent transition into the current stage, including initial entry.
+Backfill the field from stage history before enabling it. A missing timestamp
+does not match the stalled query. Existing installations without this mapping
+continue to measure time since the last record edit using `changed`.
+
+The threshold defaults to 30 days and accepts 1 through 365 days. An active
+opportunity qualifies at the exact threshold. Changing the mapped field
+restarts an unfinished review to avoid mixing counts.

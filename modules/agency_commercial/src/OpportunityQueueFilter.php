@@ -15,6 +15,15 @@ final class OpportunityQueueFilter {
   public const QUEUES = ['all', 'due', 'parked_due', 'stalled', 'active'];
 
   /**
+   * Uses a trusted stage-entry timestamp when the installation maps one.
+   */
+  public function __construct(private readonly string $stageEnteredField = 'changed') {
+    if (!preg_match('/^[a-z][a-z0-9_]*$/D', $stageEnteredField)) {
+      throw new \InvalidArgumentException('Invalid stage timestamp field.');
+    }
+  }
+
+  /**
    * Creates a safe root; accepting arbitrary OR-root queries would widen scope.
    */
   public function query(EntityStorageInterface $storage, string $queue, int $asOf, int $stalledDays): QueryInterface {
@@ -32,7 +41,7 @@ final class OpportunityQueueFilter {
       $query->condition('next_action_at', gmdate('Y-m-d\TH:i:s', $asOf), '<=');
     }
     elseif ($queue === 'stalled') {
-      $query->condition('changed', $asOf - $stalledDays * 86400, '<=');
+      $query->condition($this->stageEnteredField, $asOf - $stalledDays * 86400, '<=');
     }
     return $query;
   }
