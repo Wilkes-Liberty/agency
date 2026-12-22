@@ -7,6 +7,7 @@ namespace Drupal\agency_commercial\ContactMigration;
 use Drupal\agency_commercial\Vocabulary;
 use Drupal\Core\Field\BaseFieldDefinition;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
+use Drupal\Core\TypedData\DataDefinition;
 
 /**
  * Typed contact values for a host's revisioned commercial source entity.
@@ -22,16 +23,22 @@ final class ContactFieldDefinitions {
    *   Fields keyed by their source names.
    */
   public static function build(): array {
+    // People may type any common format. It is read in the phone region at
+    // save time, kept as entered and normalized to E.164 only when it can be
+    // read. Only new or changed input that cannot be read is refused; values
+    // kept as received from a source system never block an edit. The region
+    // is not a field setting, because field definitions are cached.
+    $phone = self::field('telephone', new TranslatableMarkup('Business phone'))
+      ->setSetting('validate_phone_number', FALSE)
+      ->addConstraint('AgencyContactPhoneInput');
+    $item = $phone->getItemDefinition();
+    if (!$item instanceof DataDefinition) {
+      throw new \LogicException('Contact phone items need a typed data definition.');
+    }
+    $item->setClass(ContactTelephoneItem::class);
     return [
       'email' => self::field('email', new TranslatableMarkup('Business email')),
-      // People may type any common format. It is read with the site's phone
-      // region, kept as entered and normalized to E.164 when it parses. Only
-      // new or changed input that cannot be read is refused; values kept as
-      // received from a source system never block an edit.
-      'phone' => self::field('telephone', new TranslatableMarkup('Business phone'))
-        ->setSetting('validate_phone_number', FALSE)
-        ->setSetting('default_country', PhoneRegion::resolve())
-        ->addConstraint('AgencyContactPhoneInput'),
+      'phone' => $phone,
       'address' => self::field('address', new TranslatableMarkup('Business address')),
     ];
   }

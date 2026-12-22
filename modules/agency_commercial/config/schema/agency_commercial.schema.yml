@@ -8,9 +8,9 @@ agency_commercial.phone:
       type: string
       label: 'Region for numbers typed without a country code'
       constraints:
-        Regex:
-          pattern: '/^([A-Z]{2})?\z/'
-          message: 'The region must be empty or a two-letter ISO 3166-1 country code.'
+        Choice:
+          callback: 'Drupal\agency_commercial\ContactMigration\PhoneNormalizer::regionChoices'
+          message: 'The region must be empty or a country code that has a telephone calling code.'
     validate_changed_input:
       type: boolean
       label: 'Refuse new or changed phone input that cannot be read as a phone number'
