@@ -221,6 +221,11 @@ final class ResumeAccessPolicyTest extends TestCase {
     $posting = new PostingWindow($uuid, 7, 'published', 'open', 200, FALSE);
     $this->assertSame(ResumeAccessPolicy::ALLOW, $policy->acceptSubmit($facts, $posting, 199));
     $this->assertSame(ResumeAccessPolicy::DENY, $policy->acceptSubmit($facts, $posting, 200));
+    // A zero deadline counts as missing, matching publication validation.
+    $zero = new PostingWindow($uuid, 7, 'published', 'open', 0, FALSE);
+    $this->assertSame(ResumeAccessPolicy::ALLOW, $policy->acceptSubmit($facts, $zero, 199));
+    $required = new PostingWindow($uuid, 7, 'published', 'open', 0);
+    $this->assertSame(ResumeAccessPolicy::DENY, $policy->acceptSubmit($facts, $required, 199));
   }
 
   /**

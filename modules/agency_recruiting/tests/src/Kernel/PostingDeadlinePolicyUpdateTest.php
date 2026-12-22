@@ -7,6 +7,7 @@ namespace Drupal\Tests\agency_recruiting\Kernel;
 use Drupal\Core\Entity\RevisionableStorageInterface;
 use Drupal\Core\Utility\UpdateException;
 use Drupal\agency_recruiting\Entity\CareerPosting;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
@@ -57,16 +58,27 @@ final class PostingDeadlinePolicyUpdateTest extends RecruitingKernelTestBase {
 
   /**
    * A column without registered storage is refused, not adopted.
+   *
+   * @dataProvider partialTables
    */
-  public function testUnregisteredColumnIsRefused(): void {
+  #[DataProvider('partialTables')]
+  public function testUnregisteredColumnIsRefused(string $table): void {
     $this->removePolicyStorage();
     $this->container->get('database')->schema()->addField(
-      'agency_career_posting',
+      $table,
       'deadline_required',
       ['type' => 'int', 'size' => 'tiny', 'not null' => FALSE],
     );
     $this->expectException(UpdateException::class);
     $this->runUpdate();
+  }
+
+  /**
+   * Supplies each table that may hold a stray column.
+   */
+  public static function partialTables(): iterable {
+    yield 'current table' => ['agency_career_posting'];
+    yield 'revision table' => ['agency_career_posting_revision'];
   }
 
   /**

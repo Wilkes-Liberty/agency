@@ -41,6 +41,7 @@ final class PostingWindow {
    *
    * A deadline, when present, is exclusive under either policy. Without a
    * deadline, only a posting that does not require one accepts applications.
+   * A zero deadline counts as missing, as in publication validation.
    * Closing, pausing or filling the role stops them.
    */
   public function acceptsApplications(int $now): bool {
@@ -48,7 +49,7 @@ final class PostingWindow {
       || $this->hiringStatus !== 'open' || $now < 1) {
       return FALSE;
     }
-    if ($this->validThrough === NULL) {
+    if ($this->validThrough === NULL || $this->validThrough === 0) {
       return !$this->deadlineRequired;
     }
     return $now < $this->validThrough;

@@ -69,6 +69,14 @@ filled:
   publish, and applications stop at it.
 - Conflicting, mismatched or missing posting references are refused under
   both policies.
+- A stored deadline of `0` counts as no deadline, in validation and in
+  `PostingWindow`.
+
+Turning the policy off removes the deadline check for that role, including
+for a role whose deadline has passed once `valid_through` is cleared. Treat it
+as a privileged edit: the host adapter that writes postings must check the
+coordinator's authority for this change, as it does for closing. Each change
+is kept in the posting's revision history.
 
 The adapter passes the stored value as the sixth `PostingWindow` argument. It
 defaults to `TRUE`, so an adapter that does not pass it keeps requiring a
