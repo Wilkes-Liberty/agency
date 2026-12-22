@@ -134,7 +134,9 @@ final class PostingTermsTest extends RecruitingKernelTestBase {
       $this->assertInstanceOf(\InvalidArgumentException::class, $error->getPrevious());
     }
     $storage = $this->container->get('entity_type.manager')->getStorage('agency_career_posting');
-    $this->assertSame(self::TERMS['compensation_min'], $storage->loadUnchanged($posting->id())->get('compensation_min')->value);
+    $unchanged = $storage->loadUnchanged($posting->id());
+    $this->assertInstanceOf(CareerPosting::class, $unchanged);
+    $this->assertSame(self::TERMS['compensation_min'], $unchanged->get('compensation_min')->value);
   }
 
   /**
