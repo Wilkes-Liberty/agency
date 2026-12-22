@@ -46,6 +46,7 @@ final class NativeConversionRecordsTest extends MigrateKernelTestBase {
    * Qualifies mixed conversion, signed access, exact retry and rollback.
    */
   public function testNativeConversion(): void {
+    $this->requireRowLockingDriver();
     $database = $this->container->get('database');
     if ($database->driver() === 'mysql') {
       $database->query('SET SESSION TRANSACTION ISOLATION LEVEL SERIALIZABLE');
