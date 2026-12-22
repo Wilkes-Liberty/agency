@@ -126,6 +126,22 @@ final class ContactFieldUpgrade {
     if (!$old && $definition->getColumns() === self::LEGACY) {
       throw new UpdateException('Telephone storage downgrade is not supported.');
     }
+    if ($definition->getColumns() === self::LEGACY) {
+      throw new UpdateException('Unreviewed telephone storage definition: the new phone field has no E.164 column. Install Telephone 2 before running the updates.');
+    }
+    // Columns both definitions share must keep their specification; only new
+    // nullable columns and their indexes may be added.
+    foreach (array_intersect_key($installed->getColumns(), $definition->getColumns()) as $name => $spec) {
+      if ($definition->getColumns()[$name] !== $spec) {
+        throw new UpdateException(sprintf('Unreviewed telephone storage definition: the new phone field changes the stored %s column.', $name));
+      }
+    }
+    $installedIndexes = $installed->getSchema()['indexes'];
+    foreach ($installedIndexes as $name => $columns) {
+      if (($definition->getSchema()['indexes'][$name] ?? NULL) !== $columns) {
+        throw new UpdateException(sprintf('Unreviewed telephone storage definition: the new phone field changes or removes the %s index.', $name));
+      }
+    }
     $removed = array_diff_key($installed->getColumns(), $definition->getColumns());
     if ($removed !== []) {
       throw new UpdateException(sprintf('The new Telephone storage removes the stored column(s) %s. Agency does not drop stored phone data.', implode(', ', array_keys($removed))));

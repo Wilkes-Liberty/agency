@@ -45,9 +45,15 @@ final class PhoneRequirements {
         $missing[] = $module;
       }
     }
-    if ($missing !== [TelephoneValidationRetirement::MODULE]
-      || !$this->retirement->pending()
-      || $this->retirement->blocker() !== NULL) {
+    if ($missing !== [TelephoneValidationRetirement::MODULE] || !$this->retirement->pending()) {
+      return;
+    }
+    $blocker = $this->retirement->blocker();
+    if ($blocker !== NULL) {
+      // Core's error stands; say what keeps the retired module's entry.
+      $requirements['invalid_module']['description'] = new TranslatableMarkup('Telephone 2 replaced Telephone Validation, but Agency Commercial Contacts cannot remove the stale entry yet. @blocker', [
+        '@blocker' => $blocker,
+      ]);
       return;
     }
     $requirements['invalid_module']['severity'] = RequirementSeverity::Warning;

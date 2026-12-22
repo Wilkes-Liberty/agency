@@ -250,6 +250,14 @@ final class ContactPhoneMaintenanceTest extends MigrateKernelTestBase {
     ]);
     $this->container->get('config.factory')->reset();
     $this->assertRetirementFails($this->retirement(), 'Configuration still depends on Telephone Validation: user.role.legacy_phone_editor. Remove that dependency, then run the updates again.');
+
+    // update.php keeps core's error and names the blocker.
+    $store = $this->container->get('keyvalue')->get('post_update');
+    $store->set('existing_updates', array_values(array_diff($store->get('existing_updates', []), [TelephoneValidationRetirement::POST_UPDATE])));
+    $requirements = ['invalid_module' => ['title' => 'Missing module', 'severity' => RequirementSeverity::Error]];
+    $this->requirements()->alterUpdate($requirements);
+    $this->assertSame(RequirementSeverity::Error, $requirements['invalid_module']['severity']);
+    $this->assertStringContainsString('Configuration still depends on Telephone Validation: user.role.legacy_phone_editor.', (string) $requirements['invalid_module']['description']);
   }
 
   /**

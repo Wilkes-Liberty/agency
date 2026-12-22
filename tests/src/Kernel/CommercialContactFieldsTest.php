@@ -457,6 +457,17 @@ final class CommercialContactFieldsTest extends KernelTestBase {
     $optional['phone'] = $this->withColumn($optional['phone'], ['type' => 'varchar', 'length' => 8, 'not null' => FALSE]);
     $this->upgrade($optional);
     $this->upgrade($optional);
+
+    // Once added, the column's specification cannot change.
+    $widened = ContactFieldDefinitions::build();
+    $widened['phone'] = $this->withColumn($widened['phone'], ['type' => 'varchar', 'length' => 16, 'not null' => FALSE]);
+    try {
+      $this->upgrade($widened);
+      $this->fail('A stored column cannot change.');
+    }
+    catch (UpdateException $error) {
+      $this->assertSame('Unreviewed telephone storage definition: the new phone field changes the stored extension column.', $error->getMessage());
+    }
     $manager = $this->container->get('entity.definition_update_manager');
     $this->assertArrayHasKey('extension', $manager->getFieldStorageDefinition('phone', 'entity_test_rev')->getColumns());
     foreach (['entity_test_rev', 'entity_test_rev_revision'] as $table) {
