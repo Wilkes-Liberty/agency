@@ -215,13 +215,17 @@ boundaries; Agency does not reproduce that access primitive.
 
 ### Database support
 
-Use MySQL 8.0 or PostgreSQL 16 for migration authority and commercial
-contact source claims. These operations require row locks. MariaDB uses
-Drupal's `mysql` driver and passes the driver checks, but the dedicated
-MariaDB job tests only contact phone storage.
+| Database | Supported for |
+| --- | --- |
+| MySQL 8.0 | Everything |
+| MariaDB 10.11 or later | Everything |
+| PostgreSQL 16 | Everything |
+| SQLite | Contact phone storage only |
 
-SQLite support is limited to contact phone storage. Migration authority and
-contact source claims refuse SQLite even if the modules are installed.
+Migration authority and commercial contact source claims need row locks.
+SQLite cannot provide them, so Agency Migrate and Agency Commercial Contacts
+refuse to install on SQLite and report an error on the status report. CI runs
+the full test suite on MySQL 8.0, MariaDB 10.11 and PostgreSQL 16.
 See [database requirements and test coverage](docs/DEVELOPMENT.md#database-requirements-and-test-coverage)
 before choosing a database.
 
