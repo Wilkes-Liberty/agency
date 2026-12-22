@@ -31,7 +31,8 @@ for `ResumeAccessPolicy::acceptSubmit()`. Supply a current `PostingWindow`
 from authoritative storage and the current server timestamp as the second
 and third arguments. Serialize this check and submission with closure.
 A missing or mismatched posting, closed role, paused or filled role, or
-missing or elapsed deadline refuses submission. Never fall back to a general
+elapsed deadline refuses submission. A missing deadline refuses submission
+unless the posting is open until filled (see below). Never fall back to a general
 application on lookup failure. Only trusted adapters may construct these
 facts. Determine the application type before lookup and retain the requested
 UUID on failure. Never pass request data directly. For a verified general
@@ -50,6 +51,38 @@ Publication validation requires `valid_through` only when `status` is
 `published` and `hiring_status` is `open`. The timestamp is an exclusive
 deadline. It must be later than the current request time. A paused or filled
 posting may remain published with a missing or elapsed deadline.
+
+## Open-until-filled postings
+
+Each posting has a `deadline_required` policy. It defaults to `TRUE`, which
+keeps the behavior described above. Database update
+`agency_recruiting_update_11001` adds the field and sets it to `TRUE` on every
+existing posting and revision, so no existing posting changes.
+
+Set `deadline_required` to `FALSE` for a role that stays open until it is
+filled:
+
+- An open published posting validates without `valid_through`.
+- Role-bound applications are accepted while the posting is published and
+  `open`. Closing, pausing or filling the role stops them.
+- A deadline that is present is still enforced. It must be in the future to
+  publish, and applications stop at it.
+- Conflicting, mismatched or missing posting references are refused under
+  both policies.
+- A stored deadline of `0` counts as no deadline, in validation and in
+  `PostingWindow`.
+
+Turning the policy off removes the deadline check for that role, including
+for a role whose deadline has passed once `valid_through` is cleared. Treat it
+as a privileged edit: the host adapter that writes postings must check the
+coordinator's authority for this change, as it does for closing. Each change
+is kept in the posting's revision history.
+
+The adapter passes the stored value as the sixth `PostingWindow` argument. It
+defaults to `TRUE`, so an adapter that does not pass it keeps requiring a
+deadline. Treat an empty stored value as `TRUE`, as
+`CareerPosting::requiresDeadline()` does. Hosts that expose the policy in an
+editing form should label it plainly, for example "Open until filled".
 
 A host adapter mapping an inclusive date-only close value should use the
 start of the following calendar day in the source site's timezone as the
