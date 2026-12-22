@@ -43,7 +43,7 @@ manual reconciliation; this store has no automatic uncertain-delivery reset.
 Seven real SQL cases cover original-input preservation, independent actions,
 receipt rollback, premature dispatch refusal, competing connections, lease
 expiry, stale completion, terminal exclusion, visible persistence failures and delimiter collision refusal.
-They pass on Drupal 10.6 and 11.4 with PostgreSQL. Removing completion fencing
+They pass on Drupal 11.4 and 11.5 with PostgreSQL. Removing completion fencing
 makes both stale-outcome tests fail. All seven cases are required in each supported
 CI lane, including MySQL.
 

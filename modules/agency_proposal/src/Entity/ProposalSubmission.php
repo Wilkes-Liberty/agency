@@ -9,20 +9,6 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
 
 /**
  * Stores an immutable submission pinned to one response revision and digest.
- *
- * Drupal 10 uses the annotation; Drupal 11 uses the attribute below.
- *
- * @\Drupal\Core\Entity\Annotation\ContentEntityType(
- *   id = "agency_proposal_submission",
- *   label = @Translation("Proposal submission"),
- *   handlers = {
- *     "access" = "Drupal\agency_proposal\Access\DenyAccess",
- *     "storage" = "Drupal\agency_proposal\Storage\AppendOnlyStorage"
- *   },
- *   base_table = "agency_proposal_submission",
- *   entity_keys = {"id" = "id", "uuid" = "uuid"},
- *   internal = TRUE
- * )
  */
 #[ContentEntityType(
   id: 'agency_proposal_submission',

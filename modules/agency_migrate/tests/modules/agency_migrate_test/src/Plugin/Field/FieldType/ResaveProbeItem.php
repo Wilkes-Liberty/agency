@@ -10,14 +10,6 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
 
 /**
  * Synthetic field whose post-save asks core to write the value again.
- *
- * @\Drupal\Core\Field\Annotation\FieldType(
- *   id = "agency_migrate_resave_probe",
- *   label = @Translation("Resave probe"),
- *   no_ui = true,
- *   default_widget = "string_textfield",
- *   default_formatter = "string"
- * )
  */
 #[FieldType(
   id: 'agency_migrate_resave_probe',

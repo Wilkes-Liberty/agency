@@ -30,7 +30,7 @@ The table preserves these existing columns:
 Six real SQL and sanitization cases cover original-input preservation,
 independent receipts, receipt rollback, missing and mismatched identity,
 invalid mapping, malformed dimensions and visible persistence failures.
-They pass on Drupal 10.6 and 11.4 with PostgreSQL. Removing insert-only
+They pass on Drupal 11.4 and 11.5 with PostgreSQL. Removing insert-only
 merge fencing makes the replay test fail. All six cases are required in
 each supported CI lane, including MySQL.
 

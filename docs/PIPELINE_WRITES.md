@@ -34,4 +34,4 @@ continues to own its overall commit.
 Fourteen real-storage cases cover stale revision rejection, backward correction, history-aware reopening,
 conversion refusal, revoked access, evidence rollback and retry, exact activity
 replay, spoofed fields, an independent writer and deferred COMMIT failure. The
-same cases run on Drupal 10.6 and current Drupal with PostgreSQL 16.
+same cases run on Drupal 11.4 and 11.5 with PostgreSQL 16.

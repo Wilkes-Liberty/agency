@@ -359,10 +359,10 @@ final class CleanOriginPlan {
   }
 
   /**
-   * Returns associative rows on Drupal 10 PDO modes and Drupal 11 FetchAs.
+   * Returns associative rows.
    */
   private function fetchAssociative(StatementInterface $statement): array {
-    return $statement->fetchAll(class_exists(FetchAs::class) ? FetchAs::Associative : \PDO::FETCH_ASSOC);
+    return $statement->fetchAll(FetchAs::Associative);
   }
 
 }

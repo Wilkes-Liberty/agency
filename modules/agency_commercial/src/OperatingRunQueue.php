@@ -67,7 +67,7 @@ final class OperatingRunQueue {
         ->condition('lease_until', $now, '<=')->condition('attempts', self::MAX_ATTEMPTS, '>=')
         ->range(0, 100);
       $expiryQuery->forUpdate();
-      $expired = $expiryQuery->execute()->fetchAll((enum_exists(FetchAs::class) ? FetchAs::Associative : \PDO::FETCH_ASSOC));
+      $expired = $expiryQuery->execute()->fetchAll(FetchAs::Associative);
       foreach ($expired as $run) {
         $this->database->update($this->table)->fields([
           'status' => 'failed',

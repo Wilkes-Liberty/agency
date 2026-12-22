@@ -13,7 +13,7 @@ use Drupal\agency_commercial_contacts\SourceClaimGuardInterface;
 use Drupal\Core\Database\Connection;
 use Drupal\agency_commercial_contacts\Entity\CommercialContact;
 use Drupal\agency_migrate\SharedIdentityAllocator;
-use Drupal\agency_migrate\TransactionBoundary;
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\Core\Database\Transaction\TransactionManagerBase;
 use Drupal\Core\Database\Database;
 use Drupal\Core\Database\DatabaseExceptionWrapper;
