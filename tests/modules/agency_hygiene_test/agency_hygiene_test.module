@@ -16,6 +16,7 @@ function agency_hygiene_test_entity_base_field_info(EntityTypeInterface $entity_
     return [];
   }
   return [
+    'stage_started' => BaseFieldDefinition::create('timestamp')->setRevisionable(TRUE),
     'changed' => BaseFieldDefinition::create('timestamp')->setRevisionable(TRUE),
   ];
 }
