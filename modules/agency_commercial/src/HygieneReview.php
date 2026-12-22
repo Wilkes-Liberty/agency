@@ -90,7 +90,9 @@ final class HygieneReview {
       try {
         $review = $previous;
         $work = $review['work'] ?? NULL;
-        if (!$work || $work['stalled_days'] !== $this->setting('stalled_days', 30, 1, 365)) {
+        if (!$work
+          || ($work['stage_entered_field'] ?? 'changed') !== ($this->mapping['opportunities']['stage_entered_field'] ?? 'changed')
+          || $work['stalled_days'] !== $this->setting('stalled_days', 30, 1, 365)) {
           $work = $this->start($now);
         }
         for ($batch = 0; $batch < 2 && $work['phase'] !== 'complete'; $batch++) {
@@ -156,6 +158,7 @@ final class HygieneReview {
     $work = [
       'started_at' => $now,
       'stalled_days' => $this->setting('stalled_days', 30, 1, 365),
+      'stage_entered_field' => $this->mapping['opportunities']['stage_entered_field'] ?? 'changed',
       'phase' => 'opportunities',
       'cursor' => 0,
       'counts' => [
@@ -200,7 +203,7 @@ final class HygieneReview {
     if ($ids && $phase === 'opportunities') {
       $work['counts']['opportunities'] += count($ids);
       foreach (['due', 'parked_due', 'stalled'] as $queue) {
-        $filtered = (new OpportunityQueueFilter())->query($storage, $queue, $work['started_at'], $work['stalled_days'])
+        $filtered = (new OpportunityQueueFilter($work['stage_entered_field'] ?? 'changed'))->query($storage, $queue, $work['started_at'], $work['stalled_days'])
           ->accessCheck(FALSE)->condition($id, array_values($ids), 'IN');
         $this->scope($filtered, $mapping);
         $work['counts'][$queue] += (int) $filtered->count()->execute();
