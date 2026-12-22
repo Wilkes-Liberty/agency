@@ -7,12 +7,15 @@ namespace Drupal\agency_commercial\ContactMigration;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Database\Statement\FetchAs;
 use Drupal\Core\Database\Transaction;
+use Drupal\Core\Entity\ContentEntityTypeInterface;
 use Drupal\Core\Entity\EntityDefinitionUpdateManagerInterface;
+use Drupal\Core\Entity\EntityFieldManagerInterface;
 use Drupal\Core\Entity\EntityLastInstalledSchemaRepositoryInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Entity\Sql\DefaultTableMapping;
+use Drupal\Core\Entity\Sql\SqlContentEntityStorage;
+use Drupal\Core\Entity\Sql\SqlContentEntityStorageSchema;
 use Drupal\Core\Entity\Sql\SqlEntityStorageInterface;
-use Drupal\Core\Field\BaseFieldDefinition;
 use Drupal\Core\Field\FieldStorageDefinitionInterface;
 use Drupal\Core\State\StateInterface;
 use Drupal\Core\Utility\UpdateException;
@@ -35,7 +38,12 @@ final class ContactFieldUpgrade {
     private readonly Connection $database,
     private readonly EntityLastInstalledSchemaRepositoryInterface $installedSchema,
     private readonly StateInterface $state,
-  ) {}
+    private ?EntityFieldManagerInterface $fields = NULL,
+  ) {
+    // Host update hooks written before the field manager was added still work.
+    // @phpstan-ignore globalDrupalDependencyInjection.useDependencyInjection
+    $this->fields ??= \Drupal::service('entity_field.manager');
+  }
 
   /**
    * Installs absent phone/address fields or upgrades the reviewed phone type.
@@ -60,13 +68,6 @@ final class ContactFieldUpgrade {
       }
       $definition->setName($name)->setTargetEntityTypeId($entityTypeId)->setProvider($provider);
       $installed = $this->definitions->getFieldStorageDefinition($name, $entityTypeId);
-      if ($installed !== NULL && $installed->getSetting('column_changes_handled')
-        && $installed->getColumns() === $definition->getColumns()) {
-        // A run stopped after core recorded the flagged definition. The
-        // columns are current, so record the clean definition.
-        $this->installedSchema->setLastInstalledFieldStorageDefinition($definition);
-        $installed = $this->definitions->getFieldStorageDefinition($name, $entityTypeId);
-      }
       if ($installed !== NULL && $installed->getType() === $type) {
         if ($name === 'phone' && $this->needsPhoneUpgrade($installed, $definition)) {
           $changes[$name] = [$installed, $definition];
@@ -362,14 +363,27 @@ final class ContactFieldUpgrade {
         $schema->addField($table, $e164, ['not null' => FALSE] + $columns['e164']);
       }
     }
-    // The columns now hold the data. Core adds the indexes and records the
-    // definition; the flag tells it the column changes are already done.
-    if (!$definition instanceof BaseFieldDefinition) {
-      throw new UpdateException('Unreviewed telephone storage definition.');
+    // The columns now hold the data. Core's shared-table creation adds only
+    // what is missing, here the E.164 index, and records the field schema.
+    // Updating the definition through core instead would test for data on the
+    // renamed column and could rebuild columns that still hold history.
+    $storage = $this->entities->getStorage($entityTypeId);
+    $entityType = $this->entities->getDefinition($entityTypeId);
+    if (!$storage instanceof SqlContentEntityStorage || !$entityType instanceof ContentEntityTypeInterface) {
+      throw new UpdateException('Unreviewed contact source storage layout.');
     }
-    $handled = clone $definition;
-    $handled->setSetting('column_changes_handled', TRUE);
-    $this->definitions->updateFieldStorageDefinition($handled);
+    $schemaHandler = new class($this->entities, $entityType, $storage, $this->database, $this->fields) extends SqlContentEntityStorageSchema {
+
+      /**
+       * Adds missing shared-table columns and indexes, then records them.
+       */
+      public function completeSharedField(FieldStorageDefinitionInterface $definition): void {
+        $this->fieldStorageDefinitions[$definition->getName()] = $definition;
+        $this->createSharedTableSchema($definition);
+      }
+
+    };
+    $schemaHandler->completeSharedField($definition);
     $this->installedSchema->setLastInstalledFieldStorageDefinition($definition);
     $this->entities->clearCachedDefinitions();
     foreach ($tables as $table) {
