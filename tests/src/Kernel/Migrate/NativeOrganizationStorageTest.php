@@ -26,6 +26,7 @@ use Drupal\agency_organization\OrganizationWriteGuardInterface;
 use Drupal\Core\Entity\EntityStorageException;
 use Drupal\Core\Entity\RevisionableStorageInterface;
 use Drupal\Core\Session\AccountInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
@@ -47,17 +48,48 @@ final class NativeOrganizationStorageTest extends MigrateKernelTestBase {
   protected static $modules = [
     'agency_workforce', 'agency_organization', 'agency_commercial',
     'agency_commercial_contacts', 'options', 'telephone',
-    'telephone_validation', 'address',
+    'address',
   ];
+
+  /**
+   * Cover reviewed single-column and two-column storage independently.
+   */
+  public static function phoneLayouts(): array {
+    return ['original' => [FALSE], 'two columns' => [TRUE]];
+  }
 
   /**
    * Exact source roots survive restoration, retries, evidence and rollback.
    */
-  public function testRestoreReviewedSourceRootHistory(): void {
+  #[DataProvider('phoneLayouts')]
+  public function testRestoreReviewedSourceRootHistory(bool $telephone2): void {
     $this->installEntitySchema('agency_organization');
     $this->installEntitySchema('agency_commercial_contact');
     $this->installSchema('agency_commercial_contacts', ['agency_organization_commerce', 'agency_contact_source_claim']);
     $fixture = json_decode(file_get_contents(__DIR__ . '/../../../fixtures/contact-source-history.json'), TRUE, 512, JSON_THROW_ON_ERROR);
+    foreach ($fixture['source']['contacts'] as $index => &$contact) {
+      if ($telephone2) {
+        $contact['layout']['fields']['phone']['properties'] = ['e164' => 'string', 'value' => 'string'];
+      }
+      foreach ($contact['revisions'] as &$revision) {
+        // Legacy current numbers and empty revisions keep distinct shapes.
+        $phone = $revision['default'] ? [['value' => '+1 202 555 0101']] : [];
+        if ($telephone2) {
+          $phone = [[
+            'e164' => $revision['default'] ? '+12025550101' : NULL,
+            'value' => $revision['default'] ? '+1 202 555 0101' : ' +1 202 555 0100 ',
+          ],
+          ];
+        }
+        $revision['fields']['phone'][$revision['langcode']] = $phone;
+      }
+      unset($revision);
+      $review = &$fixture['crosswalk'][$index];
+      $review['watermark'] = ContactPreflight::watermark($contact, $fixture['source']['users']);
+      $review['review_digest'] = ContactPreflight::reviewDigest($review);
+      unset($review);
+    }
+    unset($contact);
     $projection = ContactPreflight::preflight($fixture['source'], $fixture['crosswalk'], [
       'person' => ['ids' => [], 'uuids' => [], 'revision_ids' => []],
       'organization' => ['ids' => [], 'uuids' => [], 'revision_ids' => []],
@@ -175,6 +207,11 @@ final class NativeOrganizationStorageTest extends MigrateKernelTestBase {
         $this->assertSame($source['default'], $revision['default']);
         if ($record['kind'] === 'person') {
           foreach ($source['fields'] as $name => $items) {
+            // A SQL-loaded Telephone 2 field materializes both null columns.
+            // The inverse projection below must still reconstruct no items.
+            if ($name === 'phone' && !$telephone2) {
+              $items = [['e164' => NULL, 'value' => $items[0]['value'] ?? NULL]];
+            }
             $this->assertSame($items, $revision['fields'][$name][$revision['langcode']], $name);
           }
         }

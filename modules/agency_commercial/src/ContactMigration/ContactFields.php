@@ -13,6 +13,11 @@ use Drupal\agency_commercial\Exception\CommercialRefusal;
  */
 final class ContactFields {
 
+  private const TELEPHONE_2 = [
+    'e164' => 'string',
+    'value' => 'string',
+  ];
+
   private const FIELD_TYPES = [
     'address' => 'address',
     'changed' => 'changed',
@@ -62,14 +67,20 @@ final class ContactFields {
   /**
    * Returns the reviewed typed properties used by durable history components.
    */
-  public static function propertyTypes(): array {
-    return array_map(self::properties(...), self::FIELD_TYPES);
+  public static function propertyTypes(bool $telephone2 = FALSE): array {
+    $types = array_map(self::properties(...), self::FIELD_TYPES);
+    if ($telephone2) {
+      $types['phone'] = self::TELEPHONE_2;
+    }
+    return $types;
   }
 
   /**
-   * Refuses unreviewed layout changes before accepting any property values.
+   * Validates the whole layout and reports whether it uses Telephone 2.
+   *
+   * Determine the property contract from storage, even for empty revisions.
    */
-  public static function assertLayout(array $layout): void {
+  public static function assertLayout(array $layout): bool {
     if (($layout['keys'] ?? NULL) !== [
       'id' => 'id',
       'uuid' => 'uuid',
@@ -86,22 +97,25 @@ final class ContactFields {
       throw new CommercialRefusal('contact_source_layout_unreviewed');
     }
 
+    $telephone2 = ($layout['fields']['phone']['properties'] ?? NULL) === self::TELEPHONE_2;
+    $types = self::propertyTypes($telephone2);
     foreach (self::FIELD_TYPES as $field => $type) {
       $definition = $layout['fields'][$field];
       $revisionable = !in_array($field, ['id', 'uuid', 'revision_id', 'created'], TRUE);
       if (!is_array($definition) || ($definition['type'] ?? NULL) !== $type || ($definition['cardinality'] ?? NULL) !== 1
         || ($definition['revisionable'] ?? NULL) !== $revisionable || ($definition['translatable'] ?? NULL) !== FALSE
-        || ($definition['properties'] ?? NULL) !== self::properties($type)
+        || ($definition['properties'] ?? NULL) !== $types[$field]
         || ($type === 'entity_reference' && ($definition['settings']['target_type'] ?? NULL) !== ($field === 'merged_into' ? 'crm_contact' : 'user'))) {
         throw new CommercialRefusal('contact_source_layout_unreviewed');
       }
     }
+    return $telephone2;
   }
 
   /**
    * Extracts exact typed item lists from one nontranslatable source revision.
    */
-  public static function items(array $revision): array {
+  public static function items(array $revision, bool $telephone2 = FALSE): array {
     $fields = $revision['fields'] ?? [];
     $language = $revision['langcode'] ?? NULL;
     if (!is_string($language) || $language === '' || ($revision['languages'] ?? NULL) !== [$language]
@@ -109,7 +123,7 @@ final class ContactFields {
       throw new CommercialRefusal('contact_source_history_invalid');
     }
     $result = [];
-    foreach (self::FIELD_TYPES as $field => $type) {
+    foreach (self::propertyTypes($telephone2) as $field => $properties) {
       if (!is_array($fields[$field]) || array_keys($fields[$field]) !== [$language]) {
         throw new CommercialRefusal('contact_source_history_invalid');
       }
@@ -117,7 +131,6 @@ final class ContactFields {
       if (!is_array($items) || !array_is_list($items) || count($items) > 1) {
         throw new CommercialRefusal('contact_source_history_invalid');
       }
-      $properties = self::properties($type);
       foreach ($items as $item) {
         if (!is_array($item) || array_keys($item) !== array_keys($properties)) {
           throw new CommercialRefusal('contact_source_layout_unreviewed');
