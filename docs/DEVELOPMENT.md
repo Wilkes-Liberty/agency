@@ -131,12 +131,12 @@ evidence. Do not drop or rewrite outbox rows as a rollback procedure.
 
 ## Supported-core verification
 
-The GitHub matrix pins Drupal 10.6 and 11.3 separately and tests the current supported
-11.4 minor. Each functional lane also runs the tenant-string unit check. The Drupal 10.6 leg runs on the package's PHP 8.2 floor. The functional
+The GitHub matrix pins the Drupal 11.4 floor on PHP 8.3 and the current 11.5 minor
+on PHP 8.4. Each functional lane also runs the tenant-string unit check. The functional
 job runs on the GitHub-hosted Ubuntu 24.04 runner and starts that image's MySQL 8.0
 or PostgreSQL 16 server for the leg under test, then checks the server version.
-MySQL covers 10.6, 11.3 and 11.4. One more leg repeats Drupal 11.3 on PostgreSQL 16
-because lock, savepoint and transaction behavior differs by engine. Each job asserts
+Both minors run on MySQL and on PostgreSQL 16 because lock, savepoint and
+transaction behavior differs by engine. Each job asserts
 the resolved version and candidate symlink and requires executed, non-skipped
 functional tests. A separate job runs PHPStan against a Drupal 11.4 analysis host.
 Every database lane also executes the domain suite and explicitly checks that
