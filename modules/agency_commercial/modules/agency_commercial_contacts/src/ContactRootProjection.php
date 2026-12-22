@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\agency_commercial_contacts;
 
 use Drupal\agency\Storage\TransactionScope;
+use Drupal\agency_commercial\ContactMigration\ContactFields;
 use Drupal\agency_migrate\OperationStorageParticipantInterface;
 use Drupal\agency_migrate\RevisionHistorySnapshot;
 use Drupal\Core\Database\Connection;
@@ -69,6 +70,7 @@ final class ContactRootProjection {
         throw new \LogicException('contact_projection_identity_changed');
       }
       $key = $mapping['kind'] === 'person' ? 'revisions' : 'commercial_extension';
+      $telephone2 = ContactFields::assertLayout($mapping['source_layout']);
       $expected = array_keys($mapping[$key]);
       $actual = array_map('intval', array_keys($history));
       sort($expected, SORT_NUMERIC);
@@ -132,6 +134,14 @@ final class ContactRootProjection {
             }
             $revision['fields'][$name] = reset($fields[$name]);
           }
+          // A legacy person was copied into two native columns. Only the
+          // added NULL may be removed when recovering the old item shape.
+          if (!$telephone2 && $revision['fields']['phone'] !== []) {
+            if (($revision['fields']['phone'][0]['e164'] ?? NULL) !== NULL) {
+              throw new \LogicException('contact_projection_history_changed');
+            }
+            unset($revision['fields']['phone'][0]['e164']);
+          }
           foreach (['owner', 'client_user', 'revision_user'] as $name) {
             $id = $entity->get($name)->target_id;
             $revision[$name] = $id === NULL ? NULL : [
@@ -146,6 +156,10 @@ final class ContactRootProjection {
             'id' => (int) $id,
           ];
           CommerceRevision::encode($mapping['uuid'], $revision);
+        }
+        $phone = $revision['fields']['phone'][0] ?? NULL;
+        if ($phone !== NULL && array_key_exists('e164', $phone) !== $telephone2) {
+          throw new \LogicException('contact_projection_layout_unqualified');
         }
         $result[$key][(int) $vid] = $revision;
       }
