@@ -36,7 +36,7 @@ final class OrganizationContactRecordsTest extends MigrateKernelTestBase {
   protected static $modules = [
     'agency_workforce', 'agency_organization', 'agency_commercial',
     'agency_commercial_contacts', 'options', 'telephone',
-    'telephone_validation', 'address',
+    'address',
   ];
 
   /**
@@ -142,7 +142,9 @@ final class OrganizationContactRecordsTest extends MigrateKernelTestBase {
     $policy->commerce = TRUE;
     $this->refused(fn() => $writer->create([], $values, TRUE), 'Commercial write is not permitted');
     $this->assertSame([0, 0, 0, 0, 0, 0], $this->counts());
-    $root = $writer->create([], $values);
+    // A scalar has no E.164 key, but a new revision must match the installed
+    // two-column layout for rollback without inventing a parsed number.
+    $root = $writer->create([], $values + ['phone' => '+12025550101']);
     $id = (int) $root->id();
     $vid = (int) $root->getRevisionId();
     $lookup = new NativeContactLookup($database, $tenant, static function () use ($authority, $database): void {
@@ -197,6 +199,7 @@ final class OrganizationContactRecordsTest extends MigrateKernelTestBase {
     ])
       ->condition('organization_uuid', $root->uuid())->execute();
     $private = $this->component($root->uuid(), $vid);
+    $this->assertSame([['e164' => NULL, 'value' => '+12025550101']], $private['fields']['phone']);
     $this->assertSame('Private supplier label', $private['fields']['label'][0]['value']);
     $this->assertSame('sales@example.test', $private['fields']['email'][0]['value']);
     $this->assertSame('Sales@Example.test', $private['fields']['email_original'][0]['value']);

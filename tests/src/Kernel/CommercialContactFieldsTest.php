@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\agency\Kernel;
 
+use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\agency_commercial\ContactMigration\ContactFieldDefinitions;
 use Drupal\agency_commercial\ContactMigration\ContactFieldUpgrade;
 use Drupal\Core\Entity\EntityDefinitionUpdateManagerInterface;
@@ -15,6 +16,7 @@ use Drupal\Core\Field\BaseFieldDefinition;
 use Drupal\Core\KeyValueStore\KeyValueDatabaseFactory;
 use Drupal\Core\Utility\UpdateException;
 use Drupal\KernelTests\KernelTestBase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
@@ -36,7 +38,7 @@ final class CommercialContactFieldsTest extends KernelTestBase {
    */
   protected static $modules = [
     'system', 'user', 'field', 'text', 'options', 'entity_test', 'telephone', 'address',
-    'telephone_validation', 'agency', 'agency_commercial', 'agency_contact_fields_test',
+    'agency', 'agency_commercial', 'agency_contact_fields_test',
   ];
 
   /**
@@ -68,7 +70,12 @@ final class CommercialContactFieldsTest extends KernelTestBase {
       $this->assertSame($type . '_default', $fields[$name]->getDisplayOptions('form')['type']);
       $this->assertTrue($fields[$name]->getFieldStorageDefinition()->isRevisionable());
     }
-    $this->assertArrayHasKey('Telephone', $fields['phone']->getConstraints());
+    $contact = $this->container->get('entity_type.manager')->getStorage('entity_test_rev')->create([]);
+    $this->assertInstanceOf(ContentEntityInterface::class, $contact);
+    $contact->set('phone', 'not-a-number');
+    $this->assertGreaterThan(0, $contact->get('phone')->validate()->count());
+    $contact->set('phone', '+12025550101');
+    $this->assertCount(0, $contact->get('phone')->validate());
   }
 
   /**
@@ -85,8 +92,9 @@ final class CommercialContactFieldsTest extends KernelTestBase {
   /**
    * Every revision and the current row keep exact phone bytes and identifiers.
    */
-  public function testContactUpgradePreservesCurrentAndHistoricalValues(): void {
-    $this->legacyPhone();
+  #[DataProvider('legacyTypes')]
+  public function testContactUpgradePreservesCurrentAndHistoricalValues(string $type): void {
+    $this->legacyPhone($type);
     $database = $this->container->get('database');
     $uuid = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     $database->insert('entity_test_rev')->fields([
@@ -118,15 +126,16 @@ final class CommercialContactFieldsTest extends KernelTestBase {
       }
       catch (UpdateException $error) {
         $this->assertStringContainsString('PostgreSQL transactional DDL', $error->getMessage());
-        $this->assertSame('string', $this->container->get('entity.definition_update_manager')->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
+        $this->assertSame($type, $this->container->get('entity.definition_update_manager')->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
       }
     }
-    $row = $database->select('entity_test_rev', 'c')->fields('c', ['id', 'revision_id', 'uuid', 'phone'])->execute()->fetchAssoc();
+    $column = $database->driver() === 'pgsql' ? 'phone__value' : 'phone';
+    $row = $database->select('entity_test_rev', 'c')->fields('c', ['id', 'revision_id', 'uuid', $column])->execute()->fetchAssoc();
     $this->assertSame(17, (int) $row['id']);
     $this->assertSame(23, (int) $row['revision_id']);
     $this->assertSame($uuid, $row['uuid']);
-    $this->assertSame($values[23], $row['phone']);
-    $this->assertSame($values, $database->select('entity_test_rev_revision', 'r')->fields('r', ['revision_id', 'phone'])->condition('id', 17)->orderBy('revision_id')->execute()->fetchAllKeyed());
+    $this->assertSame($values[23], $row[$column]);
+    $this->assertSame($values, $database->select('entity_test_rev_revision', 'r')->fields('r', ['revision_id', $column])->condition('id', 17)->orderBy('revision_id')->execute()->fetchAllKeyed());
   }
 
   /**
@@ -146,11 +155,12 @@ final class CommercialContactFieldsTest extends KernelTestBase {
   /**
    * A failed install rolls back the old schema/data, then a retry can succeed.
    */
-  public function testContactUpgradeRollsBackFailedReplacement(): void {
+  #[DataProvider('legacyTypes')]
+  public function testContactUpgradeRollsBackFailedReplacement(string $type): void {
     if ($this->container->get('database')->driver() !== 'pgsql') {
       $this->markTestSkipped('Transactional field replacement requires PostgreSQL.');
     }
-    $this->legacyPhone();
+    $this->legacyPhone($type);
     $database = $this->container->get('database');
     $database->insert('entity_test_rev')->fields([
       'id' => 17,
@@ -172,6 +182,10 @@ final class CommercialContactFieldsTest extends KernelTestBase {
     $failed->method('getEntityType')->willReturnCallback($manager->getEntityType(...));
     $failed->method('getFieldStorageDefinition')->willReturnCallback($manager->getFieldStorageDefinition(...));
     $failed->method('uninstallFieldStorageDefinition')->willReturnCallback($manager->uninstallFieldStorageDefinition(...));
+    $failed->method('updateFieldStorageDefinition')->willReturnCallback(static function ($field) use ($manager): void {
+      $manager->updateFieldStorageDefinition($field);
+      throw new \RuntimeException('synthetic installation failure');
+    });
     $failed->method('installFieldStorageDefinition')->willThrowException(new \RuntimeException('synthetic installation failure'));
     $upgrade = new ContactFieldUpgrade($failed, $this->container->get('entity_type.manager'), $database, $this->container->get('entity.last_installed_schema.repository'), $this->container->get('state'));
     try {
@@ -181,14 +195,21 @@ final class CommercialContactFieldsTest extends KernelTestBase {
     catch (\RuntimeException $error) {
       $this->assertSame('synthetic installation failure', $error->getMessage());
     }
-    $this->assertSame('string', $manager->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
+    $this->assertSame($type, $manager->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
     $this->assertSame($deletedBefore, serialize($this->container->get('state')->get('field.storage.deleted', [])));
     foreach (['entity_test_rev', 'entity_test_rev_revision'] as $table) {
       $this->assertSame('+1 202 555 0101', $database->select($table, 'c')->fields('c', ['phone'])->condition('id', 17)->execute()->fetchField());
     }
     $this->upgrade();
     $this->assertSame('telephone', $manager->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
-    $this->assertSame('+1 202 555 0101', $database->select('entity_test_rev', 'c')->fields('c', ['phone'])->condition('id', 17)->execute()->fetchField());
+    $this->assertSame('+1 202 555 0101', $database->select('entity_test_rev', 'c')->fields('c', ['phone__value'])->condition('id', 17)->execute()->fetchField());
+  }
+
+  /**
+   * Both legacy schemas use a single shared phone column.
+   */
+  public static function legacyTypes(): array {
+    return [['string'], ['telephone']];
   }
 
   /**
@@ -198,6 +219,12 @@ final class CommercialContactFieldsTest extends KernelTestBase {
     $manager = $this->container->get('entity.definition_update_manager');
     $manager->uninstallFieldStorageDefinition($manager->getFieldStorageDefinition('phone', 'entity_test_rev'));
     $legacy = BaseFieldDefinition::create($type)->setName('phone')->setTargetEntityTypeId('entity_test_rev')->setLabel('Phone')->setRevisionable(TRUE);
+    if ($type === 'telephone') {
+      // Reproduce the installed Telephone 1.x schema under the new plugin.
+      $schema = $legacy->getSchema();
+      unset($schema['columns']['e164'], $schema['indexes']['e164']);
+      (new \ReflectionProperty(BaseFieldDefinition::class, 'schema'))->setValue($legacy, $schema);
+    }
     $manager->installFieldStorageDefinition('phone', 'entity_test_rev', 'agency_contact_fields_test', $legacy);
   }
 

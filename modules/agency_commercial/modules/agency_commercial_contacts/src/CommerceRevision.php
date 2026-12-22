@@ -19,8 +19,8 @@ final class CommerceRevision {
   /**
    * Defines typed properties, excluding root identity and reference bindings.
    */
-  private static function properties(): array {
-    return array_diff_key(ContactFields::propertyTypes(), array_flip([
+  private static function properties(bool $telephone2 = FALSE): array {
+    return array_diff_key(ContactFields::propertyTypes($telephone2), array_flip([
       'id', 'uuid', 'revision_id', ...self::REFERENCES,
     ]));
   }
@@ -37,7 +37,10 @@ final class CommerceRevision {
       'langcode' => ['type' => 'varchar', 'length' => 255, 'not null' => TRUE],
     ];
     $fields['revision_id']['not null'] = TRUE;
-    foreach (self::properties() as $name => $properties) {
+    // The old layout has no E.164 property. A NULL value alone cannot
+    // distinguish that layout from a Telephone 2 item with no parsed number.
+    $fields['phone_e164_present'] = ['type' => 'int', 'size' => 'tiny', 'not null' => TRUE, 'default' => 0];
+    foreach (self::properties(TRUE) as $name => $properties) {
       $fields[$name . '_present'] = ['type' => 'int', 'size' => 'tiny', 'not null' => TRUE];
       foreach ($properties as $property => $type) {
         $fields[$name . '_' . $property] = in_array($type, ['integer', 'timestamp', 'boolean'], TRUE) ? $integer : $text;
@@ -72,7 +75,11 @@ final class CommerceRevision {
       'revision_id' => $revision['revision_id'],
       'langcode' => $revision['langcode'],
     ];
-    foreach (self::properties() as $name => $properties) {
+    $phone = $revision['fields']['phone'][0] ?? NULL;
+    $telephone2 = is_array($phone) && array_key_exists('e164', $phone);
+    $row['phone_e164_present'] = (int) $telephone2;
+    $row['phone_e164'] = NULL;
+    foreach (self::properties($telephone2) as $name => $properties) {
       $items = $revision['fields'][$name];
       if (!is_array($items) || !array_is_list($items) || count($items) > 1
         || ($items && (!is_array($items[0]) || array_keys($items[0]) !== array_keys($properties)))) {
@@ -124,7 +131,13 @@ final class CommerceRevision {
       'langcode' => $row['langcode'],
       'fields' => [],
     ];
-    foreach (self::properties() as $name => $properties) {
+    $telephone2 = self::flag($row['phone_e164_present'] ?? NULL);
+    if (!array_key_exists('phone_e164', $row)
+      || ($telephone2 && !self::flag($row['phone_present'] ?? NULL))
+      || (!$telephone2 && $row['phone_e164'] !== NULL)) {
+      throw new \LogicException('commerce_history_invalid');
+    }
+    foreach (self::properties($telephone2) as $name => $properties) {
       $items = [];
       if (self::flag($row[$name . '_present'])) {
         $item = [];
