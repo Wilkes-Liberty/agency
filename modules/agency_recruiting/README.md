@@ -104,3 +104,40 @@ authority row or run a copier.
 See the [capability plan](../../docs/CAPABILITY_PLAN.md) for the complete domain
 scope and File Gate, Field Guard and Audit Chain integration acceptance.
 Future scaffold modules do not change this module's current storage or service ownership.
+
+## Application intake
+
+For a date-only deadline, use ApplicationWindow::fromLocalDate() with the
+posting's original timezone. The date is inclusive. The resulting timestamp
+is the start of the following local day. Preserve the source date, timezone
+and deadline policy for reversal. Reject an invalid date even on a role
+that accepts applications until filled.
+
+ApplicationIntake::check() checks one file-backed submission. Supply the
+requested posting UUID and reviewed revision separately from a fresh locked
+posting. Only an explicit general application may omit both. The adapter
+must verify the claim against the applicant and file before calling this
+method. A pending scan or quarantine blocks acceptance. Never pass request
+data as trusted file evidence.
+
+The form and optional GraphQL adapter must share a submission command. These
+checks do not persist an application, redeem a claim, or register a route.
+Hosts must keep existing writers in place pending a qualified handoff.
+
+## Posting terms
+
+Run database updates before editing postings. Update 11002 adds optional
+revision fields for the internal requisition identifier and public compensation
+terms. Existing rows keep absent terms. A pay range needs both nonnegative
+amounts, a three-letter uppercase currency code and a period. Amounts use
+decimal strings with up to ten whole digits and two fractional digits.
+PostingTerms checks the code format. The publishing adapter must verify
+the code against the currencies supported by its site.
+
+Use Form\PostingDeadline in an authorized editor. The radio control defaults
+to Require a closing date. Open until filled explicitly permits omission.
+Never infer that choice from a blank date. Applying a choice changes the
+in-memory entity only. The coordinator command must validate and save the
+reviewed revision and record the decision. Read applicationWindow() from
+the current posting when accepting an application. A saved date remains
+binding under both choices.

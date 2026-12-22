@@ -175,7 +175,7 @@ yet):
 | `acceptStaffInvitation` | Anonymous holder of a valid existing staff bearer, POST only | The compatibility contract governs local account/profile provisioning, single-use consumption and required evidence in one transaction. Authenticated accounts, reused tokens and GET are refused. Proposed relationship/entitlement records are not prerequisites invented for old invitations. |
 | `revokeStaffInvitation` | Assigned coordinator | Revokes generations and workforce entitlement. Stale expected version still applies, matching Discovery denial. Does not reopen Discovery state. |
 | `updateProfileEvidence` | Authorized coordinator or the entitled person for own-profile fields | Writes own-profile evidence. Field names must match the server marking map; caller-chosen markings that disagree are refused. Account-summary is a read projection, not a write audience. File bytes are not accepted; only File Gate references. |
-| `createCareerPosting` / `publishCareerPosting` / `closeCareerPosting` | Eligible coordinator | Writes posting records. Publish still refuses an open role with no close date or a past one. |
+| `createCareerPosting` / `publishCareerPosting` / `closeCareerPosting` | Eligible coordinator | Writes posting records. A past deadline prevents publication. Only an explicit open-until-filled policy permits an absent deadline. |
 | `submitApplication` | Applicant through the host form door | Records an application against a posting or the general (no-role) door. Stores File Gate résumé references only. Does not mint a principal, uid or workforce classification. |
 
 Proposed reads (host transport, Agency projection):
@@ -502,9 +502,9 @@ cutover):
   behavior. Public reason strings stay an operator decision (G1 item 8);
   host inspect uses `wlInviteStatus` and must not be treated as a
   consume or bind.
-- Posting ceremony parity: an open role with no close date or a past
-  close date cannot publish; closed roles refuse role-bound submit;
-  the general application door stays available.
+- Refuse past deadlines and require a close date by default. Preserve the
+  explicit open-until-filled choice through copy and reversal. Closed roles
+  reject applications. Allow general applications only where configured.
 - No unexplained drift over the rehearsal window.
 
 Rollback:
@@ -561,8 +561,8 @@ acceptance receipt.
 | Host `wlInviteStatus` / `/invite` | GET inspect does not consume; wrong subject shares the closed/not-found shape the host already exposes | Workforce inspect read + host transport |
 | `chronicle_api` person/profile and account summary | Person/account/profile split; own-profile and account-summary fixtures stay green; allowlisted audiences; denied cross-person | Workforce reads + host transport |
 | Host identity / private files | Identity deactivation and rebinding deny staff reads; File Gate UUID still authorizes delivery | Existing identity adapter + File Gate, not copied |
-| `career` node / publication constraint | Open role without a close date or with a past date cannot publish; closed role drops from the public list and refuses role-bound submit | Career posting actions + host renderer |
-| `career_application` / résumé pipeline | Role binding; general (no-role) door; File Gate-only résumé; scan/claim scope; cross-applicant denial; no public URL | Application action + File Gate + host form door |
+| `career` node / publication constraint | Require a future deadline unless explicitly open until filled. Enforce any supplied deadline. Closed roles leave the public list and refuse role-bound submissions. | Career posting actions + host renderer |
+| `career_application` / résumé pipeline | Role binding; general (no-role) door; File Gate-only résumé; scan/claim scope; cross-applicant denial; no public URL | Agency form and application command + File Gate + optional GraphQL adapter |
 
 Discovery tests in this package remain the Slice 1 suite. Slice 2
 scaffolding must not change their outcomes. Ontology contract tests

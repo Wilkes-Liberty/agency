@@ -1095,6 +1095,21 @@ objects:
       - name: deadline_required
         type: boolean
         marking: public
+      - name: requisition_id
+        type: string
+        marking: internal
+      - name: compensation_min
+        type: string
+        marking: public
+      - name: compensation_max
+        type: string
+        marking: public
+      - name: compensation_currency
+        type: string
+        marking: public
+      - name: compensation_period
+        type: string
+        marking: public
       - name: body
         type: string_long
         marking: public
@@ -3971,7 +3986,8 @@ actions:
     input_schema:
       type: object
     validation_rules:
-      - An open role with no close date or a past close date cannot publish.
+      - An open role requires a future close date unless deadline_required is false. Any supplied close date for an open role must be in the future.
+      - Candidate compensation may be absent. A supplied range requires nonnegative decimal amounts in order, a currency and a pay period.
     permission:
       id: agency_recruiting.coordinate
       kind: drupal_permission
