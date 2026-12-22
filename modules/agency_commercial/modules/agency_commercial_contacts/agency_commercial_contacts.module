@@ -83,5 +83,6 @@ function agency_commercial_contacts_phone_requirements(): PhoneRequirements {
       \Drupal::service('update.update_hook_registry'),
       \Drupal::service('keyvalue'),
     ),
+    \Drupal::moduleHandler(),
   );
 }

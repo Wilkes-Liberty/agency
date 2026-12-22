@@ -31,7 +31,7 @@ final class CommercialScaffoldingTest extends CommercialKernelTestBase {
   /**
    * Enabling the module registers internal types without granting access.
    */
-  public function testEnablementOnlyRegistersRestrictedPhoneSettings(): void {
+  public function testEnablementRegistersInternalTypesWithoutRoutes(): void {
     $handler = $this->container->get('module_handler');
     $this->assertTrue($handler->moduleExists('agency'));
     $this->assertTrue($handler->moduleExists('agency_commercial'));
@@ -60,18 +60,15 @@ final class CommercialScaffoldingTest extends CommercialKernelTestBase {
     foreach ($routes as $name => $route) {
       if (str_starts_with((string) $name, 'agency_commercial.')) {
         $route_names[] = $name;
-        $this->assertSame('/admin/config/regional/agency-contact-phones', $route->getPath());
-        $this->assertSame('administer agency contact phones', $route->getRequirement('_permission'));
       }
       $this->assertStringNotContainsString(
         'agency_commercial',
         $route->getPath(),
       );
     }
-    $this->assertSame(['agency_commercial.phone_settings'], $route_names);
+    $this->assertSame([], $route_names);
 
     $permissions = $this->container->get('user.permissions')->getPermissions();
-    $this->assertTrue($permissions['administer agency contact phones']['restrict access']);
     foreach (array_keys($permissions) as $id) {
       $this->assertStringNotContainsString('agency_commercial', $id);
     }

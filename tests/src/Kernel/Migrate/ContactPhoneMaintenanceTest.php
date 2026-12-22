@@ -43,7 +43,7 @@ final class ContactPhoneMaintenanceTest extends MigrateKernelTestBase {
    */
   protected static $modules = [
     'agency_workforce', 'agency_organization', 'agency_commercial',
-    'agency_commercial_contacts', 'options', 'telephone',
+    'agency_commercial_contacts', 'agency_contact_phone_review', 'options', 'telephone',
     'address',
   ];
 
@@ -199,6 +199,18 @@ final class ContactPhoneMaintenanceTest extends MigrateKernelTestBase {
   }
 
   /**
+   * The admin pages live in their own module behind restricted permissions.
+   */
+  public function testAdminPagesRequireRestrictedPermissions(): void {
+    $routes = $this->container->get('router.route_provider');
+    $this->assertSame('administer agency contact phones', $routes->getRouteByName('agency_contact_phone_review.settings')->getRequirement('_permission'));
+    $this->assertSame('review agency contact phones', $routes->getRouteByName('agency_contact_phone_review.report')->getRequirement('_permission'));
+    $permissions = $this->container->get('user.permissions')->getPermissions();
+    $this->assertTrue($permissions['administer agency contact phones']['restrict access']);
+    $this->assertTrue($permissions['review agency contact phones']['restrict access']);
+  }
+
+  /**
    * Writes one contact as a transfer would, outside entity validation.
    */
   private function contact(int $id, array $revisions, ?string $e164 = NULL): void {
@@ -303,6 +315,7 @@ final class ContactPhoneMaintenanceTest extends MigrateKernelTestBase {
       $this->container->get('extension.list.module'),
       $this->container->get('database'),
       $this->retirement(),
+      $this->container->get('module_handler'),
     );
   }
 

@@ -108,6 +108,10 @@ final class PrivateRecordSearch {
       || $current['entity_type'] === '' || $current['id'] === '') {
       return FALSE;
     }
+    if (array_diff_key($indexed, Metadata::TYPES)
+      || !in_array($current['record_type'] ?? NULL, $this->recordTypes, TRUE)) {
+      return FALSE;
+    }
     foreach (Metadata::TYPES as $name => $type) {
       if (!is_scalar($current[$name] ?? NULL) || !is_scalar($indexed[$name] ?? NULL)
         || (string) $current[$name] !== (string) $indexed[$name]) {

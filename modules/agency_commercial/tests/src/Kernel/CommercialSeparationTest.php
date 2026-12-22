@@ -16,7 +16,6 @@ use Drupal\agency_commercial\UnavailablePrivateSearch;
 use Drupal\agency_commercial\UnavailableSeatProvisioner;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
-use Symfony\Component\Yaml\Yaml;
 
 /**
  * Commercial PHP must not call workforce, Discovery, recruiting or intake.
@@ -74,14 +73,9 @@ final class CommercialSeparationTest extends CommercialKernelTestBase {
       }
     }
     $this->assertGreaterThan(0, $scanned);
-    $route = 'agency_commercial.phone_settings';
-    $routes = Yaml::parseFile($root . '/agency_commercial.routing.yml');
-    $menu = Yaml::parseFile($root . '/agency_commercial.links.menu.yml');
-    $this->assertSame([$route], array_keys($routes));
-    $this->assertSame([$route], array_keys($menu));
-    $this->assertSame($route, $menu[$route]['route_name']);
-    $this->assertSame('system.admin_config_regional', $menu[$route]['parent']);
     foreach ([
+      'agency_commercial.routing.yml',
+      'agency_commercial.links.menu.yml',
       'agency_commercial.links.task.yml',
       'agency_commercial.links.action.yml',
     ] as $ui_file) {
