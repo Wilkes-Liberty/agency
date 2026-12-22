@@ -42,6 +42,7 @@ function agency_commercial_contacts_update_10002(): void {
     \Drupal::database(),
     \Drupal::service('entity.last_installed_schema.repository'),
     \Drupal::state(),
+    \Drupal::service('entity_field.manager'),
   );
   $upgrade->apply('agency_commercial_contact', 'agency_commercial_contacts', ContactFieldDefinitions::build());
 }
@@ -83,6 +84,7 @@ function agency_commercial_contacts_update_10005(): void {
     \Drupal::database(),
     \Drupal::service('entity.last_installed_schema.repository'),
     \Drupal::state(),
+    \Drupal::service('entity_field.manager'),
   );
   $upgrade->apply('agency_commercial_contact', 'agency_commercial_contacts', ContactFieldDefinitions::build());
 }

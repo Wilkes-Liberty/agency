@@ -33,8 +33,10 @@ Configuration > Regional and language > Agency contact phones.
   Provide `agency_commercial_contacts.phone_review_grant` implementing
   `PhoneReviewGrantInterface`. Without a grant, the report is denied and the
   status page omits the count, including for user 1. Contacts are private records with
-  no edit form, so correct each one through the native contact command your
-  site uses.
+  no edit form of their own. To fix one, re-enter the number, with its country
+  code if needed, wherever your site edits contacts. That save goes through the
+  Agency contact update command, which checks the number and stores its
+  normalized form, and the contact leaves the list.
 
 ## Storage conversion
 
@@ -44,7 +46,9 @@ their entity ID, provider and current field definitions. Telephone's
 configurable-field updates do not migrate shared base fields. A single-column
 string or Telephone 1 field becomes a value column and a nullable E.164 column.
 
-Conversion works on every supported database driver. Values are compared,
+Conversion works on every supported database driver. CI runs the
+`agency_phone_storage` test group on SQLite and MariaDB, and the full suite on
+MySQL 8.0 and PostgreSQL 16. Values are compared,
 keyed by entity and revision ID, before and after, including NULL, empty
 strings and surrounding whitespace. IDs, UUIDs and revision selections are
 unchanged.

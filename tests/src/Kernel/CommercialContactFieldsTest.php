@@ -29,9 +29,11 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
  * unsupported type conversion, repeated update and wrong widgets/constraints.
  *
  * @group agency
+ * @group agency_phone_storage
  * @runTestsInSeparateProcesses
  */
 #[Group('agency')]
+#[Group('agency_phone_storage')]
 #[RunTestsInSeparateProcesses]
 final class CommercialContactFieldsTest extends KernelTestBase {
 

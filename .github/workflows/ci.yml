@@ -139,6 +139,132 @@ jobs:
             --autoload-file=vendor/autoload.php \
             --no-progress --memory-limit=2G
 
+  phone-storage:
+    name: Phone storage / ${{ matrix.label }}
+    # The contact phone conversion, backfill, input rules and Telephone
+    # Validation retirement claim to work on every Drupal database driver.
+    # The functional matrix covers MySQL 8.0 and PostgreSQL 16; this job runs
+    # the driver-agnostic agency_phone_storage group on SQLite and MariaDB.
+    # Other suites require MySQL-family or PostgreSQL row locking and refuse
+    # SQLite by design.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { driver: sqlite, label: 'SQLite' }
+          - { driver: mariadb, label: 'MariaDB' }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: module
+          persist-credentials: false
+      - name: Start MariaDB from the Ubuntu archive
+        if: matrix.driver == 'mariadb'
+        run: |
+          set -euo pipefail
+          # The image ships MySQL 8.0. Replace it with the distribution's
+          # MariaDB, avoiding a Docker Hub pull.
+          sudo systemctl stop mysql || true
+          sudo DEBIAN_FRONTEND=noninteractive apt-get purge -y -q 'mysql-*' > /dev/null
+          sudo rm -rf /var/lib/mysql /etc/mysql
+          sudo apt-get update -q > /dev/null
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q mariadb-server > /dev/null
+          sudo systemctl start mariadb
+          version="$(sudo mariadb -N -s -e 'SELECT VERSION()')"
+          echo "MariaDB server ${version}"
+          case "$version" in
+            *MariaDB*) ;;
+            *) echo "::error::Expected MariaDB, found ${version}"; exit 1 ;;
+          esac
+          sudo mariadb <<'SQL'
+          CREATE DATABASE agency_test;
+          CREATE USER 'agency_test'@'%' IDENTIFIED BY 'test_only';
+          GRANT ALL PRIVILEGES ON agency_test.* TO 'agency_test'@'%';
+          FLUSH PRIVILEGES;
+          SQL
+          mariadb --protocol=TCP -h 127.0.0.1 -uagency_test -ptest_only agency_test -e 'SELECT 1'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: gd, pdo_mysql, pdo_sqlite
+          tools: composer:v2
+          coverage: none
+      - name: Build disposable Drupal host
+        run: |
+          composer create-project 'drupal/recommended-project:~11.4.0' drupal --no-interaction --no-install --no-progress
+          cd drupal
+          composer config --no-plugins allow-plugins.composer/installers true
+          composer config --no-plugins allow-plugins.drupal/core-composer-scaffold true
+          composer config --no-plugins allow-plugins.drupal/core-project-message true
+          composer config --no-plugins allow-plugins.dealerdirect/phpcodesniffer-composer-installer true
+          composer config --no-plugins allow-plugins.phpstan/extension-installer true
+          composer config --no-plugins allow-plugins.php-http/discovery true
+          composer config repositories.agency --json '{"type":"path","url":"../module","options":{"symlink":true,"versions":{"drupal/agency":"1.x-dev"}}}'
+          composer require -W --no-interaction --no-progress 'drupal/agency:1.x-dev' 'drupal/address:^2.0' 'drupal/telephone:^2.0' 'drupal/webform:^6.3'
+          composer require -W --dev --no-interaction --no-progress 'drupal/core-dev:~11.4.0'
+          test "$(realpath web/modules/contrib/agency)" = "$(realpath ../module)"
+      - name: Run the phone storage group
+        working-directory: drupal
+        env:
+          DRIVER: ${{ matrix.driver }}
+          SYMFONY_DEPRECATIONS_HELPER: disabled
+        run: |
+          if [ "$DRIVER" = sqlite ]; then
+            export SIMPLETEST_DB="sqlite://localhost/${RUNNER_TEMP}/agency_test.sqlite"
+          else
+            export SIMPLETEST_DB="mysql://agency_test:test_only@127.0.0.1/agency_test"
+          fi
+          vendor/bin/phpunit -c "$PWD/web/core/phpunit.xml.dist" \
+            --group agency_phone_storage \
+            --log-junit "$PWD/phone-storage-junit.xml" \
+            "$PWD/web/modules/contrib/agency/tests/src/Kernel"
+          # PHP expressions are intentionally passed literally to PHP.
+          # shellcheck disable=SC2016
+          php -r '
+            $xml = simplexml_load_file("phone-storage-junit.xml");
+            if ($xml === false) { exit(1); }
+            $required = [
+              "testInstalledContactFieldTypesAndWidgets",
+              "testCommonPhoneFormatsAreAcceptedAndNormalized",
+              "testOnlyNewOrChangedPhoneInputIsChecked",
+              "testPhoneRegionResolution",
+              "testContactUpgradeIsIdempotent",
+              "testContactUpgradePreservesCurrentAndHistoricalValues with data set #0",
+              "testContactUpgradePreservesCurrentAndHistoricalValues with data set #1",
+              "testContactUpgradeRefusesUnreviewedConversion",
+              "testInterruptedConversionResumes with data set #0",
+              "testInterruptedConversionResumes with data set #1",
+              "testBackfillDerivesCurrentRowsOnly",
+              "testBackfillRunsInBatches",
+              "testRetirementGuards",
+              "testRetirementMigratesSettingsThenRemovesEntry",
+              "testUpdateRequirementOnlyEasesTheRetiredModule",
+            ];
+            // PostgreSQL-only proofs of the transactional path skip here.
+            $allowedSkips = [
+              "testContactUpgradeRollsBackFailedReplacement with data set #0",
+              "testContactUpgradeRollsBackFailedReplacement with data set #1",
+              "testContactUpgradeWaitsForIndependentWriter",
+              "testContactUpgradeRefusesParentTransaction",
+              "testContactUpgradeDeferredCommitFailure",
+            ];
+            $executed = [];
+            foreach ($xml->xpath("//testcase") as $case) {
+              $name = (string) $case["name"];
+              if (isset($case->failure) || isset($case->error)) { fwrite(STDERR, "Failed: $name\n"); exit(1); }
+              if (isset($case->skipped)) {
+                if (!in_array($name, $allowedSkips, true)) { fwrite(STDERR, "Unexpected skip: $name\n"); exit(1); }
+                continue;
+              }
+              $executed[] = $name;
+            }
+            $missing = array_diff($required, $executed);
+            if ($missing) { fwrite(STDERR, "Not executed: " . implode(", ", $missing) . "\n"); exit(1); }
+            echo "Executed phone storage tests: " . count($executed) . "\n";
+          '
+
   functional:
     name: Drupal ${{ matrix.minor }} / PHP ${{ matrix.php }}${{ matrix.suffix }}
     # Pin the runner image. Its preinstalled servers are MySQL 8.0 and
