@@ -6,7 +6,6 @@ core_version_requirement: ^11.4
 dependencies:
   - agency:agency_commercial
   - drupal:entity_test
-  - drupal:telephone
+  - telephone:telephone
   - drupal:options
   - address:address
-  - telephone_validation:telephone_validation

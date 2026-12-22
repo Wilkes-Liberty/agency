@@ -5,6 +5,8 @@
  * Installs private commerce components without a second root lineage.
  */
 
+use Drupal\agency_commercial\ContactMigration\TelephoneStorageUpgrade;
+use Drupal\agency_commercial\ContactMigration\TelephoneValidationRetirement;
 use Drupal\agency_commercial_contacts\CommerceRevision;
 use Drupal\agency_commercial_contacts\SourceClaimHistory;
 
@@ -26,4 +28,29 @@ function agency_commercial_contacts_update_10001(): void {
   if (!$schema->tableExists('agency_contact_source_claim')) {
     $schema->createTable('agency_contact_source_claim', SourceClaimHistory::schema());
   }
+}
+
+/**
+ * Moves contact phones from Telephone Validation to Telephone 2.x storage.
+ */
+function agency_commercial_contacts_update_10002(array &$sandbox): ?string {
+  if (!isset($sandbox['retired'])) {
+    $sandbox['retired'] = (new TelephoneValidationRetirement(
+      \Drupal::configFactory(),
+      \Drupal::service('extension.list.module'),
+      \Drupal::service('update.update_hook_registry'),
+    ))->retire();
+  }
+  $summary = (new TelephoneStorageUpgrade(
+    \Drupal::entityDefinitionUpdateManager(),
+    \Drupal::entityTypeManager(),
+    \Drupal::service('entity_field.manager'),
+    \Drupal::database(),
+    \Drupal::service('entity.last_installed_schema.repository'),
+    \Drupal::typedDataManager(),
+  ))->apply('agency_commercial_contact', 'phone', $sandbox);
+  if ($summary !== NULL && $sandbox['retired']) {
+    $summary .= ' Removed the stale Telephone Validation module entry.';
+  }
+  return $summary;
 }

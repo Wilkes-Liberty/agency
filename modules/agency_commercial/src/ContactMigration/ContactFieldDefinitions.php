@@ -24,7 +24,9 @@ final class ContactFieldDefinitions {
   public static function build(): array {
     return [
       'email' => self::field('email', new TranslatableMarkup('Business email')),
-      'phone' => self::field('telephone', new TranslatableMarkup('Business phone'))->addConstraint('Telephone'),
+      // Source values are kept exactly as received. Telephone 2.x validates
+      // E.164 by default, which would refuse writes of preserved values.
+      'phone' => self::field('telephone', new TranslatableMarkup('Business phone'))->setSetting('validate_phone_number', FALSE),
       'address' => self::field('address', new TranslatableMarkup('Business address')),
     ];
   }

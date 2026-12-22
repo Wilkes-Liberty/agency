@@ -1,9 +1,41 @@
 # Contact source field upgrades
 
 `ContactFieldDefinitions::build()` supplies the existing revisioned business
-email, telephone and address fields, their form widgets and the Telephone
-constraint. It registers no entity type and transfers no contact authority.
-The caller must install Address, core Telephone and Telephone Validation.
+email, telephone and address fields and their form widgets. It registers no
+entity type and transfers no contact authority. The caller must install
+Address and Telephone 2.x (`drupal/telephone:^2.0`), which includes the former
+Telephone Validation module.
+
+The phone field sets `validate_phone_number` to FALSE. Source values are kept
+exactly as received, and Telephone 2.x would otherwise refuse values that are
+not valid E.164 numbers. Telephone Validation never validated these base
+fields, so this keeps the earlier behavior.
+
+## Moving from Telephone Validation to Telephone 2.x
+
+Telephone 2.x replaces the `drupal/telephone_validation` Composer package.
+After the Composer update, the old module's code is gone but
+`core.extension` still lists it. Telephone 2.x also adds a nullable `e164`
+column to its field type, and its own post-update covers configurable fields
+only.
+
+`agency_commercial_contacts_update_10002()` handles both for Agency's own
+contact entity:
+
+- It removes the stale `telephone_validation` entry, only when that module's
+  code is missing and Telephone 2.x is installed. Telephone's post-updates then
+  migrate the old settings.
+- It adds the `e164` column and index to the shared base and revision tables,
+  records the current definition and fills `e164` from parseable values.
+  Stored phone values are not changed.
+
+Run `drush updatedb`. update.php checks requirements first and stops while the
+stale entry exists. Without Drush, remove `telephone_validation` from
+`core.extension` first, then run update.php.
+
+A host entity built from `ContactFieldDefinitions` calls
+`TelephoneStorageUpgrade::apply()` from its own update hook with its entity
+type, field name and the batch sandbox. A repeat call is a no-op.
 
 `ContactFieldUpgrade` is called by a host's existing update hook with its entity
 type, field provider and current definitions. Missing phone/address fields are

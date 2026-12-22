@@ -36,7 +36,7 @@ final class CommercialContactFieldsTest extends KernelTestBase {
    */
   protected static $modules = [
     'system', 'user', 'field', 'text', 'options', 'entity_test', 'telephone', 'address',
-    'telephone_validation', 'agency', 'agency_commercial', 'agency_contact_fields_test',
+    'agency', 'agency_commercial', 'agency_contact_fields_test',
   ];
 
   /**
@@ -68,7 +68,10 @@ final class CommercialContactFieldsTest extends KernelTestBase {
       $this->assertSame($type . '_default', $fields[$name]->getDisplayOptions('form')['type']);
       $this->assertTrue($fields[$name]->getFieldStorageDefinition()->isRevisionable());
     }
-    $this->assertArrayHasKey('Telephone', $fields['phone']->getConstraints());
+    // Telephone 2.x's item-level constraint fails on a field list, and its
+    // default E.164 check would refuse preserved source values.
+    $this->assertArrayNotHasKey('Telephone', $fields['phone']->getConstraints());
+    $this->assertFalse($fields['phone']->getSetting('validate_phone_number'));
   }
 
   /**
