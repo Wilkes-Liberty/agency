@@ -11,6 +11,7 @@ use Drupal\agency_staff\Storage\DomainStore;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Database\Database;
 use Drupal\KernelTests\KernelTestBase;
+use Drupal\mysql\Driver\Database\mysql\Connection as MysqlConnection;
 use Drupal\Tests\agency\Fixtures\DiscoveryIdentityFixture;
 use Drupal\user\Entity\Role;
 use Drupal\user\Entity\User;
@@ -311,7 +312,10 @@ class RetentionRemovalTest extends KernelTestBase {
     $this->assertSame(1, $this->countRows('agency_discovery', ['uuid' => $second->uuid()]));
     $this->assertSame(1, $this->countRows('agency_staff_intent'));
     $this->assertSame(1, $this->countRows('agency_staff_outbox', ['operation' => 'removeExpiredDiscovery']));
-    $drop = $this->container->get('database')->driver() === 'pgsql' ? 'DROP CONSTRAINT' : 'DROP CHECK';
+    // MySQL names CHECK constraints in DROP CHECK; MariaDB and PostgreSQL
+    // use DROP CONSTRAINT.
+    $database = $this->container->get('database');
+    $drop = $database instanceof MysqlConnection && !$database->isMariaDb() ? 'DROP CHECK' : 'DROP CONSTRAINT';
     $this->container->get('database')->query('ALTER TABLE {agency_staff_outbox} ' . $drop . ' retention_batch_refusal');
     $this->assertSame('committed', $service->remove($second->uuid(), $prepared_second['plan_sha256'], 'batch-second')['outcome']);
     $this->assertSame(0, $this->countRows('agency_discovery'));
