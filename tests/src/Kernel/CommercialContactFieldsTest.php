@@ -9,7 +9,8 @@ use Drupal\agency_commercial\ContactMigration\ContactFieldDefinitions;
 use Drupal\agency_commercial\ContactMigration\ContactFieldUpgrade;
 use Drupal\agency_commercial\ContactMigration\PhoneInputBaseline;
 use Drupal\agency_commercial\ContactMigration\PhoneRegion;
-use Drupal\Core\Entity\EntityDefinitionUpdateManagerInterface;
+use Drupal\Core\Entity\EntityLastInstalledSchemaRepositoryInterface;
+use Drupal\Core\Field\FieldStorageDefinitionInterface;
 use Drupal\Component\Serialization\PhpSerialize;
 use Drupal\Core\Database\Database;
 use Drupal\Core\Database\DatabaseExceptionWrapper;
@@ -251,22 +252,27 @@ final class CommercialContactFieldsTest extends KernelTestBase {
     ])->execute();
     $manager = $this->container->get('entity.definition_update_manager');
     $deletedBefore = serialize($this->container->get('state')->get('field.storage.deleted', []));
-    $failed = $this->createMock(EntityDefinitionUpdateManagerInterface::class);
-    $failed->method('getEntityType')->willReturnCallback($manager->getEntityType(...));
-    $failed->method('getFieldStorageDefinition')->willReturnCallback($manager->getFieldStorageDefinition(...));
-    $failed->method('uninstallFieldStorageDefinition')->willReturnCallback($manager->uninstallFieldStorageDefinition(...));
-    $failed->method('updateFieldStorageDefinition')->willReturnCallback(static function ($field) use ($manager): void {
-      $manager->updateFieldStorageDefinition($field);
-      throw new \RuntimeException('synthetic installation failure');
+    // Fail after the columns are renamed and the new definition is recorded.
+    $repository = $this->container->get('entity.last_installed_schema.repository');
+    $failed = $this->createMock(EntityLastInstalledSchemaRepositoryInterface::class);
+    $failed->method('setLastInstalledFieldStorageDefinition')->willReturnCallback(static function (FieldStorageDefinitionInterface $field) use ($repository): void {
+      $repository->setLastInstalledFieldStorageDefinition($field);
+      if (isset($field->getColumns()['e164'])) {
+        throw new \RuntimeException('synthetic installation failure');
+      }
     });
-    $failed->method('installFieldStorageDefinition')->willThrowException(new \RuntimeException('synthetic installation failure'));
-    $upgrade = new ContactFieldUpgrade($failed, $this->container->get('entity_type.manager'), $database, $this->container->get('entity.last_installed_schema.repository'), $this->container->get('state'));
+    $upgrade = new ContactFieldUpgrade($manager, $this->container->get('entity_type.manager'), $database, $failed, $this->container->get('state'));
     try {
       $upgrade->apply('entity_test_rev', 'agency_contact_fields_test', ContactFieldDefinitions::build());
       $this->fail('Replacement must fail when field installation fails.');
     }
     catch (\RuntimeException $error) {
       $this->assertSame('synthetic installation failure', $error->getMessage());
+    }
+    foreach (['entity_test_rev', 'entity_test_rev_revision'] as $table) {
+      $this->assertTrue($database->schema()->fieldExists($table, 'phone'), $table);
+      $this->assertFalse($database->schema()->fieldExists($table, 'phone__value'), $table);
+      $this->assertFalse($database->schema()->fieldExists($table, 'phone__e164'), $table);
     }
     $this->assertSame($type, $manager->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
     $this->assertSame($deletedBefore, serialize($this->container->get('state')->get('field.storage.deleted', [])));
@@ -328,6 +334,189 @@ final class CommercialContactFieldsTest extends KernelTestBase {
       $this->assertTrue($database->schema()->fieldExists($table, 'phone__e164'));
       $this->assertTrue($database->schema()->indexExists($table, 'entity_test_rev_field__phone__e164'));
     }
+  }
+
+  /**
+   * A long history converts without loading it, and no value changes.
+   *
+   * The earlier PostgreSQL path read every row into memory and wrote each one
+   * back; this table would exhaust a 128M update.php process that way.
+   */
+  public function testLargeHistoryConvertsInBoundedMemory(): void {
+    $database = $this->container->get('database');
+    $this->legacyPhone('telephone');
+    $contacts = 500;
+    $perContact = 100;
+    $rows = [];
+    for ($id = 1; $id <= $contacts; $id++) {
+      for ($n = 1; $n <= $perContact; $n++) {
+        $revision = ($id - 1) * $perContact + $n;
+        $rows[] = [
+          'id' => $id,
+          'revision_id' => $revision,
+          'langcode' => 'en',
+          'phone' => self::historicPhone($revision),
+        ];
+        if (count($rows) === 500) {
+          $this->insertRows('entity_test_rev_revision', $rows);
+          $rows = [];
+        }
+      }
+    }
+    $current = [];
+    for ($id = 1; $id <= $contacts; $id++) {
+      $revision = $id * $perContact;
+      $current[] = [
+        'id' => $id,
+        'revision_id' => $revision,
+        'uuid' => sprintf('00000000-0000-4000-8000-%012d', $id),
+        'type' => 'entity_test_rev',
+        'langcode' => 'en',
+        'phone' => self::historicPhone($revision),
+      ];
+    }
+    $this->insertRows('entity_test_rev', $current);
+    $total = $contacts * $perContact;
+    $this->assertSame($total, (int) $database->select('entity_test_rev_revision')->countQuery()->execute()->fetchField());
+    $files = $this->relationFiles();
+
+    ini_set('memory_limit', '128M');
+    memory_reset_peak_usage();
+    $baseline = memory_get_usage();
+    $this->upgrade();
+    $peak = memory_get_peak_usage() - $baseline;
+    // About 1 MiB on every driver; the earlier path needed about 54 MiB.
+    $this->assertLessThan(16 * 1048576, $peak, sprintf('Converting %d revision rows on %s used %.2f MiB; memory must not grow with the number of stored values.', $total, $database->driver(), $peak / 1048576));
+
+    $this->assertSame('telephone', $this->container->get('entity.definition_update_manager')->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
+    // PostgreSQL rewrote neither table: the files holding the rows are the
+    // same, so no row was copied.
+    $this->assertSame($files, $this->relationFiles());
+    foreach (['entity_test_rev' => $contacts, 'entity_test_rev_revision' => $total] as $table => $expected) {
+      $after = 0;
+      $seen = 0;
+      do {
+        $page = $database->select($table, 'r')->fields('r', ['revision_id', 'phone__value', 'phone__e164'])
+          ->condition('revision_id', $after, '>')->orderBy('revision_id')->range(0, 5000)->execute()->fetchAll();
+        foreach ($page as $row) {
+          $this->assertSame(self::historicPhone((int) $row->revision_id), $row->phone__value);
+          $this->assertNull($row->phone__e164);
+          $after = (int) $row->revision_id;
+          $seen++;
+        }
+      } while ($page !== []);
+      $this->assertSame($expected, $seen, $table);
+    }
+  }
+
+  /**
+   * A later Telephone 2 release may add nullable columns, nothing else.
+   */
+  public function testTelephoneStorageAdditionsAreTolerated(): void {
+    $database = $this->container->get('database');
+    $database->insert('entity_test_rev')->fields([
+      'id' => 3,
+      'revision_id' => 4,
+      'uuid' => 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+      'type' => 'entity_test_rev',
+      'langcode' => 'en',
+      'phone__value' => '(202) 555-0143',
+      'phone__e164' => '+12025550143',
+    ])->execute();
+    $database->insert('entity_test_rev_revision')->fields([
+      'id' => 3,
+      'revision_id' => 4,
+      'langcode' => 'en',
+      'phone__value' => '(202) 555-0143',
+      'phone__e164' => '+12025550143',
+    ])->execute();
+
+    $required = ContactFieldDefinitions::build();
+    $required['phone'] = $this->withColumn($required['phone'], ['type' => 'varchar', 'length' => 8, 'not null' => TRUE]);
+    try {
+      $this->upgrade($required);
+      $this->fail('A required column cannot be added to stored contacts.');
+    }
+    catch (UpdateException $error) {
+      $this->assertSame('Unreviewed telephone storage definition: the new phone field adds the required column extension, which existing contact rows cannot fill.', $error->getMessage());
+    }
+
+    $changed = ContactFieldDefinitions::build();
+    $schema = $changed['phone']->getSchema();
+    $schema['columns']['e164']['length'] = 32;
+    (new \ReflectionProperty(BaseFieldDefinition::class, 'schema'))->setValue($changed['phone'], $schema);
+    try {
+      $this->upgrade($changed);
+      $this->fail('Agency-owned columns cannot change.');
+    }
+    catch (UpdateException $error) {
+      $this->assertSame('Unreviewed telephone storage definition: the new phone field changes the Agency-owned e164 column.', $error->getMessage());
+    }
+
+    $optional = ContactFieldDefinitions::build();
+    $optional['phone'] = $this->withColumn($optional['phone'], ['type' => 'varchar', 'length' => 8, 'not null' => FALSE]);
+    $this->upgrade($optional);
+    $this->upgrade($optional);
+    $manager = $this->container->get('entity.definition_update_manager');
+    $this->assertArrayHasKey('extension', $manager->getFieldStorageDefinition('phone', 'entity_test_rev')->getColumns());
+    foreach (['entity_test_rev', 'entity_test_rev_revision'] as $table) {
+      $this->assertTrue($database->schema()->fieldExists($table, 'phone__extension'), $table);
+      $row = $database->select($table, 'c')->fields('c', ['phone__value', 'phone__e164', 'phone__extension'])->execute()->fetchAssoc();
+      $this->assertSame([
+        'phone__value' => '(202) 555-0143',
+        'phone__e164' => '+12025550143',
+        'phone__extension' => NULL,
+      ], $row);
+    }
+  }
+
+  /**
+   * Returns a copy of the phone definition with one more column.
+   */
+  private function withColumn(BaseFieldDefinition $phone, array $column): BaseFieldDefinition {
+    $copy = clone $phone;
+    $schema = $copy->getSchema();
+    $schema['columns']['extension'] = $column;
+    (new \ReflectionProperty(BaseFieldDefinition::class, 'schema'))->setValue($copy, $schema);
+    return $copy;
+  }
+
+  /**
+   * A deterministic stored phone, including empty and unreadable values.
+   */
+  private static function historicPhone(int $revision): ?string {
+    return match ($revision % 7) {
+      0 => NULL,
+      1 => '',
+      2 => ' front desk ',
+      default => sprintf('+1 202 555 %04d', $revision % 10000),
+    };
+  }
+
+  /**
+   * Inserts rows in one statement.
+   */
+  private function insertRows(string $table, array $rows): void {
+    $insert = $this->container->get('database')->insert($table)->fields(array_keys($rows[0]));
+    foreach ($rows as $row) {
+      $insert->values($row);
+    }
+    $insert->execute();
+  }
+
+  /**
+   * Returns the PostgreSQL files that hold both tables, or [] elsewhere.
+   */
+  private function relationFiles(): array {
+    $database = $this->container->get('database');
+    if ($database->driver() !== 'pgsql') {
+      return [];
+    }
+    $files = [];
+    foreach (['entity_test_rev', 'entity_test_rev_revision'] as $table) {
+      $files[$table] = $database->query('SELECT pg_relation_filenode(:relation::regclass)', [':relation' => $database->prefixTables('{' . $table . '}')])->fetchField();
+    }
+    return $files;
   }
 
   /**
@@ -429,18 +618,20 @@ final class CommercialContactFieldsTest extends KernelTestBase {
     $database->query('ALTER TABLE {upgrade_child} ADD CONSTRAINT upgrade_deferred_fk FOREIGN KEY (parent_id) REFERENCES {upgrade_parent}(id) DEFERRABLE INITIALLY DEFERRED');
     $callbacks = new \ArrayObject();
     $manager = $this->container->get('entity.definition_update_manager');
-    $fault = $this->createMock(EntityDefinitionUpdateManagerInterface::class);
-    $fault->method('getEntityType')->willReturnCallback($manager->getEntityType(...));
-    $fault->method('getFieldStorageDefinition')->willReturnCallback($manager->getFieldStorageDefinition(...));
-    $fault->method('uninstallFieldStorageDefinition')->willReturnCallback($manager->uninstallFieldStorageDefinition(...));
-    $fault->method('installFieldStorageDefinition')->willReturnCallback(function (...$arguments) use ($manager, $database, $callbacks): void {
-      $manager->installFieldStorageDefinition(...$arguments);
+    $repository = $this->container->get('entity.last_installed_schema.repository');
+    $fault = $this->createMock(EntityLastInstalledSchemaRepositoryInterface::class);
+    $fault->method('setLastInstalledFieldStorageDefinition')->willReturnCallback(static function (FieldStorageDefinitionInterface $field) use ($repository, $database, $callbacks): void {
+      $repository->setLastInstalledFieldStorageDefinition($field);
+      if (!isset($field->getColumns()['e164'])) {
+        // Restoring the old definition after a failure adds nothing.
+        return;
+      }
       $database->transactionManager()->addPostTransactionCallback(static function (bool $success) use ($callbacks): void {
         $callbacks->append($success);
       });
       $database->insert('upgrade_child')->fields(['parent_id' => 1])->execute();
     });
-    $upgrade = new ContactFieldUpgrade($fault, $this->container->get('entity_type.manager'), $database, $this->container->get('entity.last_installed_schema.repository'), $this->container->get('state'));
+    $upgrade = new ContactFieldUpgrade($manager, $this->container->get('entity_type.manager'), $database, $fault, $this->container->get('state'));
     try {
       $upgrade->apply('entity_test_rev', 'agency_contact_fields_test', ContactFieldDefinitions::build());
       $this->fail('Deferred metadata failure must reject the conversion.');
@@ -461,7 +652,7 @@ final class CommercialContactFieldsTest extends KernelTestBase {
   /**
    * Runs the same adapter used by a host update hook.
    */
-  private function upgrade(): void {
+  private function upgrade(?array $fields = NULL): void {
     $upgrade = new ContactFieldUpgrade(
       $this->container->get('entity.definition_update_manager'),
       $this->container->get('entity_type.manager'),
@@ -469,7 +660,7 @@ final class CommercialContactFieldsTest extends KernelTestBase {
       $this->container->get('entity.last_installed_schema.repository'),
       $this->container->get('state'),
     );
-    $upgrade->apply('entity_test_rev', 'agency_contact_fields_test', ContactFieldDefinitions::build());
+    $upgrade->apply('entity_test_rev', 'agency_contact_fields_test', $fields ?? ContactFieldDefinitions::build());
   }
 
 }

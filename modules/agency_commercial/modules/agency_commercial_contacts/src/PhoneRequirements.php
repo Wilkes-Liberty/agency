@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\agency_commercial_contacts;
 
 use Drupal\Core\Config\ConfigFactoryInterface;
+use Drupal\Core\Config\StorageInterface;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Extension\ModuleExtensionList;
 use Drupal\Core\Extension\ModuleHandlerInterface;
@@ -82,6 +83,42 @@ final class PhoneRequirements {
       $requirement['description'] = new TranslatableMarkup('These stored numbers could not be read, so they have no normalized form. They were kept as received. Enable Agency Contact Phone Review to list them.');
     }
     return ['agency_commercial_contacts_phones' => $requirement];
+  }
+
+  /**
+   * Warns when exported configuration still lists the retired module.
+   *
+   * The retirement removes Telephone Validation from the active
+   * configuration only. A site that deploys exported configuration still has
+   * it in core.extension.yml, so the next configuration import, including
+   * the one in drush deploy, fails because the module's code is gone.
+   *
+   * @param \Drupal\Core\Config\StorageInterface|null $sync
+   *   The configuration sync storage, or NULL when the site has none.
+   */
+  public function configSync(?StorageInterface $sync): array {
+    $module = TelephoneValidationRetirement::MODULE;
+    if ($sync === NULL || $this->modules->exists($module)) {
+      return [];
+    }
+    $exported = $sync->read('core.extension');
+    if (!is_array($exported) || !array_key_exists($module, $exported['module'] ?? [])) {
+      return [];
+    }
+    $active = array_key_exists($module, $this->configFactory->get('core.extension')->get('module') ?? []);
+    $steps = $active
+      ? 'Run the database updates first (drush updatedb -y), then export the configuration (drush config:export -y) and commit the changes.'
+      : 'Export the configuration (drush config:export -y) and commit the changes.';
+    return [
+      'agency_commercial_contacts_config_sync' => [
+        'title' => new TranslatableMarkup('Agency contact phones: exported configuration'),
+        'value' => new TranslatableMarkup('Exported configuration lists Telephone Validation'),
+        'severity' => RequirementSeverity::Warning,
+        'description' => new TranslatableMarkup('Telephone 2 replaced Telephone Validation, but core.extension.yml in the configuration sync directory still lists telephone_validation. Configuration import, including the one in drush deploy, will fail until it is removed. @steps The export removes telephone_validation from core.extension.yml, deletes telephone_validation.settings.yml and moves field validation settings to Telephone. Deploy that commit to every environment.', [
+          '@steps' => $steps,
+        ]),
+      ],
+    ];
   }
 
 }
