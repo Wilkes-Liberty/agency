@@ -117,7 +117,7 @@ final class ContactPhoneMaintenanceTest extends MigrateKernelTestBase {
     for ($id = 1; $id <= $count; $id++) {
       $this->contact($id, [$id * 10 => '+1 202 555 0143']);
     }
-    $service = new PhoneDerivation($this->container->get('database'), $this->container->get('datetime.time'));
+    $service = $this->container->get('agency_commercial_contacts.phone_derivation');
     $sandbox = [];
     $this->assertNull($service->backfill($sandbox));
     $this->assertLessThan(1, $sandbox['#finished']);
