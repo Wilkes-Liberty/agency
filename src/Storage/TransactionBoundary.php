@@ -2,34 +2,35 @@
 
 declare(strict_types=1);
 
-namespace Drupal\agency_migrate;
+namespace Drupal\agency\Storage;
 
 use Drupal\Core\Database\Transaction;
 use Drupal\Core\Database\Transaction\TransactionManagerBase;
 
 /**
- * Owns compatible commit and rollback boundaries on supported core versions.
+ * Commits and unwinds caller-owned transaction scopes for Agency modules.
+ *
+ * Agency modules share this boundary instead of keeping local copies. It is
+ * not an API for other projects. The caller owns the transaction and calls
+ * commit() inside its own try/catch, so a failed COMMIT or RELEASE SAVEPOINT
+ * reaches the caller's recovery path.
  */
 final class TransactionBoundary {
 
   /**
-   * Completes the transaction in the caller's try/catch, including Drupal 10.
+   * Commits the root transaction or releases the savepoint now.
    *
-   * The caller owns the only reference. Drupal 10 commits when that reference
-   * is released; newer cores provide the explicit commit/savepoint method.
+   * @param \Drupal\Core\Database\Transaction|null $transaction
+   *   The open root transaction or savepoint owned by the caller.
    *
-   * @see https://www.drupal.org/node/3512006
+   * @throws \LogicException
+   *   When no transaction is supplied.
    */
-  public static function commit(?Transaction &$transaction): void {
+  public static function commit(?Transaction $transaction): void {
     if ($transaction === NULL) {
       throw new \LogicException('A transaction is required.');
     }
-    if (version_compare(\Drupal::VERSION, '11.3.0', '>=')) {
-      $transaction->commitOrRelease();
-    }
-    else {
-      $transaction = NULL;
-    }
+    $transaction->commitOrRelease();
   }
 
   /**

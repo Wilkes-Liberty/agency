@@ -4,3 +4,19 @@
 *.jpeg binary
 *.gif binary
 *.pdf binary
+
+# Development and repository tooling stay out of release archives.
+# tests/ and ontology/ ship: installed-host qualification runs the module's
+# kernel and functional tests, and those tests read the ontology fixtures.
+/.github export-ignore
+/.gitlab-ci.yml export-ignore
+/.gitattributes export-ignore
+/.gitignore export-ignore
+/.editorconfig export-ignore
+/.cspell-project-words.txt export-ignore
+/AGENTS.md export-ignore
+/changelog.d export-ignore
+/changelog.corrections export-ignore
+/phpcs.xml.dist export-ignore
+/phpstan.neon.dist export-ignore
+/phpstan-baseline.neon export-ignore

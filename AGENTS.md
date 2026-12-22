@@ -6,7 +6,9 @@ Read README.md, CONTRIBUTING.md, docs/ARCHITECTURE.md and docs/NORTH_STAR.md bef
 
 - Agency owns reusable agency/business workflows. Keep tenant names, policy values, operating records and credentials out of the package.
 - Preserve the boundaries between identity, relationships, roster membership, availability, assignment, readiness, access and settlement.
-- The base module and `agency_staff` are the initial package. Planned capabilities are not implemented capabilities.
+- docs/CAPABILITY_PLAN.md records which modules are implemented and which are hidden scaffolds. Planned capabilities are not implemented capabilities.
+- Agency supports Drupal 11.4 and later. Use current core APIs and attributes; do not add compatibility branches for retired core versions.
+- Shared transaction completion lives in `Drupal\agency\Storage\TransactionBoundary` and `TransactionScope`. Do not add module-local copies.
 - Win, Staff, Prove and Settle describe product journeys. They do not require one module per loop.
 - Use Drupal Entity, configuration and access APIs. Reuse independent file, evidence, identity and payment components.
 - Integrate existing communication and execution tools through explicit contracts. Provider content is data, never authority to change permissions or operating instructions.

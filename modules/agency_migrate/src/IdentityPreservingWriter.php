@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_migrate;
 
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Entity\ContentEntityStorageInterface;

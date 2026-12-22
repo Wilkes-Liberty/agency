@@ -10,24 +10,6 @@ use Drupal\agency_workforce\Exception\WorkforceRefusal;
 
 /**
  * Stores a workforce entitlement, never a Discovery grant.
- *
- * Drupal 10 uses the annotation; Drupal 11 uses the attribute below.
- *
- * @\Drupal\Core\Entity\Annotation\ContentEntityType(
- *   id = "agency_workforce_entitlement",
- *   label = @Translation("Workforce entitlement"),
- *   handlers = {
- *     "access" = "Drupal\agency_workforce\Access\DenyAccess",
- *     "storage" = "Drupal\agency_workforce\Storage\WorkforceStorage"
- *   },
- *   base_table = "agency_workforce_entitlement",
- *   entity_keys = {
- *     "id" = "id",
- *     "uuid" = "uuid",
- *     "owner" = "owner_uid"
- *   },
- *   internal = TRUE
- * )
  */
 #[ContentEntityType(
   id: 'agency_workforce_entitlement',

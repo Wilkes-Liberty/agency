@@ -13,26 +13,6 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
  * Stores an opportunity with no direct entity access.
  *
  * Amount is stored when supplied and is never given a default.
- *
- * Drupal 10 uses the annotation; Drupal 11 uses the attribute below.
- *
- * @\Drupal\Core\Entity\Annotation\ContentEntityType(
- *   id = "agency_opportunity",
- *   label = @Translation("Opportunity"),
- *   handlers = {
- *     "access" = "Drupal\agency_commercial\Access\DenyAccess",
- *     "storage" = "Drupal\agency_commercial\Storage\IdentityPreservingStorage"
- *   },
- *   base_table = "agency_opportunity",
- *   revision_table = "agency_opportunity_revision",
- *   entity_keys = {"id" = "id", "uuid" = "uuid", "revision" = "revision_id"},
- *   revision_metadata_keys = {
- *     "revision_created" = "revision_created",
- *     "revision_user" = "revision_user",
- *     "revision_log_message" = "revision_log_message"
- *   },
- *   internal = TRUE
- * )
  */
 #[ContentEntityType(
   id: 'agency_opportunity',

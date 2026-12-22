@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_campaign;
 
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\agency_campaign\Entity\Campaign;
 use Drupal\agency_campaign\Exception\CampaignRefusal;
 use Drupal\Component\Datetime\TimeInterface;
@@ -26,7 +27,6 @@ final class LaunchCampaign {
     private readonly ExplicitPermissionChecker $permissions,
     private readonly CampaignOutbox $outbox,
     private readonly TimeInterface $time,
-    private readonly TransactionCommitter $committer,
   ) {}
 
   /**
@@ -57,7 +57,7 @@ final class LaunchCampaign {
     try {
       $replay = $this->replay($intent, $hash, $account);
       if ($replay !== NULL) {
-        $this->committer->commit($transaction);
+        TransactionBoundary::commit($transaction);
         unset($transaction);
         return ['outcome' => 'committed', 'receipt' => $replay];
       }
@@ -78,7 +78,7 @@ final class LaunchCampaign {
         'payload_hash' => $hash,
         'receipt' => json_encode($receipt, JSON_THROW_ON_ERROR),
       ])->execute();
-      $this->committer->commit($transaction);
+      TransactionBoundary::commit($transaction);
       unset($transaction);
       return ['outcome' => 'committed', 'receipt' => $receipt];
     }

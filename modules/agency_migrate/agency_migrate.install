@@ -5,7 +5,7 @@
  * Installs lineage, run, outbox and post-cutover write storage.
  */
 
-use Drupal\agency_migrate\TransactionBoundary;
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\Component\Serialization\PhpSerialize;
 use Drupal\Core\Database\IntegrityConstraintViolationException;
 use Drupal\Core\KeyValueStore\DatabaseStorage;

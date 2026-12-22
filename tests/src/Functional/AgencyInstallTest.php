@@ -40,13 +40,8 @@ final class AgencyInstallTest extends BrowserTestBase {
     $this->assertTrue($this->container->get('module_handler')->moduleExists('agency'));
     $this->assertTrue($this->container->get('module_handler')->moduleExists('agency_staff'));
 
-    $this->container->get('module_handler')->loadInclude('agency', 'install');
-
-    $requirements = agency_requirements('runtime');
-    $expected_severity = class_exists(RequirementSeverity::class)
-      ? RequirementSeverity::Error
-      : 2;
-    $this->assertSame($expected_severity, $requirements['agency_display_name']['severity']);
+    $requirements = agency_display_name_requirements();
+    $this->assertSame(RequirementSeverity::Error, $requirements['agency_display_name']['severity']);
     $this->assertSame('Agency name is not configured', (string) $requirements['agency_display_name']['value']);
 
     $admin = $this->drupalCreateUser(['administer site configuration']);
@@ -56,7 +51,7 @@ final class AgencyInstallTest extends BrowserTestBase {
     $this->assertSession()->pageTextContains('Agency name is not configured');
 
     $this->config('agency.settings')->set('display_name', '  ')->save();
-    $this->assertArrayHasKey('agency_display_name', agency_requirements('runtime'));
+    $this->assertArrayHasKey('agency_display_name', agency_display_name_requirements());
 
     try {
       agency_require_display_name();
@@ -70,7 +65,7 @@ final class AgencyInstallTest extends BrowserTestBase {
     }
 
     $this->config('agency.settings')->set('display_name', 'Example agency')->save();
-    $this->assertSame([], agency_requirements('runtime'));
+    $this->assertSame([], agency_display_name_requirements());
     $this->assertSame('Example agency', agency_require_display_name());
   }
 
