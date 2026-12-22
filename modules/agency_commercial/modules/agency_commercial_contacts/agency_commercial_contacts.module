@@ -7,8 +7,13 @@
 
 declare(strict_types=1);
 
+use Drupal\agency_commercial_contacts\PhoneDerivation;
+use Drupal\agency_commercial_contacts\PhoneRequirements;
+use Drupal\agency_commercial_contacts\TelephoneValidationRetirement;
 use Drupal\Core\Database\Query\AlterableInterface;
 use Drupal\Core\Database\Query\SelectInterface;
+use Drupal\Core\Entity\EntityInterface;
+use Drupal\Core\Entity\RevisionableInterface;
 
 /**
  * Implements hook_entity_type_build().
@@ -31,4 +36,53 @@ function agency_commercial_contacts_query_agency_commercial_contact_access_alter
   if ($query instanceof SelectInterface) {
     $query->where('1 = 0');
   }
+}
+
+/**
+ * Implements hook_ENTITY_TYPE_delete() for agency_commercial_contact.
+ */
+function agency_commercial_contacts_agency_commercial_contact_delete(EntityInterface $entity): void {
+  PhoneDerivation::forget(\Drupal::database(), (int) $entity->id());
+}
+
+/**
+ * Implements hook_ENTITY_TYPE_revision_delete() for agency_commercial_contact.
+ */
+function agency_commercial_contacts_agency_commercial_contact_revision_delete(EntityInterface $entity): void {
+  if ($entity instanceof RevisionableInterface && $entity->getRevisionId() !== NULL) {
+    PhoneDerivation::forget(\Drupal::database(), (int) $entity->id(), (int) $entity->getRevisionId());
+  }
+}
+
+/**
+ * Implements hook_update_requirements_alter().
+ */
+function agency_commercial_contacts_update_requirements_alter(array &$requirements): void {
+  agency_commercial_contacts_phone_requirements()->alterUpdate($requirements);
+}
+
+/**
+ * Implements hook_runtime_requirements().
+ */
+function agency_commercial_contacts_runtime_requirements(): array {
+  return agency_commercial_contacts_phone_requirements()->runtime();
+}
+
+/**
+ * Builds the contact phone requirement checks.
+ */
+function agency_commercial_contacts_phone_requirements(): PhoneRequirements {
+  $modules = \Drupal::service('extension.list.module');
+  return new PhoneRequirements(
+    \Drupal::configFactory(),
+    $modules,
+    \Drupal::database(),
+    new TelephoneValidationRetirement(
+      \Drupal::configFactory(),
+      $modules,
+      \Drupal::service('update.update_hook_registry'),
+      \Drupal::service('keyvalue'),
+    ),
+    \Drupal::moduleHandler(),
+  );
 }

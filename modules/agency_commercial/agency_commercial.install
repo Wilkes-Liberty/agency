@@ -95,3 +95,13 @@ function agency_commercial_update_10005(): void {
     }
   }
 }
+
+/**
+ * Adds the contact phone policy with its documented defaults.
+ */
+function agency_commercial_update_10006(): void {
+  $config = \Drupal::configFactory()->getEditable('agency_commercial.phone');
+  if ($config->isNew()) {
+    $config->setData(['default_region' => '', 'validate_changed_input' => TRUE])->save();
+  }
+}

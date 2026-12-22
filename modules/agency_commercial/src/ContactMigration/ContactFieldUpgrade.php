@@ -5,11 +5,16 @@ declare(strict_types=1);
 namespace Drupal\agency_commercial\ContactMigration;
 
 use Drupal\Core\Database\Connection;
+use Drupal\Core\Database\Statement\FetchAs;
 use Drupal\Core\Database\Transaction;
+use Drupal\Core\Entity\ContentEntityTypeInterface;
 use Drupal\Core\Entity\EntityDefinitionUpdateManagerInterface;
+use Drupal\Core\Entity\EntityFieldManagerInterface;
 use Drupal\Core\Entity\EntityLastInstalledSchemaRepositoryInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Entity\Sql\DefaultTableMapping;
+use Drupal\Core\Entity\Sql\SqlContentEntityStorage;
+use Drupal\Core\Entity\Sql\SqlContentEntityStorageSchema;
 use Drupal\Core\Entity\Sql\SqlEntityStorageInterface;
 use Drupal\Core\Field\FieldStorageDefinitionInterface;
 use Drupal\Core\State\StateInterface;
@@ -18,9 +23,12 @@ use Drupal\Core\Utility\UpdateException;
 /**
  * Preserves phone history across string and Telephone storage upgrades.
  *
- * Conversion requires PostgreSQL transactional DDL and an exclusive table lock.
- * Installing current definitions and repeat no-op updates work on every driver.
- * The host owns module installation, provider names and the update-hook number.
+ * PostgreSQL converts inside one transaction under an exclusive table lock.
+ * Other drivers cannot roll back DDL, so they rename the stored column in
+ * place, add the nullable E.164 column and record the new definition. Every
+ * step checks the physical state first, so an interrupted run resumes. Stored
+ * values are compared before and after on every driver. The host owns module
+ * installation, provider names and the update-hook number.
  */
 final class ContactFieldUpgrade {
 
@@ -30,7 +38,12 @@ final class ContactFieldUpgrade {
     private readonly Connection $database,
     private readonly EntityLastInstalledSchemaRepositoryInterface $installedSchema,
     private readonly StateInterface $state,
-  ) {}
+    private ?EntityFieldManagerInterface $fields = NULL,
+  ) {
+    // Host update hooks written before the field manager was added still work.
+    // @phpstan-ignore globalDrupalDependencyInjection.useDependencyInjection
+    $this->fields ??= \Drupal::service('entity_field.manager');
+  }
 
   /**
    * Installs absent phone/address fields or upgrades the reviewed phone type.
@@ -97,10 +110,18 @@ final class ContactFieldUpgrade {
       throw new UpdateException('Telephone storage downgrade is not supported.');
     }
     // Refuse partial upgrades even when both plugin definitions appear current.
+    // Without transactional DDL an interrupted conversion may leave a table
+    // renamed; only that resumable state is accepted besides the two layouts.
+    $resumable = $old && !$this->transactionalDdl();
     $entityType = $this->entities->getDefinition($installed->getTargetEntityTypeId());
     foreach ([$entityType->getBaseTable(), $entityType->getRevisionTable()] as $table) {
-      if (!$table || !$this->database->schema()->tableExists($table)
-        || $this->database->schema()->fieldExists($table, 'phone') !== $old
+      if (!$table || !$this->database->schema()->tableExists($table)) {
+        throw new UpdateException('Telephone columns disagree with the installed definition.');
+      }
+      if ($resumable && $this->phoneState($table, 'phone', 'phone__value', 'phone__e164') !== 'mixed') {
+        continue;
+      }
+      if ($this->database->schema()->fieldExists($table, 'phone') !== $old
         || $this->database->schema()->fieldExists($table, 'phone__value') === $old
         || $this->database->schema()->fieldExists($table, 'phone__e164') === $old) {
         throw new UpdateException('Telephone columns disagree with the installed definition.');
@@ -158,9 +179,6 @@ final class ContactFieldUpgrade {
       || $installed->getCardinality() !== 1 || !$installed->isRevisionable() || $installed->hasCustomStorage()) {
       throw new UpdateException('Unreviewed contact source storage layout.');
     }
-    if ($this->database->driver() !== 'pgsql' || !$this->database->supportsTransactionalDDL()) {
-      throw new UpdateException('Contact field conversion requires PostgreSQL transactional DDL.');
-    }
     $mapping = $storage->getTableMapping();
     if (!$mapping instanceof DefaultTableMapping || !$mapping->allowsSharedTableStorage($installed)) {
       throw new UpdateException('Contact field conversion requires shared base-field storage.');
@@ -169,6 +187,10 @@ final class ContactFieldUpgrade {
     $keys = [$entityType->getKey('id'), $entityType->getKey('revision')];
     $column = $mapping->getFieldColumnName($installed, 'value');
     $targetColumn = $mapping->getFieldColumnName($definition, 'value');
+    if (!$this->transactionalDdl()) {
+      $this->convertInPlace($entityTypeId, $tables, $keys, $installed, $definition, $mapping);
+      return;
+    }
     foreach ($tables as $table) {
       if (!is_string($table) || !preg_match('/^[a-z][a-z0-9_]*$/D', $table)) {
         throw new UpdateException('Unreviewed contact source table.');
@@ -239,6 +261,139 @@ final class ContactFieldUpgrade {
       $this->installedSchema->setLastInstalledFieldStorageDefinition($installed);
       $this->entities->clearCachedDefinitions();
       throw $error;
+    }
+  }
+
+  /**
+   * Hashes every stored phone in key order without holding all rows.
+   *
+   * @return array{0: int, 1: string}
+   *   The row count and a SHA-256 digest of keys and exact values.
+   */
+  private function fingerprint(string $table, array $keys, string $column): array {
+    $hash = hash_init('sha256');
+    $count = 0;
+    $chunk = 1000;
+    for ($offset = 0;; $offset += $chunk) {
+      $query = $this->database->select($table, 'c')->fields('c', $keys);
+      $query->addField('c', $column, 'stored_phone');
+      foreach ($keys as $key) {
+        $query->orderBy($key);
+      }
+      $rows = $query->range($offset, $chunk)->execute()->fetchAll(FetchAs::List);
+      foreach ($rows as $row) {
+        hash_update($hash, json_encode($row, JSON_THROW_ON_ERROR) . "\n");
+        $count++;
+      }
+      if (count($rows) < $chunk) {
+        return [$count, hash_final($hash)];
+      }
+    }
+  }
+
+  /**
+   * Reports whether this connection converts inside one DDL transaction.
+   */
+  private function transactionalDdl(): bool {
+    return $this->database->driver() === 'pgsql' && $this->database->supportsTransactionalDDL();
+  }
+
+  /**
+   * Classifies one table as legacy, converted, or mid-conversion.
+   */
+  private function phoneState(string $table, string $legacy, string $value, string $e164): string {
+    $schema = $this->database->schema();
+    $hasLegacy = $schema->fieldExists($table, $legacy);
+    $hasValue = $schema->fieldExists($table, $value);
+    $hasE164 = $schema->fieldExists($table, $e164);
+    return match (TRUE) {
+      $hasLegacy && !$hasValue && !$hasE164 => 'legacy',
+      !$hasLegacy && $hasValue && $hasE164 => 'converted',
+      !$hasLegacy && $hasValue => 'renamed',
+      default => 'mixed',
+    };
+  }
+
+  /**
+   * Converts without transactional DDL by renaming the stored column.
+   *
+   * Each table is renamed in place, so no value is copied or rewritten. A
+   * rerun after an interruption continues from the physical state. Values
+   * keyed by entity and revision ID must match before and after.
+   */
+  private function convertInPlace(string $entityTypeId, array $tables, array $keys, FieldStorageDefinitionInterface $installed, FieldStorageDefinitionInterface $definition, DefaultTableMapping $mapping): void {
+    if ($this->database->inTransaction()) {
+      throw new UpdateException('Contact field conversion refuses an active transaction.');
+    }
+    $legacy = $mapping->getFieldColumnName($installed, 'value');
+    $value = $mapping->getFieldColumnName($definition, 'value');
+    $e164 = $mapping->getFieldColumnName($definition, 'e164');
+    $columns = $definition->getColumns();
+    if ($legacy === $value || !isset($columns['value'], $columns['e164'])) {
+      throw new UpdateException('Unreviewed telephone storage definition.');
+    }
+    // A rename cannot be undone here, so refuse before DDL if any stored
+    // value could be longer than the Telephone column.
+    $legacyLength = $installed->getColumns()['value']['length'] ?? NULL;
+    if (!is_int($legacyLength) || $legacyLength > ($columns['value']['length'] ?? 0)) {
+      throw new UpdateException('The stored phone column is longer than the Telephone column.');
+    }
+    $schema = $this->database->schema();
+    $before = [];
+    foreach ($tables as $table) {
+      if (!is_string($table) || !preg_match('/^[a-z][a-z0-9_]*$/D', $table)) {
+        throw new UpdateException('Unreviewed contact source table.');
+      }
+      $state = $this->phoneState($table, $legacy, $value, $e164);
+      if ($state === 'mixed') {
+        throw new UpdateException('Telephone columns disagree with the installed definition.');
+      }
+      foreach ($keys as $key) {
+        if (!$schema->fieldExists($table, $key)) {
+          throw new UpdateException('Missing contact history column.');
+        }
+      }
+      $before[$table] = $this->fingerprint($table, $keys, $state === 'legacy' ? $legacy : $value);
+    }
+    foreach ($tables as $table) {
+      if ($this->phoneState($table, $legacy, $value, $e164) === 'legacy') {
+        $schema->changeField($table, $legacy, $value, ['not null' => FALSE] + $columns['value']);
+      }
+      if (!$schema->fieldExists($table, $e164)) {
+        $schema->addField($table, $e164, ['not null' => FALSE] + $columns['e164']);
+      }
+    }
+    // The columns now hold the data. Core's shared-table creation adds only
+    // what is missing, here the E.164 index, and records the field schema.
+    // Updating the definition through core instead would test for data on the
+    // renamed column and could rebuild columns that still hold history.
+    $storage = $this->entities->getStorage($entityTypeId);
+    $entityType = $this->entities->getDefinition($entityTypeId);
+    if (!$storage instanceof SqlContentEntityStorage || !$entityType instanceof ContentEntityTypeInterface) {
+      throw new UpdateException('Unreviewed contact source storage layout.');
+    }
+    $schemaHandler = new class($this->entities, $entityType, $storage, $this->database, $this->fields) extends SqlContentEntityStorageSchema {
+
+      /**
+       * Adds missing shared-table columns and indexes, then records them.
+       */
+      public function completeSharedField(FieldStorageDefinitionInterface $definition): void {
+        $this->fieldStorageDefinitions[$definition->getName()] = $definition;
+        $this->createSharedTableSchema($definition);
+      }
+
+    };
+    $schemaHandler->completeSharedField($definition);
+    $this->installedSchema->setLastInstalledFieldStorageDefinition($definition);
+    $this->entities->clearCachedDefinitions();
+    foreach ($tables as $table) {
+      if ($this->fingerprint($table, $keys, $value) !== $before[$table]) {
+        throw new UpdateException('Restored contact history differs from the source.');
+      }
+    }
+    $updated = $this->definitions->getFieldStorageDefinition('phone', $entityTypeId);
+    if (!$updated || $updated->getType() !== 'telephone' || $updated->getColumns() !== $columns) {
+      throw new UpdateException('Telephone storage update did not complete.');
     }
   }
 

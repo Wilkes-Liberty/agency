@@ -1,0 +1,11 @@
+agency_contact_phone_review.settings:
+  title: 'Agency contact phones'
+  description: 'Set how contact phone numbers are read and checked.'
+  route_name: agency_contact_phone_review.settings
+  parent: system.admin_config_regional
+
+agency_contact_phone_review.report:
+  title: 'Agency contact phones needing review'
+  description: 'Contact phones kept as received that could not be read as phone numbers.'
+  route_name: agency_contact_phone_review.report
+  parent: system.admin_reports

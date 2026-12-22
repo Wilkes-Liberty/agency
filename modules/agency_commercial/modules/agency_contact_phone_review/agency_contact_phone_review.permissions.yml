@@ -1,0 +1,8 @@
+administer agency contact phones:
+  title: 'Administer Agency contact phone policy'
+  description: 'Set the phone region and whether new or changed contact phones are checked.'
+  restrict access: true
+review agency contact phones:
+  title: 'Review Agency contact phones that need correction'
+  description: 'Requires an explicit tenant grant. Lists contacts whose stored phone could not be read, with the stored value. Grant only to staff who correct contact records.'
+  restrict access: true

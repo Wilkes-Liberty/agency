@@ -93,6 +93,7 @@ final class ContactRootProjection {
       $result = $mapping;
       $result['default_revision_id'] = (int) $base['revision_id'];
       $result[$key] = [];
+      $derived = NULL;
       // SQL order establishes the revision set, not the reviewed source order.
       foreach (array_keys($mapping[$key]) as $vid) {
         $row = $history[$vid];
@@ -133,6 +134,13 @@ final class ContactRootProjection {
               throw new \LogicException('contact_projection_layout_unqualified');
             }
             $revision['fields'][$name] = reset($fields[$name]);
+          }
+          // A number derived after transfer is not part of the recorded
+          // history. Only the exact ledgered value reverts to NULL.
+          $derived = $derived ?? PhoneDerivation::derived($this->database, (int) $mapping['id']);
+          if (isset($derived[(int) $vid]) && $revision['fields']['phone'] !== []
+            && ($revision['fields']['phone'][0]['e164'] ?? NULL) === $derived[(int) $vid]) {
+            $revision['fields']['phone'][0]['e164'] = NULL;
           }
           // A legacy person was copied into two native columns. Only the
           // added NULL may be removed when recovering the old item shape.

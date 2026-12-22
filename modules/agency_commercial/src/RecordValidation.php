@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_commercial;
 
+use Drupal\agency_commercial\Plugin\Validation\Constraint\ContactPhoneInputConstraint;
 use Drupal\Core\Entity\Plugin\Validation\Constraint\ValidReferenceConstraint;
 use Drupal\Core\Entity\ContentEntityInterface;
 
@@ -41,6 +42,10 @@ final class RecordValidation {
     }
     $violations = $record->validate();
     foreach ($violations as $violation) {
+      if ($violation->getConstraint() instanceof ContactPhoneInputConstraint) {
+        // The message shows an example number, never the submitted value.
+        throw new \InvalidArgumentException((string) $violation->getMessage());
+      }
       $verified = $agent || in_array(explode('.', $violation->getPropertyPath())[0], $verified_references, TRUE);
       if (!$verified || !$violation->getConstraint() instanceof ValidReferenceConstraint) {
         throw new \InvalidArgumentException('Complete the required commercial fields and correct invalid references.');

@@ -24,7 +24,14 @@ final class ContactFieldDefinitions {
   public static function build(): array {
     return [
       'email' => self::field('email', new TranslatableMarkup('Business email')),
-      'phone' => self::field('telephone', new TranslatableMarkup('Business phone'))->setSetting('validate_phone_number', TRUE),
+      // People may type any common format. It is read with the site's phone
+      // region, kept as entered and normalized to E.164 when it parses. Only
+      // new or changed input that cannot be read is refused; values kept as
+      // received from a source system never block an edit.
+      'phone' => self::field('telephone', new TranslatableMarkup('Business phone'))
+        ->setSetting('validate_phone_number', FALSE)
+        ->setSetting('default_country', PhoneRegion::resolve())
+        ->addConstraint('AgencyContactPhoneInput'),
       'address' => self::field('address', new TranslatableMarkup('Business address')),
     ];
   }
