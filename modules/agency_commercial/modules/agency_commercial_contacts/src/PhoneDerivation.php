@@ -85,10 +85,10 @@ final class PhoneDerivation {
     }
     $region = PhoneRegion::resolve();
     foreach ($rows as $row) {
-      $sandbox['last'] = (int) $row->id;
-      $sandbox['seen']++;
       $e164 = self::normalize((string) $row->phone__value, $region);
       if ($e164 === NULL) {
+        $sandbox['last'] = (int) $row->id;
+        $sandbox['seen']++;
         $sandbox['unreadable']++;
         continue;
       }
@@ -106,6 +106,8 @@ final class PhoneDerivation {
           // A native write changed the contact after it was read; it wins.
           $transaction->rollBack();
           unset($transaction);
+          $sandbox['last'] = (int) $row->id;
+          $sandbox['seen']++;
           continue;
         }
         if ($base !== 1 || $revision !== 1) {
@@ -123,6 +125,8 @@ final class PhoneDerivation {
         throw $error;
       }
       unset($transaction);
+      $sandbox['last'] = (int) $row->id;
+      $sandbox['seen']++;
       $sandbox['derived']++;
     }
     $sandbox['#finished'] = $sandbox['total'] > 0 ? min(0.99, $sandbox['seen'] / $sandbox['total']) : 0.99;

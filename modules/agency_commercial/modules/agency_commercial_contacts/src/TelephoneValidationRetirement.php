@@ -58,6 +58,18 @@ final class TelephoneValidationRetirement {
   ) {}
 
   /**
+   * A completed or unavailable post-update cannot repair a missing module.
+   */
+  public function pending(): bool {
+    $owner = 'agency_commercial_contacts';
+    $installed = $this->configFactory->get('core.extension')->get('module') ?? [];
+    $done = $this->keyValue->get('post_update')->get('existing_updates', []);
+    return array_key_exists($owner, $installed) && $this->modules->exists($owner)
+      && !in_array(self::POST_UPDATE, $done, TRUE)
+      && is_file($this->modules->getPath($owner) . '/' . $owner . '.post_update.php');
+  }
+
+  /**
    * Explains why the entry must stay, or returns NULL when it can go.
    */
   public function blocker(): ?string {
@@ -106,10 +118,72 @@ final class TelephoneValidationRetirement {
       }
       return $message;
     }
+    // Preserve the original settings across an interrupted migration. Once
+    // Telephone clears its source, a retry cannot reconstruct that baseline.
+    $store = $this->keyValue->get('agency_commercial_contacts');
+    $key = 'telephone_validation_migration';
+    $store->setIfNotExists($key, $this->legacySettings());
+    $expected = $store->get($key);
+    if (!is_array($expected)) {
+      throw new \RuntimeException('Telephone validation settings could not be retained.');
+    }
     $this->migrateSettings();
+    $this->verifySettings($expected);
     $this->configFactory->getEditable('core.extension')->clear('module.' . self::MODULE)->save();
     $this->updates->deleteInstalledVersion(self::MODULE);
+    $store->delete($key);
     return 'Removed the stale Telephone Validation module entry. Telephone 2 now provides phone validation.';
+  }
+
+  /**
+   * Captures the persisted validation policy before Telephone moves it.
+   */
+  private function legacySettings(): array {
+    $expected = [];
+    $global = $this->configFactory->getEditable('telephone_validation.settings');
+    if (!$global->isNew()) {
+      $expected['telephone.settings'] = [
+        'format' => $global->get('format'),
+        'country' => $global->get('country') ?: [],
+      ];
+    }
+    foreach ($this->configFactory->listAll('field.field.') as $name) {
+      $field = $this->configFactory->getEditable($name);
+      $settings = $field->get('third_party_settings.' . self::MODULE);
+      if ($settings === NULL) {
+        if (in_array(self::MODULE, $field->get('dependencies.module') ?? [], TRUE)) {
+          throw new \RuntimeException('A field still depends on Telephone Validation without settings.');
+        }
+        continue;
+      }
+      if ($field->get('field_type') !== 'telephone' || !is_array($settings)
+        || array_diff_key($settings, ['format' => TRUE, 'country' => TRUE])) {
+        throw new \RuntimeException('Unrecognized Telephone Validation field settings.');
+      }
+      $expected[$name] = $settings;
+    }
+    return $expected;
+  }
+
+  /**
+   * Verifies migrated values and dependencies before removing the module.
+   */
+  private function verifySettings(array $expected): void {
+    if ($this->legacySettings() !== []) {
+      throw new \RuntimeException('Telephone Validation settings remain after migration.');
+    }
+    foreach ($expected as $name => $settings) {
+      $config = $this->configFactory->getEditable($name);
+      if ($config->isNew() || in_array(self::MODULE, $config->get('dependencies.module') ?? [], TRUE)) {
+        throw new \RuntimeException('Telephone settings migration did not finish.');
+      }
+      $prefix = $name === 'telephone.settings' ? '' : 'settings.';
+      foreach ($settings as $key => $value) {
+        if ($config->get($prefix . $key) !== $value) {
+          throw new \RuntimeException('Telephone settings migration changed the validation policy.');
+        }
+      }
+    }
   }
 
   /**
@@ -118,13 +192,6 @@ final class TelephoneValidationRetirement {
   public function stale(): bool {
     $installed = $this->configFactory->get('core.extension')->get('module') ?? [];
     return array_key_exists(self::MODULE, $installed) && !$this->modules->exists(self::MODULE);
-  }
-
-  /**
-   * Reports whether the retirement post-update has not run yet.
-   */
-  public function pending(): bool {
-    return !in_array(self::POST_UPDATE, $this->keyValue->get('post_update')->get('existing_updates', []), TRUE);
   }
 
   /**

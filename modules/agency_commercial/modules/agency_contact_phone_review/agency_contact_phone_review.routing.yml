@@ -12,4 +12,5 @@ agency_contact_phone_review.report:
     _controller: '\Drupal\agency_contact_phone_review\Controller\PhoneReportController::report'
     _title: 'Agency contact phones needing review'
   requirements:
+    _custom_access: '\Drupal\agency_contact_phone_review\Controller\PhoneReportController::access'
     _permission: 'review agency contact phones'

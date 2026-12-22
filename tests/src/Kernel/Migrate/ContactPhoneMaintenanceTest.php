@@ -6,11 +6,13 @@ namespace Drupal\Tests\agency\Kernel\Migrate;
 
 use Drupal\agency_commercial_contacts\PhoneDerivation;
 use Drupal\agency_commercial_contacts\PhoneRequirements;
+use Drupal\agency_commercial_contacts\PhoneReviewGrantInterface;
 use Drupal\agency_commercial_contacts\TelephoneValidationRetirement;
 use Drupal\agency_commercial_contacts\UnreadablePhones;
 use Drupal\Core\Extension\Extension;
 use Drupal\Core\Extension\ModuleExtensionList;
 use Drupal\Core\Extension\Requirement\RequirementSeverity;
+use Drupal\Core\Session\UserSession;
 use Drupal\Core\Utility\UpdateException;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -86,7 +88,15 @@ final class ContactPhoneMaintenanceTest extends MigrateKernelTestBase {
     $this->assertSame([11 => '+12025550143'], PhoneDerivation::derived($database, 1));
     $this->assertSame([], PhoneDerivation::derived($database, 3));
 
-    $this->assertSame([2], array_map('intval', UnreadablePhones::query($database)->execute()->fetchCol()));
+    $tenant = '10000000-0000-4000-8000-000000000001';
+    $this->assertSame([2], array_map('intval', UnreadablePhones::query($database, $tenant)->execute()->fetchCol()));
+    $this->assertSame([], UnreadablePhones::query($database, '10000000-0000-4000-8000-000000000002')->execute()->fetchCol());
+    $this->container->get('current_user')->setAccount(new UserSession(['uid' => 1]));
+    $denied = $this->requirements()->runtime();
+    $this->assertSame([], $denied);
+    $grant = $this->createStub(PhoneReviewGrantInterface::class);
+    $grant->method('tenant')->willReturn($tenant);
+    $this->container->set('agency_commercial_contacts.phone_review_grant', $grant);
     $runtime = $this->requirements()->runtime()['agency_commercial_contacts_phones'];
     $this->assertSame(RequirementSeverity::Warning, $runtime['severity']);
     $this->assertSame('1 phone numbers need review', (string) $runtime['value']);

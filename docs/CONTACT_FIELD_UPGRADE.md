@@ -30,7 +30,10 @@ Contact Phone Review is enabled, or in configuration directly.
 - **Review.** The status report counts contacts whose stored phone has no
   E.164 number. Reports > Agency contact phones needing review, provided by the optional Agency Contact Phone Review module, lists them, with
   the stored value, tenant and UUID, for users with the restricted
-  `review agency contact phones` permission. Contacts are private records with
+  `review agency contact phones` permission and a full-tenant review grant.
+  Provide `agency_commercial_contacts.phone_review_grant` implementing
+  `PhoneReviewGrantInterface`. Without a grant, the report is denied and the
+  status page omits the count, including for user 1. Contacts are private records with
   no edit form of their own. To fix one, re-enter the number, with its country
   code if needed, wherever your site edits contacts. That save goes through the
   Agency contact update command, which checks the number and stores its
