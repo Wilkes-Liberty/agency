@@ -18,3 +18,7 @@ services:
       - '@agency.correction_outbox'
       - '@datetime.time'
       - !tagged_iterator agency.correction_target
+  agency.tenant_context:
+    class: Drupal\agency\Tenant\InstallationTenantContext
+    arguments: ['@config.factory', !tagged_iterator agency.tenant_source]
+  Drupal\agency\Tenant\TenantContextInterface: '@agency.tenant_context'

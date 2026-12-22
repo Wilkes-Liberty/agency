@@ -242,6 +242,8 @@ jobs:
               "testRetirementMigratesSettingsThenRemovesEntry",
               "testUpdateRequirementOnlyEasesTheRetiredModule",
               "testAdminPagesRequireRestrictedPermissions",
+              "testInstallationTenantResolution",
+              "testExportsMatchTheReport",
             ];
             // PostgreSQL-only proofs of the transactional path skip here.
             $allowedSkips = [

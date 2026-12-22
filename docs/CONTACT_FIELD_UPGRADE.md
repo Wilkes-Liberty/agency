@@ -39,6 +39,28 @@ Contact Phone Review is enabled, or in configuration directly.
   Agency contact update command, which checks the number and stores its
   normalized form, and the contact leaves the list.
 
+## Installation tenant, edit links and exports
+
+- **Installation tenant.** `agency.settings:installation_tenant` names the
+  tenant this site serves. Set it at Configuration > System > Agency
+  installation tenant, with the restricted `administer agency installation
+  tenant` permission, or in configuration. The `agency.tenant_context` service
+  (`TenantContextInterface`) returns that tenant. When none is set, it returns
+  the only tenant named by Agency records, found through services tagged
+  `agency.tenant_source`. When records name several tenants, or none, it
+  returns NULL and tenant-wide tools stay unavailable. A host that serves
+  several tenants replaces the service.
+- **Edit links.** A site that edits contacts in its own screen can replace
+  `agency_commercial_contacts.contact_edit_link`
+  (`ContactEditLinkResolverInterface`) to return that screen's URL. The default
+  returns none.
+- **Exports.** `/admin/reports/agency-contact-phones/export/csv` and `.../json`
+  export the review list for the granted tenant, with the contact UUID and the
+  phone as stored. They require the same permission and tenant grant as the
+  report. Each export is logged with its format and row count, never its
+  values. In CSV, a value that starts with `=`, `+`, `-` or `@` gets a leading
+  apostrophe so spreadsheets show it as text; JSON has the exact values.
+
 ## Storage conversion
 
 The native contact updates cover the Agency contact base and revision tables.
