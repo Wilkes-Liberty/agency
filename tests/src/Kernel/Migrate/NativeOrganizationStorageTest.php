@@ -175,6 +175,11 @@ final class NativeOrganizationStorageTest extends MigrateKernelTestBase {
         $this->assertSame($source['default'], $revision['default']);
         if ($record['kind'] === 'person') {
           foreach ($source['fields'] as $name => $items) {
+            // A SQL-loaded Telephone 2 field materializes both null columns.
+            // The inverse projection below must still reconstruct no items.
+            if ($name === 'phone' && $items === []) {
+              $items = [['e164' => NULL, 'value' => NULL]];
+            }
             $this->assertSame($items, $revision['fields'][$name][$revision['langcode']], $name);
           }
         }
