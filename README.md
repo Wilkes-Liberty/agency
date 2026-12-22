@@ -218,14 +218,15 @@ boundaries; Agency does not reproduce that access primitive.
 | Database | Supported for |
 | --- | --- |
 | MySQL 8.0 | Everything |
-| MariaDB 10.11 or later | Everything |
+| MariaDB 10.11 | Everything |
 | PostgreSQL 16 | Everything |
 | SQLite | Contact phone storage only |
 
 Migration authority and commercial contact source claims need row locks.
 SQLite cannot provide them, so Agency Migrate and Agency Commercial Contacts
 refuse to install on SQLite and report an error on the status report. CI runs
-the full test suite on MySQL 8.0, MariaDB 10.11 and PostgreSQL 16.
+the full test suite on MySQL 8.0 and PostgreSQL 16 with Drupal 11.4 and 11.5,
+and on MariaDB 10.11 with Drupal 11.4.
 See [database requirements and test coverage](docs/DEVELOPMENT.md#database-requirements-and-test-coverage)
 before choosing a database.
 

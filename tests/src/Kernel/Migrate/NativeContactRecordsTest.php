@@ -294,11 +294,15 @@ final class NativeContactRecordsTest extends MigrateKernelTestBase {
       $locked = $other->select('agency_commercial_contact', 'c')->fields('c', ['id']);
       $locked->condition('id', $id)->forUpdate();
       $locked->execute()->fetchField();
+      $started = microtime(TRUE);
       try {
         $lookup->lookup('person@example.test');
         $this->fail('A busy match must refuse without waiting on the contact writer.');
       }
       catch (DatabaseExceptionWrapper $error) {
+        // MariaDB reports NOWAIT with the lock-wait code 1205, so also prove
+        // the refusal did not wait for the default lock timeout.
+        $this->assertLessThan(5, microtime(TRUE) - $started, 'A busy match must refuse immediately.');
         // NOWAIT refusals: PostgreSQL 55P03, MySQL 3572, MariaDB 1205.
         $code = match (TRUE) {
           $database->driver() === 'pgsql' => '55P03',

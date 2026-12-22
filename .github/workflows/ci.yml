@@ -291,8 +291,9 @@ jobs:
     name: Phone storage / ${{ matrix.label }}
     # The contact phone conversion, backfill, input rules and Telephone
     # Validation retirement claim to work on every Drupal database driver.
-    # The functional matrix covers MySQL 8.0 and PostgreSQL 16; this job runs
-    # the driver-agnostic agency_phone_storage group on SQLite and MariaDB.
+    # The functional matrix covers MySQL 8.0, MariaDB and PostgreSQL 16; this
+    # job runs the driver-agnostic agency_phone_storage group on SQLite and
+    # MariaDB.
     # Other suites require MySQL-family or PostgreSQL row locking and refuse
     # SQLite by design.
     runs-on: ubuntu-24.04
