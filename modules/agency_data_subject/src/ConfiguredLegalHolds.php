@@ -38,7 +38,7 @@ final class ConfiguredLegalHolds implements LegalHoldInterface {
         || !is_string($entry['tenant_uuid'] ?? NULL) || !Uuid::isValid($entry['tenant_uuid'])
         || !is_string($entry['contact_uuid'] ?? '')
         || (($entry['contact_uuid'] ?? '') !== '' && !Uuid::isValid($entry['contact_uuid']))
-        || !is_string($entry['reference'] ?? NULL) || trim($entry['reference']) === ''
+        || !is_string($entry['reference'] ?? NULL) || !DataSubjectRequest::isReference($entry['reference'])
         || !is_int($entry['expires'] ?? 0) || ($entry['expires'] ?? 0) < 0) {
         throw new \UnexpectedValueException('legal_holds_invalid');
       }

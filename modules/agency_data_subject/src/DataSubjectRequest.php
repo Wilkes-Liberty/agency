@@ -84,6 +84,13 @@ final class DataSubjectRequest {
   }
 
   /**
+   * Reports whether a value has the allowed reference shape.
+   */
+  public static function isReference(string $value): bool {
+    return preg_match(self::REFERENCE, $value) === 1;
+  }
+
+  /**
    * Lists the identifier kinds supplied, for receipts.
    *
    * @return list<string>

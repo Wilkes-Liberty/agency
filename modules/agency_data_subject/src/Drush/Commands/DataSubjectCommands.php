@@ -134,6 +134,10 @@ final class DataSubjectCommands {
     catch (DataSubjectRefusal $refusal) {
       return $this->emit(['refused' => $refusal->getMessage()], 1);
     }
+    catch (\Throwable) {
+      // Database exceptions may carry the identifiers; print a fixed reason.
+      return $this->emit(['refused' => 'storage_unavailable'], 1);
+    }
     finally {
       $this->accountSwitcher->switchBack();
     }

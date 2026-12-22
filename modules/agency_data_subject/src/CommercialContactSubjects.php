@@ -59,6 +59,11 @@ final class CommercialContactSubjects {
    * Non-personal fields included in an export for context.
    */
   public const CONTEXT_FIELDS = [
+    'person_uuid',
+    'client_user_uuid',
+    'merged_into_id',
+    'merged_into_kind',
+    'merged_into_uuid',
     'organization_name',
     'mailbox_kind',
     'contact_restriction',
@@ -134,6 +139,47 @@ final class CommercialContactSubjects {
       }
     } while (count($batch) === self::BATCH_SIZE);
     return $ids;
+  }
+
+  /**
+   * Groups located contacts that are linked by a person merge.
+   *
+   * @param string $tenant
+   *   Tenant UUID.
+   * @param list<int> $ids
+   *   Located contact IDs.
+   *
+   * @return array<int, int>
+   *   Cluster root keyed by contact ID.
+   */
+  public function mergeClusters(string $tenant, array $ids): array {
+    $roots = array_combine($ids, $ids);
+    if (!$ids) {
+      return [];
+    }
+    $find = static function (int $id) use (&$roots): int {
+      while ($roots[$id] !== $id) {
+        $id = $roots[$id];
+      }
+      return $id;
+    };
+    $rows = $this->database->select($this->baseTable(), 'b')
+      ->fields('b', ['id', $this->column('merged_into_id')])
+      ->condition('b.' . $this->column('tenant_uuid'), $tenant)
+      ->condition('b.' . $this->column('merged_into_kind'), 'person')
+      ->condition('b.id', $ids, 'IN')
+      ->execute()->fetchAllKeyed();
+    foreach ($rows as $source => $target) {
+      $source = (int) $source;
+      $target = (int) $target;
+      if (isset($roots[$target])) {
+        $roots[$find($source)] = $find($target);
+      }
+    }
+    foreach ($ids as $id) {
+      $roots[$id] = $find($id);
+    }
+    return $roots;
   }
 
   /**
@@ -218,10 +264,14 @@ final class CommercialContactSubjects {
       throw new DataSubjectRefusal('erasure_incomplete');
     }
     $revisionIds = $this->revisionIds($id);
-    $this->database->update($revision)
-      ->fields($this->redactionValues($revision, $redacted))
-      ->condition('id', $id)
-      ->execute();
+    $values = $this->redactionValues($revision, $redacted);
+    foreach (array_chunk($revisionIds, self::BATCH_SIZE) as $batch) {
+      $this->database->update($revision)
+        ->fields($values)
+        ->condition('id', $id)
+        ->condition('revision_id', $batch, 'IN')
+        ->execute();
+    }
     $ledger = count($this->ledger($id));
     PhoneDerivation::forget($this->database, $id);
     $fields = array_keys($redacted);
@@ -293,20 +343,31 @@ final class CommercialContactSubjects {
     }
     $this->scan($tenant, $columns, function (array $row) use ($email, &$hits): void {
       foreach ($row as $key => $value) {
-        if (str_starts_with($key, 'v_') && is_string($value)
-          && $value !== '' && mb_strtolower(trim($value)) === $email) {
+        if (str_starts_with($key, 'v_') && is_string($value) && $value !== ''
+          && self::emailKey($value) === $email) {
           $this->hit($hits, $row, 'email');
           return;
         }
       }
-    }, function ($query, string $alias) use ($columns, $email): void {
-      // Prefilter in SQL; the PHP check above is authoritative.
+    }, function ($query, string $alias) use ($columns): void {
+      // Read every stored address and compare in PHP. SQL trimming, case
+      // folding and Unicode normalization differ by engine and would miss
+      // rows that erasure must reach.
       $group = $query->orConditionGroup();
-      foreach ($columns as $index => $column) {
-        $group->where('LOWER(TRIM(' . $alias . '.' . $column . ')) = :email_' . $index, [':email_' . $index => $email]);
+      foreach ($columns as $column) {
+        $group->isNotNull($alias . '.' . $column);
       }
       $query->condition($group);
     });
+  }
+
+  /**
+   * Normalizes a stored address the way requests are normalized.
+   */
+  private static function emailKey(string $value): string {
+    $value = preg_replace('/^[\s\x{00A0}\x{FEFF}]+|[\s\x{00A0}\x{FEFF}]+$/u', '', $value) ?? $value;
+    $nfc = \Normalizer::normalize($value, \Normalizer::FORM_C);
+    return mb_strtolower($nfc === FALSE ? $value : $nfc);
   }
 
   /**

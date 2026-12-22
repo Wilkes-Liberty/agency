@@ -20,7 +20,9 @@ no access.
   (`perform agency data subject operations`).
 - An explicit tenant UUID (`--tenant`) on every call.
 - A named operator (`--operator=<uid>`): an active account with the permission.
-  User 1 is refused, because it bypasses permission checks.
+  User 1 is refused, because it bypasses permission checks. The permission
+  must be granted by a role that lists it; an administrator role alone is not
+  enough.
 
 ```sh
 drush agency:data-subject:locate --tenant=<tenant-uuid> \
@@ -44,9 +46,11 @@ address or the phone number being searched for is refused.
 
 ## Matching
 
-- **Email**: trimmed, NFC-normalized and lowercased, then compared with
-  `email_match_key`, `email` and `email_original`. Dots and plus tags are
-  significant. The Gmail merge hint is not used.
+- **Email**: trimmed (including non-breaking spaces), NFC-normalized and
+  lowercased, then compared with `email_match_key`, `email` and
+  `email_original`. Stored values are normalized the same way in PHP, so
+  matching does not depend on the database's case folding. Dots and plus tags
+  are significant. The Gmail merge hint is not used.
 - **Phone**: read with the site's phone region and compared as E.164. Stored
   values are compared through the stored E.164 column, the derived-phone
   ledger and, for rows with no E.164 value, by reading the stored text with the
@@ -60,13 +64,11 @@ address or the phone number being searched for is refused.
   are never read, exported or changed.
 
 Reads run in batches of 200 rows. One request may locate at most 100
-contacts; more refuses with `match_limit_exceeded`. A phone search reads every
-stored phone in the tenant that has no E.164 value, so it takes longer on
-tenants with many unconverted phones.
-
-SQLite lowercases only ASCII in SQL. The match key covers normalized
-addresses there; stored non-ASCII mixed-case addresses without a match key
-may not be found on SQLite.
+contacts; more refuses with `match_limit_exceeded`. An email search reads every
+stored address in the tenant, and a phone search reads every stored phone
+that has no E.164 value. Both take longer on large tenants. Revision IDs of
+located contacts are held in memory, and erasure updates revision rows 200
+at a time.
 
 ## Export
 
@@ -111,7 +113,9 @@ it securely.
 }
 ```
 
-Every revision of a located contact is exported. `matched` marks the revisions
+Every revision of a located contact is exported. Besides personal fields,
+each revision includes the person, client-user and merge references and the
+organization name, mailbox kind, contact restriction, source and times. `matched` marks the revisions
 whose values matched. Review unmatched revisions before delivery if a contact
 record may have described another person in the past.
 
@@ -174,7 +178,10 @@ legal_holds:
     expires: 0              # Unix time; 0 means no expiry
 ```
 
-Held contacts are skipped and listed with their hold references. The outcome
+Held contacts are skipped and listed with their hold references. A hold on
+one contact also holds every located contact merged with it, because merged
+contacts describe one person. A hold reference must have the same shape as a
+request reference. The outcome
 is `partial` when some contacts were erased and `refused` when all were held.
 A malformed entry or a failing hold service refuses the whole request. Replace
 or decorate the service to consult a records-management or retention system;
@@ -195,13 +202,19 @@ Each operation stores one row in `agency_data_subject_receipt`:
 
 Receipts never contain the searched identifiers or any located, exported or
 erased value. Refusals while locating, reading holds or erasing are recorded
-with their reason. Permission and input refusals write no receipt.
+with their reason. Unexpected storage errors are refused as
+`storage_unavailable`; the underlying error is not shown, because database
+errors can include query values. Input refusals write no receipt. Permission
+refusals write no receipt; they are logged on the `agency_data_subject`
+channel with the user ID only.
 
 After commit, each receipt is appended to Audit Chain on the
 `agency_data_subject` channel with `receipt_id`, `mode`, `outcome`,
 `tenant_uuid` and `record_count`, using `logKeyed()`. When no signing key is
 configured, receipts stay pending and every command reports
-`audit_chain.pending`. The next command retries delivery.
+`audit_chain.pending`. The next command retries delivery. On SQLite, row
+locks are not available, so two commands draining at once may append the same
+receipt twice.
 
 Uninstalling the module drops the receipt table. Audit Chain entries remain.
 Export receipts first if your records policy requires them.

@@ -20,6 +20,10 @@ services:
       - '@entity_type.manager'
       - '@cache_tags.invalidator'
       - '@datetime.time'
+      - '@logger.channel.agency_data_subject'
+  logger.channel.agency_data_subject:
+    parent: logger.channel_base
+    arguments: ['agency_data_subject']
   agency_data_subject.commands:
     class: Drupal\agency_data_subject\Drush\Commands\DataSubjectCommands
     arguments:

@@ -362,6 +362,75 @@ final class DataSubjectOperationsTest extends KernelTestBase {
   }
 
   /**
+   * A hold on one contact keeps every contact merged with it.
+   */
+  public function testHoldCoversMergedContacts(): void {
+    $this->contact(
+      7,
+      self::TENANT,
+      [70 => ['email' => 'alias@example.com', 'label' => 'Pat Example']],
+      ['merged_into_id' => 1, 'merged_into_kind' => 'person'],
+    );
+    $this->config('agency_data_subject.settings')->set('legal_holds', [
+      [
+        'tenant_uuid' => self::TENANT,
+        'contact_uuid' => '00000000-0000-4000-8000-000000000007',
+        'reference' => 'MATTER-9',
+        'expires' => 0,
+      ],
+    ])->save();
+    $operations = $this->operations();
+    $result = $operations->erase($operations->request(self::TENANT, 'person@example.com', NULL), TRUE);
+    $this->assertSame('refused', $result['outcome']);
+    $this->assertSame([1 => 'held', 7 => 'held'], array_column($result['located'], 'status', 'id'));
+    $this->assertSame(['MATTER-9'], $result['located'][0]['holds']);
+    $this->assertSame('Person@Example.com', $this->revision(10)['email']);
+
+    // A hold reference that is not an opaque reference fails closed.
+    $this->config('agency_data_subject.settings')->set('legal_holds', [
+      ['tenant_uuid' => self::TENANT, 'contact_uuid' => '', 'reference' => 'Pat Example', 'expires' => 0],
+    ])->save();
+    $this->expectException(DataSubjectRefusal::class);
+    $this->expectExceptionMessage('legal_hold_unavailable');
+    $operations->erase($operations->request(self::TENANT, 'person@example.com', NULL), FALSE);
+  }
+
+  /**
+   * Stored addresses with stray whitespace or another normalization match.
+   */
+  public function testEmailMatchingNormalizesStoredValues(): void {
+    $this->contact(8, self::TENANT, [80 => ['email' => "  PERSON@example.COM\n", 'label' => 'Pat Example']]);
+    $this->contact(9, self::TENANT, [90 => ['email' => "Ze\u{0301}lie@example.com\u{00A0}", 'label' => 'Zelie']]);
+    $operations = $this->operations();
+    $located = $operations->locate($operations->request(self::TENANT, 'person@example.com', NULL));
+    $this->assertSame([1, 8], array_column($located['located'], 'id'));
+    $located = $operations->locate($operations->request(self::TENANT, "z\u{00E9}lie@example.com", NULL));
+    $this->assertSame([9], array_column($located['located'], 'id'));
+  }
+
+  /**
+   * A storage failure refuses with a fixed reason that holds no identifier.
+   */
+  public function testStorageFailureDoesNotExposeIdentifiers(): void {
+    $operations = $this->operations();
+    $request = $operations->request(self::TENANT, 'person@example.com', '(202) 555-0143');
+    $this->database()->schema()->dropTable('agency_commercial_contact_revision');
+    foreach (['locate', 'export'] as $operation) {
+      try {
+        $operations->$operation($request);
+        $this->fail('A storage failure must refuse.');
+      }
+      catch (DataSubjectRefusal $refusal) {
+        $this->assertSame('storage_unavailable', $refusal->getMessage());
+        $this->assertNull($refusal->getPrevious());
+      }
+    }
+    $reasons = $this->database()->select(DataSubjectReceipts::TABLE, 'r')->fields('r', ['reason'])
+      ->execute()->fetchCol();
+    $this->assertSame(['storage_unavailable', 'storage_unavailable'], $reasons);
+  }
+
+  /**
    * No receipt or Audit Chain entry contains a personal value.
    */
   public function testReceiptsHoldNoPersonalData(): void {
@@ -423,16 +492,20 @@ final class DataSubjectOperationsTest extends KernelTestBase {
   }
 
   /**
-   * Operators without the permission, anonymous and user 1 are refused.
+   * Operators without an explicit grant, anonymous and user 1 are refused.
    */
   public function testPermissionDenied(): void {
     $plain = User::create(['name' => 'plain', 'status' => 1]);
     $plain->save();
+    Role::create(['id' => 'site_admin', 'label' => 'Site admin', 'is_admin' => TRUE])->save();
+    $admin = User::create(['name' => 'admin', 'status' => 1, 'roles' => ['site_admin']]);
+    $admin->save();
+    $this->assertTrue($admin->hasPermission(DataSubjectOperations::PERMISSION));
     $root = User::load(1);
     $this->assertInstanceOf(UserInterface::class, $root);
     $operations = $this->operations();
     $request = $operations->request(self::TENANT, 'person@example.com', NULL);
-    foreach ([$plain, new AnonymousUserSession(), $root] as $account) {
+    foreach ([$plain, $admin, new AnonymousUserSession(), $root] as $account) {
       $this->container->get('current_user')->setAccount($account);
       foreach (['locate', 'export', 'erase'] as $operation) {
         try {

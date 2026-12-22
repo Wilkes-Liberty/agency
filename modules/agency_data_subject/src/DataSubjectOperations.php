@@ -12,6 +12,8 @@ use Drupal\Core\Cache\CacheTagsInvalidatorInterface;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Session\AccountProxyInterface;
+use Drupal\user\RoleInterface;
+use Psr\Log\LoggerInterface;
 
 /**
  * Locates, exports and erases one person's commercial contact data.
@@ -55,6 +57,7 @@ final class DataSubjectOperations {
     private readonly EntityTypeManagerInterface $entityTypeManager,
     private readonly CacheTagsInvalidatorInterface $cacheTagsInvalidator,
     private readonly TimeInterface $time,
+    private readonly LoggerInterface $logger,
   ) {}
 
   /**
@@ -95,6 +98,23 @@ final class DataSubjectOperations {
   public function export(DataSubjectRequest $request): array {
     $actor = $this->authorize();
     $hits = $this->locateOrRefuse('export', 'read', $request, $actor);
+    return $this->guard('export', 'read', $request, $actor, fn(): array => $this->buildExport($request, $actor, $hits));
+  }
+
+  /**
+   * Reads the export and stores its receipt.
+   *
+   * @param \Drupal\agency_data_subject\DataSubjectRequest $request
+   *   The validated request.
+   * @param int $actor
+   *   Operator user ID.
+   * @param array<int, array<string, mixed>> $hits
+   *   Located contacts.
+   *
+   * @return array<string, mixed>
+   *   The export.
+   */
+  private function buildExport(DataSubjectRequest $request, int $actor, array $hits): array {
     $records = [];
     $exported = [];
     foreach ($hits as $hit) {
@@ -152,7 +172,7 @@ final class DataSubjectOperations {
     if (!$execute) {
       $hits = $this->locateOrRefuse('erase', $mode, $request, $actor);
       $held = $this->holdsOrRefuse($request, $actor, $mode, $hits);
-      $records = $this->plan($hits, $held, 'would_erase');
+      $records = $this->guard('erase', $mode, $request, $actor, fn(): array => $this->plan($hits, $held, 'would_erase'));
       $outcome = $this->outcome($records);
       $receipt = $this->receipts->record('erase', $mode, $outcome, $outcome === 'refused' ? 'legal_hold' : NULL,
         $request->tenant, $actor, $request->reference, $request->kinds(), $records);
@@ -166,7 +186,7 @@ final class DataSubjectOperations {
       // Locate again under the row locks so the erased set is current.
       $hits = $this->contacts->locate($request->tenant, $request->email, $request->phone, PhoneRegion::resolve());
       try {
-        $held = $this->holds->holds($request->tenant, array_column($hits, 'uuid'));
+        $held = $this->clusterHolds($request->tenant, $hits);
       }
       catch (\Throwable) {
         throw new DataSubjectRefusal('legal_hold_unavailable');
@@ -216,10 +236,24 @@ final class DataSubjectOperations {
    */
   private function authorize(): int {
     $actor = (int) $this->currentUser->id();
-    if ($actor < 2 || !$this->currentUser->hasPermission(self::PERMISSION)) {
+    if ($actor < 2 || !$this->currentUser->hasPermission(self::PERMISSION) || !$this->explicitlyGranted()) {
+      $this->logger->warning('Refused a data-subject operation for user @uid.', ['@uid' => $actor]);
       throw new DataSubjectRefusal('forbidden');
     }
     return $actor;
+  }
+
+  /**
+   * Requires a role that lists the permission, not only an admin role.
+   */
+  private function explicitlyGranted(): bool {
+    $roles = $this->entityTypeManager->getStorage('user_role')->loadMultiple($this->currentUser->getRoles(TRUE));
+    foreach ($roles as $role) {
+      if ($role instanceof RoleInterface && in_array(self::PERMISSION, $role->getPermissions(), TRUE)) {
+        return TRUE;
+      }
+    }
+    return FALSE;
   }
 
   /**
@@ -229,12 +263,24 @@ final class DataSubjectOperations {
    *   Located contacts.
    */
   private function locateOrRefuse(string $operation, string $mode, DataSubjectRequest $request, int $actor): array {
+    return $this->guard($operation, $mode, $request, $actor,
+      fn(): array => $this->contacts->locate($request->tenant, $request->email, $request->phone, PhoneRegion::resolve()));
+  }
+
+  /**
+   * Runs a read step; any failure becomes a fixed refusal with a receipt.
+   *
+   * Database exceptions carry query arguments, which may include the
+   * identifiers, so they are never rethrown.
+   */
+  private function guard(string $operation, string $mode, DataSubjectRequest $request, int $actor, \Closure $step): mixed {
     try {
-      return $this->contacts->locate($request->tenant, $request->email, $request->phone, PhoneRegion::resolve());
+      return $step();
     }
-    catch (DataSubjectRefusal $refusal) {
-      $this->refusal($operation, $mode, $request, $actor, $refusal->getMessage());
-      throw $refusal;
+    catch (\Throwable $error) {
+      $reason = $error instanceof DataSubjectRefusal ? $error->getMessage() : 'storage_unavailable';
+      $this->refusal($operation, $mode, $request, $actor, $reason);
+      throw new DataSubjectRefusal($reason);
     }
   }
 
@@ -255,12 +301,55 @@ final class DataSubjectOperations {
    */
   private function holdsOrRefuse(DataSubjectRequest $request, int $actor, string $mode, array $hits): array {
     try {
-      return $hits ? $this->holds->holds($request->tenant, array_column($hits, 'uuid')) : [];
+      return $hits ? $this->clusterHolds($request->tenant, $hits) : [];
     }
     catch (\Throwable) {
       $this->refusal('erase', $mode, $request, $actor, 'legal_hold_unavailable');
       throw new DataSubjectRefusal('legal_hold_unavailable');
     }
+  }
+
+  /**
+   * Reads holds and extends each one to contacts merged with the held one.
+   *
+   * Merged contacts describe one person, so a hold on one keeps them all.
+   *
+   * @param string $tenant
+   *   Tenant UUID.
+   * @param array<int, array<string, mixed>> $hits
+   *   Located contacts.
+   *
+   * @return array<string, list<string>>
+   *   Hold references keyed by contact UUID.
+   */
+  private function clusterHolds(string $tenant, array $hits): array {
+    $held = $this->holds->holds($tenant, array_column($hits, 'uuid'));
+    foreach ($held as $references) {
+      if (!is_array($references)) {
+        throw new \UnexpectedValueException('legal_holds_invalid');
+      }
+      foreach ($references as $reference) {
+        if (!is_string($reference) || !DataSubjectRequest::isReference($reference)) {
+          throw new \UnexpectedValueException('legal_holds_invalid');
+        }
+      }
+    }
+    $roots = $this->contacts->mergeClusters($tenant, array_keys($hits));
+    $byRoot = [];
+    foreach ($hits as $id => $hit) {
+      foreach ($held[$hit['uuid']] ?? [] as $reference) {
+        $byRoot[$roots[$id]][] = $reference;
+      }
+    }
+    $result = [];
+    foreach ($hits as $id => $hit) {
+      if (isset($byRoot[$roots[$id]])) {
+        $references = array_values(array_unique($byRoot[$roots[$id]]));
+        sort($references);
+        $result[$hit['uuid']] = $references;
+      }
+    }
+    return $result;
   }
 
   /**
@@ -335,9 +424,15 @@ final class DataSubjectOperations {
    * Stores a refusal receipt outside any rolled-back transaction.
    */
   private function refusal(string $operation, string $mode, DataSubjectRequest $request, int $actor, string $reason): void {
-    $this->receipts->record($operation, $mode, 'refused', $reason,
-      $request->tenant, $actor, $request->reference, $request->kinds(), []);
-    $this->deliver();
+    try {
+      $this->receipts->record($operation, $mode, 'refused', $reason,
+        $request->tenant, $actor, $request->reference, $request->kinds(), []);
+      $this->deliver();
+    }
+    catch (\Throwable) {
+      // The caller still receives the fixed refusal. Its own exception may
+      // carry query arguments, so it is not surfaced.
+    }
   }
 
   /**
