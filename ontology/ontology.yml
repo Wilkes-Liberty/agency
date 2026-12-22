@@ -1092,6 +1092,9 @@ objects:
       - name: valid_through
         type: timestamp
         marking: public
+      - name: deadline_required
+        type: boolean
+        marking: public
       - name: body
         type: string_long
         marking: public
@@ -1104,7 +1107,7 @@ objects:
     tenant_scope: *tenant_scope
     legacy_sources:
       - career
-    notes: Host adapter renders the public list and detail. Publish refuses an open role with no close date or a past one.
+    notes: Host adapter renders the public list and detail. Publish refuses an open role with a past close date, or with no close date unless deadline_required is false (open until filled).
   - id: Application
     machine_name: agency_application
     label: Application

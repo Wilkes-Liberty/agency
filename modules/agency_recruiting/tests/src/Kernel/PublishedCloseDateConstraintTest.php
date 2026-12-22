@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\Tests\agency_recruiting\Kernel;
 
 use Drupal\Component\Datetime\TimeInterface;
+use Drupal\agency_recruiting\Entity\CareerPosting;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -126,6 +127,83 @@ final class PublishedCloseDateConstraintTest extends RecruitingKernelTestBase {
     // March 8 and November 1 in America/New_York are 23 and 25 hours long.
     yield 'spring forward' => ['2026-03-09T04:00:00Z'];
     yield 'fall back' => ['2026-11-02T05:00:00Z'];
+  }
+
+  /**
+   * New postings require a deadline unless the policy is turned off.
+   */
+  public function testDeadlineRequiredDefaultsToTrue(): void {
+    $posting = $this->createPosting();
+    $this->assertTrue($posting->requiresDeadline());
+    $posting->save();
+    $loaded = $this->container->get('entity_type.manager')
+      ->getStorage('agency_career_posting')
+      ->loadUnchanged($posting->id());
+    $this->assertInstanceOf(CareerPosting::class, $loaded);
+    $this->assertSame('1', (string) $loaded->get('deadline_required')->value);
+  }
+
+  /**
+   * An open-until-filled posting publishes without a close date.
+   */
+  public function testOpenUntilFilledPublishesWithoutCloseDate(): void {
+    $posting = $this->createPosting([
+      'status' => 'published',
+      'hiring_status' => 'open',
+      'deadline_required' => FALSE,
+    ]);
+    $this->assertFalse($posting->requiresDeadline());
+    $this->assertCount(0, $posting->validate());
+    $posting->save();
+    $posting->set('status', 'closed');
+    $posting->setNewRevision();
+    $this->assertCount(0, $posting->validate());
+    $posting->save();
+    $revision_ids = $this->container->get('entity_type.manager')
+      ->getStorage('agency_career_posting')
+      ->getQuery()
+      ->allRevisions()
+      ->accessCheck(FALSE)
+      ->condition('id', $posting->id())
+      ->execute();
+    $this->assertCount(2, $revision_ids);
+  }
+
+  /**
+   * A deadline supplied without the requirement must still be upcoming.
+   */
+  public function testOptionalCloseDateMustNotBePast(): void {
+    $now = $this->container->get('datetime.time')->getRequestTime();
+    $posting = $this->createPosting([
+      'status' => 'published',
+      'hiring_status' => 'open',
+      'deadline_required' => FALSE,
+      'valid_through' => $now - 1,
+    ]);
+    $violations = $posting->validate();
+    $this->assertCount(1, $violations);
+    $this->assertSame(
+      'A published posting cannot have a past close date.',
+      (string) $violations[0]->getMessage(),
+    );
+  }
+
+  /**
+   * A missing policy value keeps the deadline requirement.
+   */
+  public function testMissingPolicyValueRequiresCloseDate(): void {
+    $posting = $this->createPosting([
+      'status' => 'published',
+      'hiring_status' => 'open',
+    ]);
+    $posting->set('deadline_required', NULL);
+    $this->assertTrue($posting->requiresDeadline());
+    $violations = $posting->validate();
+    $this->assertCount(1, $violations);
+    $this->assertSame(
+      'A published posting requires a close date.',
+      (string) $violations[0]->getMessage(),
+    );
   }
 
   /**
