@@ -21,6 +21,13 @@ after definitive failure, dead terminal denial and pending_reconcile recovery
 after uncertain or interrupted work. A lease alone cannot make an external mail
 send safe to replay; vendor credentials stay on the host.
 
+After an effect returns, a failure to validate or save its outcome propagates
+to the caller. The coordinator never issues a second write to queue a retry.
+If completion did not persist, the receipt stays `running`. When the lease
+expires, the host's prepare callback must route interrupted mail to
+`pending_reconcile` unless it can prove a resend is safe. A drain continues
+with independent actions while that receipt awaits recovery.
+
 The table preserves these existing columns:
 
 | Column | Contract |

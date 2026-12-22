@@ -64,7 +64,8 @@ final class OutboxActions {
    * Effect receives the claimed snapshot and payload. Return
    * ['state' => succeeded|queued|dead|pending_reconcile, 'result' => '',
    * 'error' => '']. UncertainRequestDelivery finishes as pending_reconcile;
-   * other thrown errors finish as queued for retry.
+   * other effect exceptions finish as queued for retry. After the effect
+   * returns, completion errors propagate without scheduling another attempt.
    */
   public function process(string $uuid, string $action, \Closure $prepare, \Closure $effect): void {
     if ($this->database->inTransaction()) {
@@ -98,17 +99,21 @@ final class OutboxActions {
       }
       try {
         $outcome = $effect($claimed, $decision['payload'] ?? NULL);
-        if (!is_array($outcome) || !isset($outcome['state'])) {
-          throw new \InvalidArgumentException('Outbox effect must return a state outcome.');
-        }
-        $this->finishDecision($claimed, $this->outcomeFields($outcome));
       }
       catch (UncertainRequestDelivery $error) {
         $this->receipts->finish($claimed, 'pending_reconcile', '', $this->errorClass($error));
+        return;
       }
       catch (\Throwable $error) {
         $this->receipts->finish($claimed, 'queued', '', $this->errorClass($error));
+        return;
       }
+      // The effect may have delivered. Leave an unfinished claim for the
+      // host's interruption policy instead of retrying a completed send.
+      if (!is_array($outcome) || !isset($outcome['state'])) {
+        throw new \InvalidArgumentException('Outbox effect must return a state outcome.');
+      }
+      $this->finishDecision($claimed, $this->outcomeFields($outcome));
     }
     finally {
       $this->lock->release($lockId);
