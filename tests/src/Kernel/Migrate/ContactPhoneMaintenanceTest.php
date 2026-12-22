@@ -24,8 +24,10 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
  * lost, or update.php stays blocked when the stale entry is the only problem.
  *
  * @group agency
+ * @group agency_phone_storage
  */
 #[Group('agency')]
+#[Group('agency_phone_storage')]
 #[RunTestsInSeparateProcesses]
 final class ContactPhoneMaintenanceTest extends MigrateKernelTestBase {
 

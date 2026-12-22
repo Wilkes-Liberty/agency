@@ -37,7 +37,7 @@ final class PhoneReportController extends ControllerBase {
    */
   public function report(): array {
     $build['intro'] = [
-      '#markup' => '<p>' . $this->t('These contact phones were kept exactly as received, but they could not be read as phone numbers, so they have no normalized form. Correct each one through your contact editing workflow. Agency contacts are private records with no edit form of their own.') . '</p>',
+      '#markup' => '<p>' . $this->t('These contact phones were kept exactly as received, but they could not be read as phone numbers, so they have no normalized form.') . '</p><p>' . $this->t('<strong>To fix one:</strong> find the contact by its UUID in the screen or API your site uses to edit contacts, and enter the number again, with its country code if it is outside your phone region. That save goes through the Agency contact update command, which checks the number and stores its normalized form. The contact then leaves this list. Agency contacts are private records, so Agency has no edit form of its own.') . '</p>',
     ];
     if (!$this->database->schema()->fieldExists('agency_commercial_contact', 'phone__e164')) {
       $build['pending'] = ['#markup' => '<p>' . $this->t('Run database updates to convert contact phone storage first.') . '</p>'];
