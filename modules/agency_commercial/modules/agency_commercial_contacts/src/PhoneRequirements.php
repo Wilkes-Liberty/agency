@@ -59,7 +59,11 @@ final class PhoneRequirements {
     if (!$schema->fieldExists('agency_commercial_contact', 'phone__e164')) {
       return [];
     }
-    $count = (int) UnreadablePhones::query($this->database)->countQuery()->execute()->fetchField();
+    $tenant = UnreadablePhones::tenant();
+    if ($tenant === NULL) {
+      return [];
+    }
+    $count = (int) UnreadablePhones::query($this->database, $tenant)->countQuery()->execute()->fetchField();
     $requirement = [
       'title' => new TranslatableMarkup('Agency contact phones'),
       'value' => new TranslatableMarkup('@count phone numbers need review', ['@count' => $count]),

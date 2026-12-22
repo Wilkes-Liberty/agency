@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace Drupal\agency_commercial_contacts\Controller;
 
 use Drupal\agency_commercial_contacts\UnreadablePhones;
+use Drupal\Core\Access\AccessResult;
+use Drupal\Core\Access\AccessResultInterface;
 use Drupal\Core\Controller\ControllerBase;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Database\Query\PagerSelectExtender;
 use Drupal\Core\Url;
 use Symfony\Component\DependencyInjection\ContainerInterface;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
 /**
  * Lists contact phones that could not be read as phone numbers.
@@ -33,9 +36,20 @@ final class PhoneReportController extends ControllerBase {
   }
 
   /**
+   * Requires an explicit tenant grant even for privileged operators.
+   */
+  public function access(): AccessResultInterface {
+    return AccessResult::allowedIf(UnreadablePhones::tenant() !== NULL)->setCacheMaxAge(0);
+  }
+
+  /**
    * Builds the report.
    */
   public function report(): array {
+    $tenant = UnreadablePhones::tenant();
+    if ($tenant === NULL) {
+      throw new AccessDeniedHttpException();
+    }
     $build['intro'] = [
       '#markup' => '<p>' . $this->t('These contact phones were kept exactly as received, but they could not be read as phone numbers, so they have no normalized form. Correct each one through your contact editing workflow. Agency contacts are private records with no edit form of their own.') . '</p>',
     ];
@@ -43,7 +57,7 @@ final class PhoneReportController extends ControllerBase {
       $build['pending'] = ['#markup' => '<p>' . $this->t('Run database updates to convert contact phone storage first.') . '</p>'];
       return $build;
     }
-    $query = UnreadablePhones::query($this->database)->extend(PagerSelectExtender::class);
+    $query = UnreadablePhones::query($this->database, $tenant)->extend(PagerSelectExtender::class);
     assert($query instanceof PagerSelectExtender);
     $query->limit(self::LIMIT);
     $rows = [];
