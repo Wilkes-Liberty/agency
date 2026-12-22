@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Drupal\agency_commercial\Plugin\Validation\Constraint;
 
 use Drupal\agency_commercial\ContactMigration\PhoneInputBaseline;
-use Drupal\agency_commercial\ContactMigration\PhoneRegion;
+use Drupal\agency_commercial\ContactMigration\PhoneNormalizer;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\DependencyInjection\ContainerInjectionInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
@@ -13,9 +13,6 @@ use Drupal\Core\Entity\RevisionableInterface;
 use Drupal\Core\Entity\Sql\DefaultTableMapping;
 use Drupal\Core\Entity\Sql\SqlEntityStorageInterface;
 use Drupal\Core\Field\FieldItemListInterface;
-use libphonenumber\NumberParseException;
-use libphonenumber\PhoneNumberFormat;
-use libphonenumber\PhoneNumberUtil;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\Validator\Constraint;
 use Symfony\Component\Validator\ConstraintValidator;
@@ -28,13 +25,14 @@ final class ContactPhoneInputConstraintValidator extends ConstraintValidator imp
   public function __construct(
     private readonly EntityTypeManagerInterface $entities,
     private readonly Connection $database,
+    private readonly PhoneNormalizer $phones,
   ) {}
 
   /**
    * {@inheritdoc}
    */
   public static function create(ContainerInterface $container): static {
-    return new static($container->get('entity_type.manager'), $container->get('database'));
+    return new static($container->get('entity_type.manager'), $container->get('database'), $container->get(PhoneNormalizer::SERVICE));
   }
 
   /**
@@ -42,25 +40,17 @@ final class ContactPhoneInputConstraintValidator extends ConstraintValidator imp
    */
   public function validate(mixed $value, Constraint $constraint): void {
     assert($constraint instanceof ContactPhoneInputConstraint);
-    if (!$value instanceof FieldItemListInterface || $value->isEmpty() || !PhoneRegion::validatesInput()) {
+    if (!$value instanceof FieldItemListInterface || $value->isEmpty() || !$this->phones->validatesInput()) {
       return;
     }
     $phone = (string) $value->first()?->get('value')->getValue();
     if ($phone === '' || $this->unchanged($value, $phone)) {
       return;
     }
-    $region = PhoneRegion::resolve();
-    $util = PhoneNumberUtil::getInstance();
-    try {
-      $readable = trim($phone) !== '' && $util->isPossibleNumber($util->parse($phone, $region));
-    }
-    catch (NumberParseException) {
-      $readable = FALSE;
-    }
-    if (!$readable) {
-      $example = $util->getExampleNumber($region);
+    $region = $this->phones->region();
+    if (!$this->phones->readable($phone, $region)) {
       $this->context->addViolation($constraint->message, [
-        '@example' => $example === NULL ? '+1 202 555 0143' : $util->format($example, PhoneNumberFormat::INTERNATIONAL),
+        '@example' => $this->phones->example($region),
       ]);
     }
   }

@@ -4,13 +4,11 @@ declare(strict_types=1);
 
 namespace Drupal\agency_commercial_contacts;
 
+use Drupal\agency_commercial\ContactMigration\PhoneNormalizer;
 use Drupal\agency_commercial\ContactMigration\PhoneRegion;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Database\Query\SelectInterface;
-use libphonenumber\NumberParseException;
-use libphonenumber\PhoneNumberFormat;
-use libphonenumber\PhoneNumberUtil;
 
 /**
  * Derives E.164 numbers for current contact rows kept as received.
@@ -136,18 +134,12 @@ final class PhoneDerivation {
   /**
    * Returns the E.164 form of a stored phone, or NULL when it cannot be read.
    *
-   * Uses the same rule as interactive input: the number must parse in the
-   * region and have a possible length.
+   * Uses the same rule as interactive input and contact saves.
+   *
+   * @see \Drupal\agency_commercial\ContactMigration\PhoneNormalizer::e164()
    */
   public static function normalize(string $phone, string $region): ?string {
-    $util = PhoneNumberUtil::getInstance();
-    try {
-      $number = $util->parse($phone, $region);
-    }
-    catch (NumberParseException) {
-      return NULL;
-    }
-    return $util->isPossibleNumber($number) ? $util->format($number, PhoneNumberFormat::E164) : NULL;
+    return PhoneNormalizer::e164($phone, $region);
   }
 
   /**

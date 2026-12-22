@@ -2,5 +2,40 @@
 
 /**
  * @file
- * Recruiting records use the Entity API; this module ships no extra tables.
+ * Recruiting records use the Entity API. Updates only add posting fields.
  */
+
+use Drupal\Core\Field\FieldStorageDefinitionInterface;
+use Drupal\Core\Utility\UpdateException;
+
+/**
+ * Adds the posting deadline policy; existing postings keep requiring one.
+ */
+function agency_recruiting_update_11001(): void {
+  $manager = \Drupal::entityDefinitionUpdateManager();
+  $entity = \Drupal::entityTypeManager()->getDefinition('agency_career_posting');
+  $expected = \Drupal::service('entity_field.manager')
+    ->getFieldStorageDefinitions('agency_career_posting')['deadline_required'] ?? NULL;
+  if (!$expected instanceof FieldStorageDefinitionInterface) {
+    throw new UpdateException('The posting deadline policy field is not defined; check the deployed code before retrying.');
+  }
+  $installed = $manager->getFieldStorageDefinition('deadline_required', 'agency_career_posting');
+  $schema = \Drupal::database()->schema();
+  foreach ([$entity->getBaseTable(), $entity->getRevisionTable()] as $table) {
+    if (!is_string($table) || !$schema->tableExists($table)
+      || $schema->fieldExists($table, 'deadline_required') !== ($installed !== NULL)) {
+      throw new UpdateException('Posting deadline policy storage is partial or unregistered; verify ownership before retrying.');
+    }
+  }
+  if ($installed !== NULL) {
+    if ($installed->getType() !== $expected->getType()
+      || $installed->isRevisionable() !== $expected->isRevisionable()
+      || $installed->getProvider() !== $expected->getProvider()) {
+      throw new UpdateException('The posting deadline policy field differs; qualify the existing storage before retrying.');
+    }
+    return;
+  }
+  // The field's initial value marks every existing row, including revisions,
+  // as requiring a deadline. Applications to those postings are unchanged.
+  $manager->installFieldStorageDefinition('deadline_required', 'agency_career_posting', 'agency_recruiting', $expected);
+}

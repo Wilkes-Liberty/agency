@@ -8,6 +8,7 @@
 use Drupal\agency_commercial\Entity\Opportunity;
 use Drupal\agency_commercial\ActivityCapacityUpgrade;
 use Drupal\agency_commercial\CommercialCustodySchema;
+use Drupal\agency_commercial\ContactMigration\PhoneNormalizer;
 use Drupal\agency_commercial\PipelineStorageUpgrade;
 use Drupal\Core\Utility\UpdateException;
 
@@ -104,4 +105,20 @@ function agency_commercial_update_10006(): void {
   if ($config->isNew()) {
     $config->setData(['default_region' => '', 'validate_changed_input' => TRUE])->save();
   }
+}
+
+/**
+ * Clears a contact phone region that has no telephone calling code.
+ *
+ * Such a region could never read a number. The phone rule already skipped it;
+ * the empty value says so in configuration and passes validation.
+ */
+function agency_commercial_update_11001(): string {
+  $config = \Drupal::configFactory()->getEditable('agency_commercial.phone');
+  $region = $config->get('default_region');
+  if ($config->isNew() || $region === '' || PhoneNormalizer::supported($region)) {
+    return 'The contact phone region is supported; nothing changed.';
+  }
+  $config->set('default_region', '')->save();
+  return sprintf('The contact phone region %s has no telephone calling code. It was cleared, so the site default country is used.', is_scalar($region) ? (string) $region : 'value');
 }
