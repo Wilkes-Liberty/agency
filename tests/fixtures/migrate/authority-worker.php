@@ -10,7 +10,7 @@ declare(strict_types=1);
 use Drupal\agency_migrate\AuthorityRegister;
 use Drupal\agency_migrate\Exception\MigrateRefusal;
 use Drupal\agency_migrate\MigrateOutbox;
-use Drupal\agency_migrate\TransactionBoundary;
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\agency_migrate\UnavailableHostWriterFence;
 use Drupal\Core\Cache\CacheTagsInvalidatorInterface;
 use Drupal\audit_chain\AuditChainLoggerInterface;
@@ -28,6 +28,7 @@ if (PHP_SAPI !== 'cli') {
 $loader = require $argv[2] . '/autoload.php';
 require_once $argv[1] . '/core/includes/bootstrap.inc';
 $input = json_decode(stream_get_contents(STDIN), TRUE, 32, JSON_THROW_ON_ERROR);
+$loader->addPsr4('Drupal\\agency\\', dirname(__DIR__, 3) . '/src');
 $loader->addPsr4('Drupal\\agency_migrate\\', $input['namespace']);
 $loader->addPsr4('Drupal\\audit_chain\\', $input['audit_namespace']);
 foreach (['mysql', 'pgsql'] as $driver) {

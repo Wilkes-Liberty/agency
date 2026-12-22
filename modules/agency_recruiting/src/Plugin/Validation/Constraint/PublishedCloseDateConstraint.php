@@ -10,14 +10,6 @@ use Symfony\Component\Validator\Constraint as SymfonyConstraint;
 
 /**
  * Requires an upcoming close deadline to publish an open posting.
- *
- * Drupal 10 uses the annotation; Drupal 11 uses the attribute below.
- *
- * @Constraint(
- *   id = "AgencyPublishedCloseDate",
- *   label = @Translation("Published close date", context = "Validation"),
- *   type = "entity:agency_career_posting"
- * )
  */
 #[Constraint(
   id: 'AgencyPublishedCloseDate',

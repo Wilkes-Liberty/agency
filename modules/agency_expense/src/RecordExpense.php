@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_expense;
 
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\agency_expense\Authority\ExpenseAssignmentAuthorityInterface;
 use Drupal\agency_expense\Entity\Expense;
 use Drupal\agency_expense\Exception\ExpenseRefusal;
@@ -34,7 +35,6 @@ final class RecordExpense {
     private readonly ExplicitPermissionChecker $permissions,
     private readonly ExpenseOutbox $outbox,
     private readonly TimeInterface $time,
-    private readonly TransactionCommitter $committer,
     private readonly ExpenseAssignmentAuthorityInterface $authority,
   ) {}
 
@@ -73,7 +73,7 @@ final class RecordExpense {
       }
       $replay = $this->replay($intent, $hash, $account);
       if ($replay !== NULL) {
-        $this->committer->commit($transaction);
+        TransactionBoundary::commit($transaction);
         unset($transaction);
         return ['outcome' => 'committed', 'receipt' => $replay];
       }
@@ -94,7 +94,7 @@ final class RecordExpense {
         'state' => 'drafted',
       ];
       $this->storeReceipt($intent, $hash, $receipt);
-      $this->committer->commit($transaction);
+      TransactionBoundary::commit($transaction);
       unset($transaction);
       return ['outcome' => 'committed', 'receipt' => $receipt];
     }

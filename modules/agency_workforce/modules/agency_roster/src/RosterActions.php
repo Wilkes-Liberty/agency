@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\agency_roster;
 
 use Drupal\agency\Evidence\MinimizedOutbox;
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\agency_roster\Entity\RosterParticipation;
 use Drupal\agency_roster\Exception\RosterRefusal;
 use Drupal\Component\Datetime\TimeInterface;
@@ -45,7 +46,6 @@ final class RosterActions {
     private readonly RosterAuthority $authority,
     private readonly MinimizedOutbox $outbox,
     private readonly TimeInterface $time,
-    private readonly TransactionCommitter $committer,
     private readonly RelationshipEvidence $relationships,
   ) {}
 
@@ -149,7 +149,7 @@ final class RosterActions {
     try {
       $replay = $this->replay($intent, $hash);
       if ($replay !== NULL) {
-        $this->committer->commit($transaction);
+        TransactionBoundary::commit($transaction);
         unset($transaction);
         return ['outcome' => 'committed', 'receipt' => $replay];
       }
@@ -192,7 +192,7 @@ final class RosterActions {
         'payload_hash' => $hash,
         'receipt' => json_encode($receipt, JSON_THROW_ON_ERROR),
       ])->execute();
-      $this->committer->commit($transaction);
+      TransactionBoundary::commit($transaction);
       unset($transaction);
       return ['outcome' => 'committed', 'receipt' => $receipt];
     }

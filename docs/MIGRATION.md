@@ -82,8 +82,8 @@ writes; the rollback limits below still apply.
 
 Implement `Drupal\agency_migrate\Plugin\CopierInterface`, typically by
 extending `EntityCopierBase`. Discoverable under
-`Plugin/AgencyMigrate/Copier` with the `MigrateCopier` attribute (Drupal 11)
-and annotation (Drupal 10). Declare `source_type` and `target_type`. Provide:
+`Plugin/AgencyMigrate/Copier` with the `MigrateCopier` attribute.
+Annotation discovery remains for existing copiers; new copiers use the attribute. Declare `source_type` and `target_type`. Provide:
 
 - `propertyMarkings()` for every copied content property
 - `referencePropertyNames()` for integer references to the same source/target
@@ -514,11 +514,9 @@ changes; stored historical default metadata must match. The captured default
 must have been a stored default, and may be older than a later pending revision.
 
 The merge uses a nested transaction and verifies the complete union, current
-selection, and values exposed by an ordinary entity load. On Drupal 10, selecting
-an existing default also refreshes its current dedicated field tables from the
-selected revision. The merge invalidates entity and revision caches after
-failure. It does not reload live source content during replay. Repeated identical
-merges are idempotent; later automatic IDs advance beyond imported IDs.
+selection, and values exposed by an ordinary entity load. The merge invalidates
+entity and revision caches after failure. It does not reload live source content
+during replay. Repeated identical merges are idempotent; later automatic IDs advance beyond imported IDs.
 
 This additive helper does not qualify journal records, change lineage, authorize
 writers or implement nonempty rollback. Existing four-argument journal records
