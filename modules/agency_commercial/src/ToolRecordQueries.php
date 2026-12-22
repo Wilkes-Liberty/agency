@@ -63,7 +63,7 @@ final class ToolRecordQueries {
     ToolSession::validate($scope['seat'], 'opportunity_list', $input);
     $storage = $this->entities->getStorage($this->mapping['opportunity']);
     $id = $storage->getEntityType()->getKey('id');
-    $query = (new OpportunityQueueFilter())->query($storage, $input['queue'] ?? 'all', ($this->clock)(), ($this->stalledDays)());
+    $query = (new OpportunityQueueFilter($this->mapping['stage_entered_field'] ?? 'changed'))->query($storage, $input['queue'] ?? 'all', ($this->clock)(), ($this->stalledDays)());
     $query->accessCheck(FALSE)->condition($id, $input['after'] ?? 0, '>')->sort($id)->range(0, $input['limit'] ?? 20);
     if (isset($this->mapping['tenant_uuid'])) {
       $query->condition('tenant_uuid', $this->mapping['tenant_uuid']);
