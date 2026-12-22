@@ -3,7 +3,12 @@
 `ContactFieldDefinitions::build()` supplies the existing revisioned business
 email, telephone and address fields, their form widgets and the Telephone
 constraint. It registers no entity type and transfers no contact authority.
-The caller must install Address, core Telephone and Telephone Validation.
+Install Address, core Telephone and the separate Telephone Validation module.
+For a fresh Composer host, require `drupal/telephone:^1.0.1` together with
+`drupal/telephone_validation:^2.6`. Telephone 2.0 satisfies the latter
+constraint through Composer replacement without installing the module that
+Commercial Contacts declares. Keep the existing pair until migration to
+the combined provider has been qualified.
 
 `ContactFieldUpgrade` is called by a host's existing update hook with its entity
 type, field provider and current definitions. Missing phone/address fields are
