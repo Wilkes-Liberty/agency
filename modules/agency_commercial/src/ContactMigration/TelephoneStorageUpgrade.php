@@ -112,12 +112,17 @@ final class TelephoneStorageUpgrade {
     if (!$mapping instanceof DefaultTableMapping || !$mapping->allowsSharedTableStorage($current)) {
       throw new UpdateException('Telephone column upgrade requires shared base-field storage.');
     }
-    $keys = array_filter([
-      $entityType->getBaseTable() => $entityType->getKey('id'),
-      $entityType->getDataTable() => $entityType->getKey('id'),
-      $entityType->getRevisionTable() => $entityType->getKey('revision'),
-      $entityType->getRevisionDataTable() => $entityType->getKey('revision'),
-    ], fn($key, $table): bool => is_string($table) && $table !== '' && is_string($key), ARRAY_FILTER_USE_BOTH);
+    $keys = [];
+    foreach ([
+      [$entityType->getBaseTable(), $entityType->getKey('id')],
+      [$entityType->getDataTable(), $entityType->getKey('id')],
+      [$entityType->getRevisionTable(), $entityType->getKey('revision')],
+      [$entityType->getRevisionDataTable(), $entityType->getKey('revision')],
+    ] as [$table, $key]) {
+      if (is_string($table) && $table !== '' && is_string($key)) {
+        $keys[$table] = $key;
+      }
+    }
     $schema = $this->database->schema();
     $tables = [];
     foreach ($mapping->getAllFieldTableNames($fieldName) as $table) {
