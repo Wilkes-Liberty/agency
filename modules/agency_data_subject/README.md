@@ -19,4 +19,3 @@ refused.
 Version 1 covers commercial contacts and their derived-phone ledger. See
 [Data-subject operations](../../docs/DATA_SUBJECT_OPERATIONS.md) for matching,
 redaction values, holds, receipts and what is not covered.
-
