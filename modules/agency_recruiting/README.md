@@ -5,7 +5,7 @@ creates no routes, forms, Views, menu links, host copiers or recruiting
 authority. It does not copy host records and does not authorize staff
 invitation, role provisioning or a Discovery workspace.
 
-Posting close and application review stay later work. Public list and detail
+Posting persistence and application review remain host responsibilities. Public list and detail
 rendering stay with the host. Résumé bytes stay behind File Gate; the
 application row stores a File Gate UUID string only.
 
@@ -15,6 +15,29 @@ data URIs, remote bodies and public URLs, and returns `unavailable` when
 scan or quarantine is not ready. Upload tokens and scan jobs stay on
 File Gate. Career applications remain Slice 2 recruiting records, not
 Slice 3 intake submissions (see [API gap inventory](../../docs/API_MEMBERSHIP_RECRUITING_GAP.md)).
+
+## Closing a posting
+
+`PostingWindow::close()` plans a transition from published to closed for the
+reviewed revision. It keeps the original hiring status and deadline. The
+returned revision identifies the source for a conditional write. The adapter
+must check current coordinator authority, lock and reload the posting, match
+the request to that posting and persist the new revision, retry receipt and
+required evidence in one transaction. A missing plan refuses the change.
+This module does not register a write command or grant that authority.
+
+For a role-bound application, pass the requested `posting_uuid` in the facts
+for `ResumeAccessPolicy::acceptSubmit()`. Supply a current `PostingWindow`
+from authoritative storage and the current server timestamp as the second
+and third arguments. Serialize this check and submission with closure.
+A missing or mismatched posting, closed role, paused or filled role, or
+missing or elapsed deadline refuses submission. Never fall back to a general
+application on lookup failure. Only trusted adapters may construct these
+facts. Determine the application type before lookup and retain the requested
+UUID on failure. Never pass request data directly. For a verified general
+application omit the posting. Its absent reference may be omitted, null or
+the exact empty string produced by casting an empty Drupal field. Whitespace
+and conflicting references are refused. Existing file checks still apply.
 
 ## Record types
 
