@@ -43,3 +43,17 @@ function agency_commercial_contacts_update_10002(): void {
   );
   $upgrade->apply('agency_commercial_contact', 'agency_commercial_contacts', ContactFieldDefinitions::build());
 }
+
+/**
+ * Preserve private Telephone 2 properties without changing prior revisions.
+ */
+function agency_commercial_contacts_update_10003(): void {
+  $schema = \Drupal::database()->schema();
+  $table = 'agency_organization_commerce';
+  $fields = CommerceRevision::schema()['fields'];
+  foreach (['phone_e164', 'phone_e164_present'] as $name) {
+    if (!$schema->fieldExists($table, $name)) {
+      $schema->addField($table, $name, $fields[$name]);
+    }
+  }
+}

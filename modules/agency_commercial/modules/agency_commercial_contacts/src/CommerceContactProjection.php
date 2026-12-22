@@ -61,13 +61,19 @@ final class CommerceContactProjection {
       'langcode' => $langcode ?? $root->language()->getId(),
       'fields' => [],
     ];
-    foreach (ContactFields::propertyTypes() as $name => $properties) {
+    // Preserve the original item shape, including an explicit NULL E.164.
+    $phone = $record->get('phone')->getValue();
+    $telephone2 = array_key_exists('e164', $phone[0] ?? []);
+    foreach (ContactFields::propertyTypes($telephone2) as $name => $properties) {
       if (in_array($name, ['id', 'uuid', 'revision_id', 'owner', 'client_user', 'revision_user', 'merged_into'], TRUE)) {
         continue;
       }
       $items = $record->get($name);
       $revision['fields'][$name] = [];
-      if (!$items->isEmpty()) {
+      if ($items->count() > 1) {
+        throw new \LogicException('commerce_history_invalid');
+      }
+      if ($name === 'phone' ? $phone !== [] : !$items->isEmpty()) {
         $item = [];
         foreach ($properties as $property => $type) {
           $value = $items->first()->get($property)->getValue();
