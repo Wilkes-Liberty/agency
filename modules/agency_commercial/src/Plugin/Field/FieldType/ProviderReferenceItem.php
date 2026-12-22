@@ -12,12 +12,6 @@ use Drupal\Core\TypedData\DataDefinition;
 
 /**
  * Stores independent provider identity without loading or owning its content.
- *
- * @FieldType(
- *   id = "agency_provider_reference",
- *   label = @Translation("Independent provider record identity"),
- *   no_ui = TRUE
- * )
  */
 #[FieldType(
   id: 'agency_provider_reference',

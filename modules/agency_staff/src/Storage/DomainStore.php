@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_staff\Storage;
 
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\agency_staff\Entity\InternalRecord;
 use Drupal\agency_staff\Exception\Refusal;
 use Drupal\agency_staff\ObservationRecorder;

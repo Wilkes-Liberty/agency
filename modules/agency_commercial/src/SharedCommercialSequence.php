@@ -8,7 +8,7 @@ use Drupal\agency_migrate\AuthorityRegister;
 use Drupal\agency_migrate\Exception\MigrateRefusal;
 use Drupal\agency_migrate\HostWriterFenceInterface;
 use Drupal\agency_migrate\SharedIdentityAllocator;
-use Drupal\agency_migrate\TransactionBoundary;
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\Component\Uuid\UuidInterface;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Database\Transaction\TransactionManagerBase;

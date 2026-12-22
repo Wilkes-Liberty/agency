@@ -10,7 +10,7 @@ use Drupal\agency_commercial_contacts\ContactRestorationGuardInterface;
 use Drupal\agency_commercial_contacts\ContactRootRestorer;
 use Drupal\agency_commercial_contacts\SourceClaimGuardInterface;
 use Drupal\agency_commercial_contacts\SourceClaimHistory;
-use Drupal\agency_migrate\TransactionBoundary;
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Database\Transaction\TransactionManagerBase;
 use Drupal\Core\Database\TransactionOutOfOrderException;

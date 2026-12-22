@@ -12,12 +12,6 @@ use Drupal\Core\TypedData\DataDefinition;
 
 /**
  * Identifies either commercial root without loading it or granting access.
- *
- * @FieldType(
- *   id = "agency_commercial_contact_reference",
- *   label = @Translation("Commercial contact identity"),
- *   no_ui = TRUE
- * )
  */
 #[FieldType(
   id: 'agency_commercial_contact_reference',

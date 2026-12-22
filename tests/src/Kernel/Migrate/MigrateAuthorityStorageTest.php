@@ -8,7 +8,7 @@ use Drupal\agency_migrate\AuthorityRegister;
 use Drupal\agency_migrate\Exception\MigrateRefusal;
 use Drupal\agency_migrate\HostWriterFenceInterface;
 use Drupal\agency_migrate\RollbackService;
-use Drupal\agency_migrate\TransactionBoundary;
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\agency_migrate\UnavailableHostWriterFence;
 use Drupal\audit_chain\AuditChainLoggerInterface;
 use Drupal\Core\Database\DatabaseExceptionWrapper;

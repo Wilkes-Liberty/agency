@@ -341,7 +341,7 @@ final class CommercialOperatingRunSchedulerTest extends KernelTestBase {
    * Reads the complete ordered queue for rollback comparison.
    */
   private function rows(): array {
-    return $this->container->get('database')->select('operating_queue', 'r')->fields('r')->orderBy('scheduled_at')->orderBy('id')->execute()->fetchAll((enum_exists(FetchAs::class) ? FetchAs::Associative : \PDO::FETCH_ASSOC));
+    return $this->container->get('database')->select('operating_queue', 'r')->fields('r')->orderBy('scheduled_at')->orderBy('id')->execute()->fetchAll(FetchAs::Associative);
   }
 
   /**
