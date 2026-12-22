@@ -296,6 +296,12 @@ final class ContactFieldUpgrade {
     if ($legacy === $value || !isset($columns['value'], $columns['e164'])) {
       throw new UpdateException('Unreviewed telephone storage definition.');
     }
+    // A rename cannot be undone here, so refuse before DDL if any stored
+    // value could be longer than the Telephone column.
+    $legacyLength = $installed->getColumns()['value']['length'] ?? NULL;
+    if (!is_int($legacyLength) || $legacyLength > ($columns['value']['length'] ?? 0)) {
+      throw new UpdateException('The stored phone column is longer than the Telephone column.');
+    }
     $schema = $this->database->schema();
     $before = [];
     foreach ($tables as $table) {
