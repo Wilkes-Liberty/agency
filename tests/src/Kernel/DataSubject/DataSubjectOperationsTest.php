@@ -436,14 +436,21 @@ final class DataSubjectOperationsTest extends KernelTestBase {
   public function testReceiptsHoldNoPersonalData(): void {
     $operations = $this->operations();
     $request = $operations->request(self::TENANT, 'Person@Example.com', '(202) 555-0143', 'DSAR-0004');
-    $operations->locate($request);
-    $operations->export($request);
-    $operations->erase($request, FALSE);
+    $located = $operations->locate($request);
+    $exported = $operations->export($request);
+    $preview = $operations->erase($request, FALSE);
     $result = $operations->erase($request, TRUE);
-    $rows = $this->database()->select(DataSubjectReceipts::TABLE, 'r')->fields('r')->orderBy('created')->execute()->fetchAll(FetchAs::Associative);
+    // Calls may share a timestamp. Match each receipt to its returned UUID.
+    $expected = [
+      $located['receipt_id'] => ['locate', 'read'],
+      $exported['receipt_id'] => ['export', 'read'],
+      $preview['receipt_id'] => ['erase', 'dry_run'],
+      $result['receipt_id'] => ['erase', 'execute'],
+    ];
+    $rows = $this->database()->select(DataSubjectReceipts::TABLE, 'r')->fields('r')->execute()->fetchAll(FetchAs::Associative);
     $this->assertCount(4, $rows);
-    $this->assertSame(['locate', 'export', 'erase', 'erase'], array_column($rows, 'operation'));
     foreach ($rows as $row) {
+      $this->assertSame($expected[$row['id']] ?? NULL, [$row['operation'], $row['mode']]);
       $this->assertSame(self::TENANT, $row['tenant_uuid']);
       $this->assertSame((int) $this->operator->id(), (int) $row['actor_uid']);
       $this->assertSame('email,phone', $row['identifier_kinds']);
