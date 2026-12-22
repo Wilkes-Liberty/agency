@@ -1,0 +1,30 @@
+agency_data_subject.settings:
+  type: config_object
+  label: 'Agency data-subject operation settings'
+  mapping:
+    legal_holds:
+      type: sequence
+      label: 'Legal holds that block erasure'
+      sequence:
+        type: mapping
+        label: 'Legal hold'
+        mapping:
+          tenant_uuid:
+            type: string
+            label: 'Tenant UUID'
+            constraints:
+              NotBlank: {}
+              Uuid: {}
+          contact_uuid:
+            type: string
+            label: 'Contact UUID, or empty for every contact in the tenant'
+          reference:
+            type: string
+            label: 'Hold reference, such as a matter number. Never personal data.'
+            constraints:
+              NotBlank: {}
+              Length:
+                max: 128
+          expires:
+            type: integer
+            label: 'Expiry as a Unix timestamp, or 0 for no expiry'

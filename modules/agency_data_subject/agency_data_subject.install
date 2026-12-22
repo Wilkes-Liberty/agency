@@ -1,0 +1,17 @@
+<?php
+
+/**
+ * @file
+ * Installs the data-subject receipt table. No personal values are stored.
+ */
+
+use Drupal\agency_data_subject\DataSubjectReceipts;
+
+/**
+ * Implements hook_schema().
+ */
+function agency_data_subject_schema(): array {
+  return [
+    DataSubjectReceipts::TABLE => DataSubjectReceipts::schema(),
+  ];
+}
