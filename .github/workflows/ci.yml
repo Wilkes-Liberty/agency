@@ -248,6 +248,9 @@ jobs:
               "testAdminPagesRequireRestrictedPermissions",
               "testInstallationTenantResolution",
               "testExportsMatchTheReport",
+              "testReviewWorksOutOfTheBox",
+              "testCronSweepDerivesReadablePhones",
+              "testTenantPhoneIndex",
             ];
             // PostgreSQL-only proofs of the transactional path skip here.
             $allowedSkips = [

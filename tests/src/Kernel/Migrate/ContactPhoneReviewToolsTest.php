@@ -7,11 +7,16 @@ namespace Drupal\Tests\agency\Kernel\Migrate;
 use Drupal\agency\Form\InstallationTenantForm;
 use Drupal\agency\Tenant\TenantContextInterface;
 use Drupal\agency_commercial_contacts\ContactEditLinkResolverInterface;
+use Drupal\agency_commercial_contacts\ContactStorageSchema;
 use Drupal\agency_commercial_contacts\PhoneDerivation;
 use Drupal\agency_commercial_contacts\PhoneReviewGrantInterface;
+use Drupal\agency_commercial_contacts\PhoneSweep;
+use Drupal\agency_commercial_contacts\UnreadablePhones;
 use Drupal\agency_contact_phone_review\Controller\PhoneExportController;
+use Drupal\Core\Extension\Requirement\RequirementSeverity;
 use Drupal\Core\Form\FormState;
 use Drupal\Core\Session\UserSession;
+use Drupal\user\Entity\Role;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
@@ -119,7 +124,7 @@ final class ContactPhoneReviewToolsTest extends MigrateKernelTestBase {
     $this->assertInstanceOf(ContactEditLinkResolverInterface::class, $links);
     $this->assertNull($links->editUrl('00000000-0000-4000-8000-000000000001', self::TENANT, new UserSession(['uid' => 1])));
 
-    // Permission alone is not enough: the tenant grant is required.
+    // Records name two tenants, so permission alone grants nothing.
     $account = new UserSession(['uid' => 1]);
     $this->container->get('current_user')->setAccount($account);
     $access = $this->container->get('access_manager');
@@ -154,6 +159,118 @@ final class ContactPhoneReviewToolsTest extends MigrateKernelTestBase {
       ],
       'count' => 2,
     ], $json);
+  }
+
+  /**
+   * The default grant and the status count work for the installation tenant.
+   */
+  public function testReviewWorksOutOfTheBox(): void {
+    $requirements = fn(): array => agency_commercial_contacts_phone_requirements()->runtime()['agency_commercial_contacts_phones'];
+    $this->container->get('module_handler')->loadInclude('agency_commercial_contacts', 'module');
+
+    $row = $requirements();
+    $this->assertSame('No contacts yet', (string) $row['value']);
+    $this->assertSame(RequirementSeverity::OK, $row['severity']);
+
+    $this->contact(1, self::TENANT, 'ask reception');
+    $this->contact(2, self::TENANT, '(202) 555-0143');
+    $this->contact(3, self::TENANT, '+1 202 555 0100', '+12025550100');
+
+    // A permission holder gets the installation tenant with no host code.
+    $reviewer = new UserSession(['uid' => 7, 'roles' => ['authenticated', 'reviewer']]);
+    Role::create(['id' => 'reviewer', 'label' => 'Reviewer', 'permissions' => ['review agency contact phones']])->save();
+    $this->container->get('current_user')->setAccount($reviewer);
+    $this->assertSame(self::TENANT, UnreadablePhones::tenant());
+    $this->assertTrue($this->container->get('access_manager')->checkNamedRoute('agency_contact_phone_review.report', [], $reviewer));
+    $this->container->get('current_user')->setAccount(new UserSession(['uid' => 8, 'roles' => ['authenticated']]));
+    $this->assertNull(UnreadablePhones::tenant());
+
+    // Counts only, with derivable phones apart from unreadable ones.
+    $row = $requirements();
+    $this->assertSame('1 phone number needs review', (string) $row['value']);
+    $this->assertSame(RequirementSeverity::Warning, $row['severity']);
+    $description = (string) $row['description']['#markup'];
+    $this->assertStringContainsString('1 more stored number can be read', $description);
+    $this->assertStringContainsString('drush agency:contact-phones:derive', $description);
+    $this->assertStringNotContainsString('ask reception', $description);
+    $this->assertStringNotContainsString('00000000-0000-4000-8000', $description);
+
+    // An ambiguous installation denies review and says why.
+    $this->contact(4, self::OTHER, 'other tenant');
+    $this->container->get('current_user')->setAccount($reviewer);
+    $this->assertNull(UnreadablePhones::tenant());
+    $row = $requirements();
+    $this->assertSame('Installation tenant not set', (string) $row['value']);
+    $this->assertStringContainsString('/admin/config/system/agency-tenant', (string) $row['description']);
+    $this->config('agency.settings')->set('installation_tenant', self::OTHER)->save();
+    $this->assertSame(self::OTHER, UnreadablePhones::tenant());
+    $this->assertSame('1 phone number needs review', (string) $requirements()['value']);
+  }
+
+  /**
+   * Cron derives readable numbers in batches and then stays idle.
+   */
+  public function testCronSweepDerivesReadablePhones(): void {
+    $this->contact(1, self::TENANT, 'ask reception');
+    $this->contact(2, self::TENANT, '(202) 555-0143');
+    $sweep = $this->container->get('agency_commercial_contacts.phone_sweep');
+    $this->assertTrue($sweep->schedule());
+    $this->assertFalse($sweep->schedule(), 'A queued sweep is not queued twice.');
+    $this->runQueue();
+    $database = $this->container->get('database');
+    $stored = $database->select('agency_commercial_contact', 'c')->fields('c', ['id', 'phone__e164'])->orderBy('id')->execute()->fetchAllKeyed();
+    $this->assertSame([1 => NULL, 2 => '+12025550143'], $stored);
+    $this->assertSame([2 => '+12025550143'], PhoneDerivation::derived($database, 2));
+    $this->assertSame(['unreadable' => 1, 'derivable' => 0], $this->container->get('agency_commercial_contacts.phone_review')->counts(self::TENANT));
+
+    // Only the unreadable phone is left, so the next cron does nothing.
+    $this->assertFalse($sweep->schedule());
+    $this->contact(3, self::TENANT, '202.555.0100');
+    $this->assertTrue($sweep->schedule());
+    $this->runQueue();
+    $this->assertSame('+12025550100', $database->select('agency_commercial_contact', 'c')->fields('c', ['phone__e164'])->condition('id', 3)->execute()->fetchField());
+  }
+
+  /**
+   * Contacts are indexed by tenant and phone, on install and on update.
+   */
+  public function testTenantPhoneIndex(): void {
+    $schema = $this->container->get('database')->schema();
+    $this->assertTrue($schema->indexExists('agency_commercial_contact', ContactStorageSchema::PHONE_INDEX));
+
+    // A site installed before the index: drop it and the stored schema data.
+    $schema->dropIndex('agency_commercial_contact', ContactStorageSchema::PHONE_INDEX);
+    $store = $this->container->get('keyvalue')->get('entity.storage_schema.sql');
+    $data = $store->get('agency_commercial_contact.entity_schema_data');
+    unset($data['agency_commercial_contact']['indexes'][ContactStorageSchema::PHONE_INDEX]);
+    $store->set('agency_commercial_contact.entity_schema_data', $data);
+    $repository = $this->container->get('entity.last_installed_schema.repository');
+    $installed = $repository->getLastInstalledDefinition('agency_commercial_contact');
+    $handlers = $installed->getHandlerClasses();
+    unset($handlers['storage_schema']);
+    $installed->set('handlers', $handlers);
+    $repository->setLastInstalledDefinition($installed);
+    $this->container->get('entity_type.manager')->clearCachedDefinitions();
+
+    $this->container->get('module_handler')->loadInclude('agency_commercial_contacts', 'install');
+    $this->assertSame('Contacts are indexed by tenant and normalized phone.', agency_commercial_contacts_update_11001());
+    $this->assertTrue($schema->indexExists('agency_commercial_contact', ContactStorageSchema::PHONE_INDEX));
+    $this->assertArrayNotHasKey('agency_commercial_contact', $this->container->get('entity.definition_update_manager')->getChangeList());
+    $this->assertSame('Contacts are indexed by tenant and normalized phone.', agency_commercial_contacts_update_11001());
+  }
+
+  /**
+   * Processes the derivation queue until it is empty.
+   */
+  private function runQueue(): void {
+    $queue = $this->container->get('queue')->get(PhoneSweep::QUEUE);
+    $worker = $this->container->get('plugin.manager.queue_worker')->createInstance(PhoneSweep::QUEUE);
+    $passes = 0;
+    while (is_object($item = $queue->claimItem())) {
+      $worker->processItem($item->data);
+      $queue->deleteItem($item);
+      $this->assertLessThan(20, ++$passes);
+    }
   }
 
   /**

@@ -28,3 +28,15 @@ services:
       - { name: agency.tenant_source }
   agency_commercial_contacts.contact_edit_link:
     class: Drupal\agency_commercial_contacts\NoContactEditLinks
+  agency_commercial_contacts.phone_review_grant:
+    class: Drupal\agency_commercial_contacts\TenantPhoneReviewGrant
+    arguments: ['@agency.tenant_context']
+  agency_commercial_contacts.phone_review:
+    class: Drupal\agency_commercial_contacts\PhoneReview
+    arguments: ['@database', '@agency_commercial.phone_normalizer']
+  agency_commercial_contacts.phone_derivation:
+    class: Drupal\agency_commercial_contacts\PhoneDerivation
+    arguments: ['@database', '@datetime.time']
+  agency_commercial_contacts.phone_sweep:
+    class: Drupal\agency_commercial_contacts\PhoneSweep
+    arguments: ['@queue', '@state', '@agency_commercial_contacts.phone_review', '@agency_commercial_contacts.phone_derivation']

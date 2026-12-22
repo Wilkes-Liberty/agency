@@ -86,5 +86,14 @@ function agency_commercial_contacts_phone_requirements(): PhoneRequirements {
       \Drupal::service('keyvalue'),
     ),
     \Drupal::moduleHandler(),
+    \Drupal::service('agency.tenant_context'),
+    \Drupal::service('agency_commercial_contacts.phone_review'),
   );
+}
+
+/**
+ * Implements hook_cron().
+ */
+function agency_commercial_contacts_cron(): void {
+  \Drupal::service('agency_commercial_contacts.phone_sweep')->schedule();
 }
