@@ -44,7 +44,7 @@ From the module checkout, with PHPUnit and a YAML parser available:
 phpunit tests/src/Unit/TenantStringGuardTest.php
 ```
 
-GitHub CI runs this as a dedicated PHP 8.2 job and again on every
+GitHub CI runs this as a dedicated PHP 8.3 job and again on every
 supported-core lane. Drupal.org PHPUnit uses the `agency` group, which
 includes the same test. A collected test is not proof of execution: read
 the job result and confirm `testSeededFixtureFails` and
