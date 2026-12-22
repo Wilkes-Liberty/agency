@@ -20,7 +20,7 @@ and revision field tables. The additive update leaves existing opportunity rows,
 revision selection and unrelated values unchanged; it assigns no contacts to
 historical records. Repeating the update preserves existing links. Fresh install,
 populated upgrade and revision behavior pass the installed-module checks on
-Drupal 10.6/PostgreSQL and Drupal 11.4/PostgreSQL and MySQL.
+Drupal 11.4 and 11.5 with PostgreSQL and MySQL.
 
 This field transfers no source data or authority. Existing `organization_uuid`
 remains a distinct relationship; it is not inferred from display text or the

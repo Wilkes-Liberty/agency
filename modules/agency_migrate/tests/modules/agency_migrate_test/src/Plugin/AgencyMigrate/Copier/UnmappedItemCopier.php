@@ -16,13 +16,6 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
 
 /**
  * Synthetic copier that omits a required marking.
- *
- * @\Drupal\agency_migrate\Annotation\MigrateCopier(
- *   id = "synthetic_item_unmapped",
- *   label = @Translation("Synthetic item with unmapped marking"),
- *   source_type = "agency_migrate_legacy_item",
- *   target_type = "agency_migrate_agency_item"
- * )
  */
 #[MigrateCopier(
   id: 'synthetic_item_unmapped',

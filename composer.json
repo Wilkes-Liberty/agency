@@ -39,5 +39,17 @@
         "drupal/core": "^11.4",
         "drupal/audit_chain": "^1.10",
         "drupal/field_guard": "^1.3.12"
+    },
+    "suggest": {
+        "drupal/address": "^2.0: required by agency_commercial_contacts for contact postal addresses.",
+        "drupal/telephone": "^2.0: required by agency_commercial_contacts for contact phone fields.",
+        "giggsey/libphonenumber-for-php": "^9: checks and normalizes contact phone input in agency_commercial. Installed with drupal/telephone 2.",
+        "drupal/webform": "^6.3: source submissions for agency_commercial inquiry drafts.",
+        "drupal/consumers": "^1.24: required by agency_host.",
+        "drupal/externalauth": "^2.0.15: required by agency_host. 2.0.15 is the reviewed identity writer.",
+        "drupal/openid_connect": "^3.0@alpha: required by agency_host. 3.0.0-alpha11 is the reviewed identity writer.",
+        "drupal/simple_oauth": "^6.1: required by agency_host.",
+        "firebase/php-jwt": "^6 || ^7: participant token validation in agency_host.",
+        "drupal/smtp": "^1.4: optional private SMTP delivery for agency_host invitations."
     }
 }

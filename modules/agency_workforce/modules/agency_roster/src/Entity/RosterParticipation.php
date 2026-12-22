@@ -16,26 +16,6 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
  * Every transition appends a revision. A revision records the state, the
  * acting coordinator, the reason and the date the transition took effect.
  * There is no roster container; the roster is a read over active rows.
- *
- * Drupal 10 uses the annotation; Drupal 11 uses the attribute below.
- *
- * @\Drupal\Core\Entity\Annotation\ContentEntityType(
- *   id = "agency_roster_participation",
- *   label = @Translation("Roster participation"),
- *   handlers = {
- *     "access" = "Drupal\agency_roster\Access\DenyAccess",
- *     "storage" = "Drupal\agency_roster\Storage\ParticipationStorage"
- *   },
- *   base_table = "agency_roster_participation",
- *   revision_table = "agency_roster_participation_revision",
- *   entity_keys = {"id" = "id", "uuid" = "uuid", "revision" = "revision_id"},
- *   revision_metadata_keys = {
- *     "revision_created" = "revision_created",
- *     "revision_user" = "revision_user",
- *     "revision_log_message" = "revision_log_message"
- *   },
- *   internal = TRUE
- * )
  */
 #[ContentEntityType(
   id: 'agency_roster_participation',

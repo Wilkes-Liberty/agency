@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Drupal\Tests\agency\Qualification;
 
 use Drupal\agency_staff\RetentionRemoval;
-use Drupal\agency_staff\Storage\TransactionBoundary;
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Tests\agency\Kernel\RetentionRemovalTest;
 use PHPUnit\Framework\Attributes\Group;

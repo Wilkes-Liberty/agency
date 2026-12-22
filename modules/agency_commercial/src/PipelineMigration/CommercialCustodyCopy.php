@@ -7,7 +7,7 @@ namespace Drupal\agency_commercial\PipelineMigration;
 use Drupal\agency\Storage\TransactionScope;
 use Drupal\agency_commercial\Exception\CommercialRefusal;
 use Drupal\agency_commercial\CommercialCustodySchema;
-use Drupal\agency_migrate\TransactionBoundary;
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Database\Transaction\TransactionManagerBase;
 

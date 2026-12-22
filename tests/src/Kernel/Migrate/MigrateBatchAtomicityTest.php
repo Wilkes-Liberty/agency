@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Drupal\Tests\agency\Kernel\Migrate;
 
 use Drupal\agency_migrate\Exception\MigrateRefusal;
-use Drupal\agency_migrate\TransactionBoundary;
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\Core\Database\Transaction\TransactionManagerBase;
 use Drupal\Tests\agency\Fixtures\MigrateBatchSqlFault;
 use PHPUnit\Framework\Attributes\DataProvider;

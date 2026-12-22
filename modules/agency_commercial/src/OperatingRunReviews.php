@@ -53,7 +53,7 @@ final class OperatingRunReviews {
     return $this->database->select($this->table, 'r')->fields('r', [
       'id', 'routine', 'seat', 'scheduled_at', 'status', 'attempts',
       'failure_code', 'review_status', 'changed', 'finished_at', 'reviewed_at', 'lease_until',
-    ])->orderBy('scheduled_at', 'DESC')->orderBy('id', 'DESC')->range(0, 100)->execute()->fetchAll((enum_exists(FetchAs::class) ? FetchAs::Associative : \PDO::FETCH_ASSOC));
+    ])->orderBy('scheduled_at', 'DESC')->orderBy('id', 'DESC')->range(0, 100)->execute()->fetchAll(FetchAs::Associative);
   }
 
   /**

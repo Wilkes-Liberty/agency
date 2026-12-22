@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_expense;
 
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\agency_expense\Authority\ExpenseAssignmentAuthorityInterface;
 use Drupal\agency_expense\Entity\Expense;
 use Drupal\agency_expense\Exception\ExpenseRefusal;
@@ -74,7 +75,6 @@ final class ExpenseLifecycle {
     private readonly ExpenseOutbox $outbox,
     private readonly ReimbursementObligations $obligations,
     private readonly TimeInterface $time,
-    private readonly TransactionCommitter $committer,
     private readonly ExpenseAssignmentAuthorityInterface $authority,
   ) {}
 
@@ -202,7 +202,7 @@ final class ExpenseLifecycle {
       }
       $replay = $this->storedReceipt($intent, $hash);
       if ($replay !== NULL) {
-        $this->committer->commit($transaction);
+        TransactionBoundary::commit($transaction);
         unset($transaction);
         return ['outcome' => 'committed', 'receipt' => $replay];
       }
@@ -233,7 +233,7 @@ final class ExpenseLifecycle {
         $receipt['obligation_id'] = $this->obligations->open($expense);
       }
       $this->storeReceipt($intent, $hash, $receipt);
-      $this->committer->commit($transaction);
+      TransactionBoundary::commit($transaction);
       unset($transaction);
       return ['outcome' => 'committed', 'receipt' => $receipt];
     }
