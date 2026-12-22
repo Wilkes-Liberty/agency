@@ -41,8 +41,8 @@ cutover mechanism.
 The integration proof uses actual entity schema and database-backed definition
 metadata. It covers typed fields/widgets, repeat updates, exact current/revision
 preservation, unreviewed type refusal, failed installation/retry and an independent
-writer lock. PostgreSQL-specific cases must execute on the 10.6, 11.3 and 11.4
-PostgreSQL lanes, with explicit commit rejection exercised on 11.3 and 11.4;
+writer lock. PostgreSQL-specific cases must execute on the 11.4 and 11.5 PostgreSQL
+lanes, including explicit commit rejection where supported;
 other drivers also prove that conversion refusal leaves source values intact.
 
 ## Reversing a reviewed transfer

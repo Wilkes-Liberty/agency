@@ -52,7 +52,7 @@ final class CommerceContactProjection {
   }
 
   /**
-   * Uses the saved root VID and preserves exact typed private item lists.
+   * Projects a new private revision using the installed phone storage layout.
    */
   public static function revision(Organization $root, CommercialContact $record, ?string $langcode = NULL): array {
     $revision = [
@@ -61,9 +61,17 @@ final class CommerceContactProjection {
       'langcode' => $langcode ?? $root->language()->getId(),
       'fields' => [],
     ];
-    // Preserve the original item shape, including an explicit NULL E.164.
     $phone = $record->get('phone')->getValue();
-    $telephone2 = array_key_exists('e164', $phone[0] ?? []);
+    // Reversal uses the installed layout, even for scalar inputs. Project
+    // the nullable property without materializing it on the guarded record.
+    $columns = $record->get('phone')->getFieldDefinition()->getFieldStorageDefinition()->getColumns();
+    $telephone2 = isset($columns['e164']);
+    if (!$telephone2 && array_key_exists('e164', $phone[0] ?? [])) {
+      throw new \LogicException('commerce_history_invalid');
+    }
+    if (!isset($phone[0]['value']) && !isset($phone[0]['e164'])) {
+      $phone = [];
+    }
     foreach (ContactFields::propertyTypes($telephone2) as $name => $properties) {
       if (in_array($name, ['id', 'uuid', 'revision_id', 'owner', 'client_user', 'revision_user', 'merged_into'], TRUE)) {
         continue;
@@ -76,7 +84,7 @@ final class CommerceContactProjection {
       if ($name === 'phone' ? $phone !== [] : !$items->isEmpty()) {
         $item = [];
         foreach ($properties as $property => $type) {
-          $value = $items->first()->get($property)->getValue();
+          $value = $name === 'phone' ? ($phone[0][$property] ?? NULL) : $items->first()->get($property)->getValue();
           $item[$property] = $value === NULL ? NULL : match ($type) {
             'integer', 'timestamp' => (int) $value,
             'boolean' => (bool) $value,
