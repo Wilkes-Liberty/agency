@@ -96,5 +96,5 @@ function agency_commercial_contacts_update_10005(): void {
  * be read are listed on the contact phone report.
  */
 function agency_commercial_contacts_update_10006(array &$sandbox): ?string {
-  return (new PhoneDerivation(\Drupal::database(), \Drupal::time()))->backfill($sandbox);
+  return (new PhoneDerivation(\Drupal::database(), \Drupal::time(), \Drupal::state()))->backfill($sandbox);
 }

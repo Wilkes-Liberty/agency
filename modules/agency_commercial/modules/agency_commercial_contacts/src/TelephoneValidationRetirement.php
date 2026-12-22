@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\agency_commercial_contacts;
 
 use Drupal\Core\Config\ConfigFactoryInterface;
+use Drupal\Core\Config\ConfigManagerInterface;
 use Drupal\Core\Extension\Dependency;
 use Drupal\Core\Extension\ModuleExtensionList;
 use Drupal\Core\KeyValueStore\KeyValueFactoryInterface;
@@ -20,10 +21,10 @@ use Drupal\Core\Utility\UpdateException;
  * its code. Neither Telephone 2 nor core removes the entry.
  *
  * The entry is removed only when every guard holds: the code is absent,
- * Telephone 2 is installed, no installed module still depends on the old
- * module, and Telephone's settings migration has run. That migration runs
- * first if it is still pending. Otherwise nothing changes and the reason is
- * returned.
+ * Telephone 2 is installed, no installed module or configuration still
+ * depends on the old module, and Telephone's settings migration has run. That
+ * migration runs first if it is still pending. Otherwise nothing changes and
+ * the reason is returned.
  */
 final class TelephoneValidationRetirement {
 
@@ -55,7 +56,12 @@ final class TelephoneValidationRetirement {
     private readonly ModuleExtensionList $modules,
     private readonly UpdateHookRegistry $updates,
     private readonly KeyValueFactoryInterface $keyValue,
-  ) {}
+    private ?ConfigManagerInterface $configManager = NULL,
+  ) {
+    // Callers written before the configuration check was added still work.
+    // @phpstan-ignore globalDrupalDependencyInjection.useDependencyInjection
+    $this->configManager ??= \Drupal::service('config.manager');
+  }
 
   /**
    * A completed or unavailable post-update cannot repair a missing module.
@@ -98,7 +104,42 @@ final class TelephoneValidationRetirement {
       sort($dependents);
       return sprintf('Installed modules still require Telephone Validation: %s.', implode(', ', $dependents));
     }
+    $configs = $this->configDependents(TRUE);
+    if ($configs !== []) {
+      return sprintf('Configuration still depends on Telephone Validation: %s. Remove that dependency, then run the updates again.', implode(', ', $configs));
+    }
     return NULL;
+  }
+
+  /**
+   * Lists configuration entities that depend on the old module directly.
+   *
+   * Configuration that depends on it only through another entity is resolved
+   * with that entity.
+   *
+   * @param bool $beforeMigration
+   *   TRUE to leave out telephone fields whose validation settings Telephone's
+   *   migration moves; they stop depending on the module once it runs.
+   *
+   * @return string[]
+   *   Sorted configuration names.
+   */
+  private function configDependents(bool $beforeMigration): array {
+    $names = [];
+    foreach ($this->configManager->findConfigEntityDependencies('module', [self::MODULE]) as $name => $dependency) {
+      if (!in_array(self::MODULE, $dependency->getDependencies('module'), TRUE)) {
+        continue;
+      }
+      if ($beforeMigration && str_starts_with($name, 'field.field.')) {
+        $field = $this->configFactory->get($name);
+        if ($field->get('field_type') === 'telephone' && $field->get('third_party_settings.' . self::MODULE) !== NULL) {
+          continue;
+        }
+      }
+      $names[] = $name;
+    }
+    sort($names);
+    return $names;
   }
 
   /**
@@ -129,6 +170,10 @@ final class TelephoneValidationRetirement {
     }
     $this->migrateSettings();
     $this->verifySettings($expected);
+    $remaining = $this->configDependents(FALSE);
+    if ($remaining !== []) {
+      throw new UpdateException(sprintf('Telephone Validation entry kept. Configuration still depends on Telephone Validation after the settings migration: %s.', implode(', ', $remaining)));
+    }
     $this->configFactory->getEditable('core.extension')->clear('module.' . self::MODULE)->save();
     $this->updates->deleteInstalledVersion(self::MODULE);
     $store->delete($key);

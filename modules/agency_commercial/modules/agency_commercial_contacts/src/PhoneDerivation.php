@@ -9,6 +9,7 @@ use Drupal\agency_commercial\ContactMigration\PhoneRegion;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Database\Query\SelectInterface;
+use Drupal\Core\State\StateInterface;
 
 /**
  * Derives E.164 numbers for current contact rows kept as received.
@@ -34,10 +35,39 @@ final class PhoneDerivation {
 
   private const REVISION = 'agency_commercial_contact_revision';
 
+  /**
+   * State key listing contacts whose base and revision rows disagree.
+   */
+  public const MISMATCHES = 'agency_commercial_contacts.phone_derivation_mismatches';
+
+  /**
+   * Most contact IDs kept in the mismatch list; the count is always exact.
+   */
+  public const MISMATCH_LIMIT = 1000;
+
   public function __construct(
     private readonly Connection $database,
     private readonly TimeInterface $time,
-  ) {}
+    private ?StateInterface $state = NULL,
+  ) {
+    // Host update hooks written before the mismatch list was added still work.
+    // @phpstan-ignore globalDrupalDependencyInjection.useDependencyInjection
+    $this->state ??= \Drupal::state();
+  }
+
+  /**
+   * Returns contacts the last backfill skipped because their rows disagree.
+   *
+   * @return array{count: int, ids: int[]}
+   *   The exact number skipped and up to MISMATCH_LIMIT contact IDs.
+   */
+  public static function mismatches(StateInterface $state): array {
+    $recorded = $state->get(self::MISMATCHES);
+    if (!is_array($recorded) || !is_int($recorded['count'] ?? NULL) || !is_array($recorded['ids'] ?? NULL)) {
+      return ['count' => 0, 'ids' => []];
+    }
+    return ['count' => $recorded['count'], 'ids' => array_values(array_map('intval', $recorded['ids']))];
+  }
 
   /**
    * Returns the ledger table definition.
@@ -75,11 +105,18 @@ final class PhoneDerivation {
       $sandbox['unreadable'] = 0;
       $sandbox['total'] = (int) $this->pending(0)->countQuery()->execute()->fetchField();
       $sandbox['seen'] = 0;
+      $sandbox['mismatched'] = 0;
+      $sandbox['mismatched_ids'] = [];
+      $this->state->delete(self::MISMATCHES);
     }
     $rows = $this->pending((int) $sandbox['last'])->range(0, self::BATCH_SIZE)->execute()->fetchAll();
     if ($rows === []) {
       $sandbox['#finished'] = 1;
-      return sprintf('Derived E.164 numbers for %d contacts. %d stored phones could not be read and are listed on the contact phone report.', $sandbox['derived'], $sandbox['unreadable']);
+      $summary = sprintf('Derived E.164 numbers for %d contacts. %d stored phones could not be read and are listed on the contact phone report.', $sandbox['derived'], $sandbox['unreadable']);
+      if ($sandbox['mismatched'] > 0) {
+        $summary .= sprintf(' %d contacts were skipped because their current and revision phone rows disagree; they are listed on the contact phone report.', $sandbox['mismatched']);
+      }
+      return $summary;
     }
     $region = PhoneRegion::resolve();
     foreach ($rows as $row) {
@@ -100,23 +137,18 @@ final class PhoneDerivation {
         $revision = $this->database->update(self::REVISION)->fields(['phone__e164' => $e164])
           ->condition('revision_id', $row->revision_id)
           ->condition('phone__value', $row->phone__value)->isNull('phone__e164')->execute();
-        if ($base === 0 && $revision === 0) {
-          // A native write changed the contact after it was read; it wins.
+        $written = $base === 1 && $revision === 1;
+        if ($written) {
+          $this->database->insert(self::TABLE)->fields([
+            'revision_id' => $row->revision_id,
+            'id' => $row->id,
+            'e164' => $e164,
+            'derived' => $this->time->getRequestTime(),
+          ])->execute();
+        }
+        else {
           $transaction->rollBack();
-          unset($transaction);
-          $sandbox['last'] = (int) $row->id;
-          $sandbox['seen']++;
-          continue;
         }
-        if ($base !== 1 || $revision !== 1) {
-          throw new \RuntimeException('Contact base and revision phone rows disagree; run the update again.');
-        }
-        $this->database->insert(self::TABLE)->fields([
-          'revision_id' => $row->revision_id,
-          'id' => $row->id,
-          'e164' => $e164,
-          'derived' => $this->time->getRequestTime(),
-        ])->execute();
       }
       catch (\Throwable $error) {
         $transaction->rollBack();
@@ -125,10 +157,31 @@ final class PhoneDerivation {
       unset($transaction);
       $sandbox['last'] = (int) $row->id;
       $sandbox['seen']++;
-      $sandbox['derived']++;
+      if ($written) {
+        $sandbox['derived']++;
+      }
+      elseif ($base !== 0 || $revision !== 0) {
+        // The current row and its revision row hold different phones, so
+        // neither can be filled safely. Record the contact for review and
+        // continue; a rerun would meet the same rows again.
+        $this->recordMismatch($sandbox, (int) $row->id);
+      }
+      // When neither row matched, a native write changed the contact after it
+      // was read; it wins.
     }
     $sandbox['#finished'] = $sandbox['total'] > 0 ? min(0.99, $sandbox['seen'] / $sandbox['total']) : 0.99;
     return NULL;
+  }
+
+  /**
+   * Adds one skipped contact to the list the review report reads.
+   */
+  private function recordMismatch(array &$sandbox, int $id): void {
+    $sandbox['mismatched']++;
+    if (count($sandbox['mismatched_ids']) < self::MISMATCH_LIMIT) {
+      $sandbox['mismatched_ids'][] = $id;
+    }
+    $this->state->set(self::MISMATCHES, ['count' => $sandbox['mismatched'], 'ids' => $sandbox['mismatched_ids']]);
   }
 
   /**
