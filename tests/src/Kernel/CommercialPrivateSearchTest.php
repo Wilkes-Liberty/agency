@@ -60,6 +60,22 @@ final class CommercialPrivateSearchTest extends KernelTestBase {
   }
 
   /**
+   * Excludes undeclared matching fields and types even on unfiltered reads.
+   */
+  public function testPrivateCandidateAllowlist(): void {
+    $record = EntityTest::create(['name' => 'Visible']);
+    $record->save();
+    $candidate = $this->candidate((int) $record->id(), 'Visible');
+    $unmapped = new PrivateRecordSearch(['other'], static fn() => TRUE, static fn() => [$candidate], static fn() => [
+      'entity_type' => 'entity_test',
+      'id' => (string) $record->id(),
+    ] + $candidate['indexed']);
+    self::assertSame([], $unmapped->search('')['hits']);
+    $candidate['indexed']['notes'] = 'Private';
+    self::assertSame([], $this->search(static fn() => [$candidate])->search('Private')['hits']);
+  }
+
+  /**
    * Pagination counts authorized distinct hits after denied candidates.
    */
   public function testPrivatePaginationAndDuplicateHits(): void {
