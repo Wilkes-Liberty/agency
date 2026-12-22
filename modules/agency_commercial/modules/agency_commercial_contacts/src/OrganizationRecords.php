@@ -254,8 +254,10 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
       $commerce->set('phone', $prior->getValue());
       return;
     }
-    // Only the Organization is saved. Run Telephone's normal field lifecycle
-    // here so the guard and evidence callbacks see the exact derived value.
+    // Only the Organization is saved. Run the contact phone item's save
+    // lifecycle here so the guard and evidence callbacks see the exact derived
+    // value. It stores E.164 through PhoneNormalizer, or NULL when the number
+    // cannot be read.
     $phone->preSave();
   }
 

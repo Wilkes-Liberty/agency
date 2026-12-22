@@ -4,8 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_contact_phone_review\Form;
 
-use Drupal\agency_commercial\ContactMigration\PhoneRegion;
-use Drupal\Core\Entity\EntityFieldManagerInterface;
+use Drupal\agency_commercial\ContactMigration\PhoneNormalizer;
 use Drupal\Core\Form\ConfigFormBase;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Form\RedundantEditableConfigNamesTrait;
@@ -25,9 +24,9 @@ final class PhoneSettingsForm extends ConfigFormBase {
   protected CountryManagerInterface $countries;
 
   /**
-   * Clears field definitions after the region changes.
+   * Resolves the phone region the empty option stands for.
    */
-  protected EntityFieldManagerInterface $fields;
+  protected PhoneNormalizer $phones;
 
   /**
    * {@inheritdoc}
@@ -35,7 +34,7 @@ final class PhoneSettingsForm extends ConfigFormBase {
   public static function create(ContainerInterface $container): static {
     $form = parent::create($container);
     $form->countries = $container->get('country_manager');
-    $form->fields = $container->get('entity_field.manager');
+    $form->phones = $container->get(PhoneNormalizer::SERVICE);
     return $form;
   }
 
@@ -50,33 +49,27 @@ final class PhoneSettingsForm extends ConfigFormBase {
    * {@inheritdoc}
    */
   public function buildForm(array $form, FormStateInterface $form_state): array {
-    $site = $this->config('system.date')->get('country.default');
-    $fallback = is_string($site) && $site !== '' ? $site : PhoneRegion::FALLBACK;
+    // Only regions with a telephone calling code can read a number, so the
+    // list leaves out places such as Antarctica.
+    $options = array_intersect_key($this->countries->getList(), array_flip(PhoneNormalizer::regions()));
     $form['default_region'] = [
       '#type' => 'select',
       '#title' => $this->t('Region for numbers typed without a country code'),
-      '#options' => $this->countries->getList(),
-      '#empty_option' => $this->t('Site default country (@region)', ['@region' => $fallback]),
+      '#options' => $options,
+      '#empty_option' => $this->t('Site default country (@region)', [
+        '@region' => $this->phones->siteRegion() ?? PhoneNormalizer::FALLBACK,
+      ]),
       '#empty_value' => '',
       '#config_target' => 'agency_commercial.phone:default_region',
-      '#description' => $this->t('A number such as (202) 555-0143 is read in this region. When the site has no default country, the United States is used.'),
+      '#description' => $this->t('A number such as (202) 555-0143 is read in this region. When the site has no default country, or its country has no telephone calling code, the United States is used. A change applies to the next save.'),
     ];
     $form['validate_changed_input'] = [
       '#type' => 'checkbox',
       '#title' => $this->t('Refuse new or changed phone input that cannot be read as a phone number'),
       '#config_target' => 'agency_commercial.phone:validate_changed_input',
-      '#description' => $this->t('Common formats are accepted and kept as typed. Values kept from a source system are never checked, and an edit that leaves the phone unchanged is never refused.'),
+      '#description' => $this->t('Common formats are accepted and kept as typed. Values kept from a source system are never checked, and an edit that leaves the phone unchanged is never refused. A number that cannot be read is stored without a normalized form either way.'),
     ];
     return parent::buildForm($form, $form_state);
-  }
-
-  /**
-   * {@inheritdoc}
-   */
-  public function submitForm(array &$form, FormStateInterface $form_state): void {
-    parent::submitForm($form, $form_state);
-    // The region is a field setting, so cached field definitions must reload.
-    $this->fields->clearCachedFieldDefinitions();
   }
 
 }
