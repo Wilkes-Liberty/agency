@@ -89,7 +89,8 @@ final class ContactPhoneMaintenanceTest extends MigrateKernelTestBase {
     $this->assertSame([2], array_map('intval', UnreadablePhones::query($database, $tenant)->execute()->fetchCol()));
     $this->assertSame([], UnreadablePhones::query($database, '10000000-0000-4000-8000-000000000002')->execute()->fetchCol());
     $this->container->get('current_user')->setAccount(new UserSession(['uid' => 1]));
-    $this->assertSame([], $this->requirements()->runtime());
+    $denied = $this->requirements()->runtime();
+    $this->assertSame([], $denied);
     $grant = $this->createStub(PhoneReviewGrantInterface::class);
     $grant->method('tenant')->willReturn($tenant);
     $this->container->set('agency_commercial_contacts.phone_review_grant', $grant);
