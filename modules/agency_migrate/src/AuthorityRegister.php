@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_migrate;
 
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\agency_migrate\Exception\MigrateRefusal;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Database\Connection;

@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Drupal\agency_host\Delivery;
 
+use Drupal\agency\Storage\TransactionScope;
 use Drupal\agency_staff\Exception\Refusal;
-use Drupal\agency_host\TransactionSupport;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Database\StatementInterface;
@@ -162,7 +162,7 @@ final class DeliveryLedger {
         'request_id' => $id,
         'after_state' => $state,
       ]);
-      TransactionSupport::commit($transaction);
+      TransactionScope::commit($transaction);
     }
     catch (\Throwable $error) {
       $transaction?->rollBack();
@@ -171,10 +171,10 @@ final class DeliveryLedger {
   }
 
   /**
-   * Returns associative rows on Drupal 10 PDO modes and Drupal 11 FetchAs.
+   * Returns associative rows.
    */
   private function fetchAssociative(StatementInterface $statement): array {
-    return $statement->fetchAll(class_exists(FetchAs::class) ? FetchAs::Associative : \PDO::FETCH_ASSOC);
+    return $statement->fetchAll(FetchAs::Associative);
   }
 
 }

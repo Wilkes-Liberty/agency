@@ -7,7 +7,7 @@ namespace Drupal\Tests\agency\Kernel;
 use Drupal\audit_chain\AuditChainLoggerInterface;
 use Drupal\agency_staff\Entity\InternalRecord;
 use Drupal\agency_staff\EvidenceOutbox;
-use Drupal\agency_staff\Storage\TransactionBoundary;
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\agency_staff\ObservationRecorder;
 use Psr\Log\LoggerInterface;
 use Drupal\Core\Database\Query\SelectInterface;

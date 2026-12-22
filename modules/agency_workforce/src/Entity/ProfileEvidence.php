@@ -10,27 +10,6 @@ use Drupal\agency_workforce\Exception\WorkforceRefusal;
 
 /**
  * Stores marked profile evidence and File Gate UUID references.
- *
- * Drupal 10 uses the annotation; Drupal 11 uses the attribute below.
- *
- * @\Drupal\Core\Entity\Annotation\ContentEntityType(
- *   id = "agency_profile_evidence",
- *   label = @Translation("Profile evidence"),
- *   handlers = {
- *     "access" = "Drupal\agency_workforce\Access\DenyAccess",
- *     "storage" = "Drupal\agency_workforce\Storage\WorkforceStorage"
- *   },
- *   base_table = "agency_profile_evidence",
- *   revision_table = "agency_profile_evidence_revision",
- *   entity_keys = {
- *     "id" = "id",
- *     "uuid" = "uuid",
- *     "revision" = "revision_id",
- *     "owner" = "owner_uid"
- *   },
- *   revision_metadata_keys = {"revision_created" = "revision_created"},
- *   internal = TRUE
- * )
  */
 #[ContentEntityType(
   id: 'agency_profile_evidence',

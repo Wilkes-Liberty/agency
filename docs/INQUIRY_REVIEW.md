@@ -35,10 +35,8 @@ The receipt table contract is `request_key` (64-character primary/unique key),
 The host supplies the same existing table and lock prefix when adopting the
 adapter so old receipts and concurrent callers retain their identity.
 
-Write adapters require PostgreSQL. Every supported core completes the owned
-transaction scope before returning. On cores before 11.3, the public transaction
-completion lifecycle is invoked while retaining the wrapper for failed-COMMIT
-recovery; newer cores use `commitOrRelease()`. Deferred COMMIT failure preserves
+Write adapters require PostgreSQL. They complete the owned transaction scope
+with `commitOrRelease()` before returning. Deferred COMMIT failure preserves
 the original error, rolls back entity/receipt writes and recovers connection
 state for retry. An enclosing transaction still owns its final commit; these
 adapters do not authorize external execution from an uncommitted result.

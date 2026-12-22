@@ -10,7 +10,7 @@ use Drupal\agency_commercial_contacts\ContactRestorationGuardInterface;
 use Drupal\agency_commercial_contacts\ContactRootRestorer;
 use Drupal\agency_commercial_contacts\SourceClaimGuardInterface;
 use Drupal\agency_commercial_contacts\SourceClaimHistory;
-use Drupal\agency_migrate\TransactionBoundary;
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Database\Transaction\TransactionManagerBase;
 use Drupal\Core\Database\TransactionOutOfOrderException;
@@ -42,6 +42,7 @@ final class ContactSourceClaimHistoryTest extends MigrateKernelTestBase {
    * Real native roots and all source claims survive copy and rollback together.
    */
   public function testSourceClaims(): void {
+    $this->requireRowLockingDriver();
     $this->installEntitySchema('agency_organization');
     $this->installEntitySchema('agency_commercial_contact');
     $this->installSchema('agency_commercial_contacts', ['agency_contact_source_claim']);

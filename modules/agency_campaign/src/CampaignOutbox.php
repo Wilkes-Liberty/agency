@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_campaign;
 
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\audit_chain\AuditChainLoggerInterface;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Component\Uuid\UuidInterface;
@@ -94,7 +95,6 @@ final class CampaignOutbox {
       throw new \LogicException('Drain only after the domain transaction commits.');
     }
     $delivered = 0;
-    $committer = new TransactionCommitter();
     for ($i = 0; $i < max(0, min(1000, $limit)); $i++) {
       $transaction = $this->database->startTransaction();
       try {
@@ -107,7 +107,7 @@ final class CampaignOutbox {
         $claim->forUpdate();
         $row = $claim->execute()->fetchAssoc();
         if (!$row) {
-          $committer->commit($transaction);
+          TransactionBoundary::commit($transaction);
           unset($transaction);
           break;
         }
@@ -125,7 +125,7 @@ final class CampaignOutbox {
           $this->database->update('agency_campaign_outbox')->fields([
             'delivered' => $this->time->getCurrentTime(),
           ])->condition('id', $row['id'])->execute();
-          $committer->commit($append);
+          TransactionBoundary::commit($append);
           unset($append);
         }
         catch (\Throwable) {
@@ -135,11 +135,11 @@ final class CampaignOutbox {
           finally {
             unset($append);
           }
-          $committer->commit($transaction);
+          TransactionBoundary::commit($transaction);
           unset($transaction);
           break;
         }
-        $committer->commit($transaction);
+        TransactionBoundary::commit($transaction);
         unset($transaction);
         $delivered++;
       }

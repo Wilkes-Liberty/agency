@@ -12,17 +12,6 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
 
 /**
  * A subject's request to correct one revision of a record another module owns.
- *
- * @\Drupal\Core\Entity\Annotation\ContentEntityType(
- *   id = "agency_correction_request",
- *   label = @Translation("Correction request"),
- *   handlers = {
- *     "access" = "Drupal\agency\Access\DenyAccess"
- *   },
- *   base_table = "agency_correction_request",
- *   entity_keys = {"id" = "id", "uuid" = "uuid"},
- *   internal = TRUE
- * )
  */
 #[ContentEntityType(
   id: 'agency_correction_request',

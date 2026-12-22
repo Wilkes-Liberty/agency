@@ -29,6 +29,7 @@ foreach (['mysql', 'pgsql'] as $driver) {
   $loader->addPsr4('Drupal\\' . $driver . '\\', $root . '/core/modules/' . $driver . '/src');
 }
 $package = dirname(__DIR__, 3);
+$loader->addPsr4('Drupal\\agency\\', $package . '/src');
 foreach (['agency_commercial', 'agency_migrate'] as $module) {
   $loader->addPsr4('Drupal\\' . $module . '\\', $package . '/modules/' . $module . '/src');
 }
