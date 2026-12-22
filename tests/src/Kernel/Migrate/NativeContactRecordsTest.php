@@ -22,6 +22,7 @@ use Drupal\Core\Entity\EntityStorageBase;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Entity\RevisionableStorageInterface;
 use Drupal\Core\Entity\Sql\SqlContentEntityStorage;
+use Drupal\mysql\Driver\Database\mysql\Connection as MysqlConnection;
 use Drupal\user\Entity\User;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -298,7 +299,13 @@ final class NativeContactRecordsTest extends MigrateKernelTestBase {
         $this->fail('A busy match must refuse without waiting on the contact writer.');
       }
       catch (DatabaseExceptionWrapper $error) {
-        $this->assertStringContainsString($database->driver() === 'pgsql' ? '55P03' : '3572', $error->getMessage());
+        // NOWAIT refusals: PostgreSQL 55P03, MySQL 3572, MariaDB 1205.
+        $code = match (TRUE) {
+          $database->driver() === 'pgsql' => '55P03',
+          $database instanceof MysqlConnection && $database->isMariaDb() => '1205',
+          default => '3572',
+        };
+        $this->assertStringContainsString($code, $error->getMessage());
       }
     }
     finally {
