@@ -180,6 +180,66 @@ final class ResumeAccessPolicyTest extends TestCase {
   }
 
   /**
+   * An open-until-filled role accepts applications until it is closed.
+   */
+  public function testOpenUntilFilledPostingAcceptsUntilClosed(): void {
+    $policy = new ResumeAccessPolicy();
+    $uuid = '11111111-1111-4111-8111-111111111111';
+    $facts = $this->submit(['posting_uuid' => $uuid]);
+    $posting = new PostingWindow($uuid, 7, 'published', 'open', NULL, FALSE);
+    $this->assertSame(ResumeAccessPolicy::ALLOW, $policy->acceptSubmit($facts, $posting, 199));
+    $this->assertSame(ResumeAccessPolicy::ALLOW, $policy->acceptSubmit($facts, $posting, PHP_INT_MAX));
+    // The server time is still required for a role-bound application.
+    $this->assertSame(ResumeAccessPolicy::DENY, $policy->acceptSubmit($facts, $posting));
+    $this->assertSame(ResumeAccessPolicy::DENY, $policy->acceptSubmit($facts, $posting, 0));
+    // A conflicting or mismatched reference is still refused.
+    $other = '22222222-2222-4222-8222-222222222222';
+    $this->assertSame(ResumeAccessPolicy::DENY, $policy->acceptSubmit($facts + ['postingUuid' => $other], $posting, 199));
+    $this->assertSame(ResumeAccessPolicy::DENY, $policy->acceptSubmit($this->submit(['posting_uuid' => $other]), $posting, 199));
+    $this->assertSame(ResumeAccessPolicy::DENY, $policy->acceptSubmit($this->submit(['posting_uuid' => '']), $posting, 199));
+    $closed = $posting->close(7);
+    $this->assertNotNull($closed);
+    $this->assertFalse($closed->deadlineRequired);
+    $this->assertSame(ResumeAccessPolicy::DENY, $policy->acceptSubmit($facts, $closed, 199));
+    foreach ([
+      new PostingWindow($uuid, 7, 'draft', 'open', NULL, FALSE),
+      new PostingWindow($uuid, 7, 'published', 'paused', NULL, FALSE),
+      new PostingWindow($uuid, 7, 'published', 'filled', NULL, FALSE),
+      new PostingWindow($uuid, 0, 'published', 'open', NULL, FALSE),
+    ] as $ineligible) {
+      $this->assertSame(ResumeAccessPolicy::DENY, $policy->acceptSubmit($facts, $ineligible, 199));
+    }
+  }
+
+  /**
+   * A deadline stays exclusive when the posting does not require one.
+   */
+  public function testOptionalDeadlineIsStillEnforced(): void {
+    $policy = new ResumeAccessPolicy();
+    $uuid = '11111111-1111-4111-8111-111111111111';
+    $facts = $this->submit(['posting_uuid' => $uuid]);
+    $posting = new PostingWindow($uuid, 7, 'published', 'open', 200, FALSE);
+    $this->assertSame(ResumeAccessPolicy::ALLOW, $policy->acceptSubmit($facts, $posting, 199));
+    $this->assertSame(ResumeAccessPolicy::DENY, $policy->acceptSubmit($facts, $posting, 200));
+    // A zero deadline counts as missing, matching publication validation.
+    $zero = new PostingWindow($uuid, 7, 'published', 'open', 0, FALSE);
+    $this->assertSame(ResumeAccessPolicy::ALLOW, $policy->acceptSubmit($facts, $zero, 199));
+    $required = new PostingWindow($uuid, 7, 'published', 'open', 0);
+    $this->assertSame(ResumeAccessPolicy::DENY, $policy->acceptSubmit($facts, $required, 199));
+  }
+
+  /**
+   * The default policy keeps requiring a deadline.
+   */
+  public function testDefaultPolicyRequiresDeadline(): void {
+    $uuid = '11111111-1111-4111-8111-111111111111';
+    $posting = new PostingWindow($uuid, 7, 'published', 'open', NULL);
+    $this->assertTrue($posting->deadlineRequired);
+    $this->assertFalse($posting->acceptsApplications(199));
+    $this->assertTrue($posting->close(7)?->deadlineRequired);
+  }
+
+  /**
    * Career application stays recruiting, not intake or workforce.
    */
   public function testPolicyOmitsWorkforceAndIntakeAuthority(): void {
