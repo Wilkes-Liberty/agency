@@ -8,6 +8,6 @@ dependencies:
   - agency:agency_organization
   - agency:agency_migrate
   - drupal:user
-  - telephone:telephone (>=2.0.0)
+  - telephone:telephone (>=2.0.0, <3.0.0)
   - drupal:options
   - address:address

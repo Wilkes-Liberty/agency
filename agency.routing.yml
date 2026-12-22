@@ -1,0 +1,7 @@
+agency.installation_tenant:
+  path: '/admin/config/system/agency-tenant'
+  defaults:
+    _form: '\Drupal\agency\Form\InstallationTenantForm'
+    _title: 'Agency installation tenant'
+  requirements:
+    _permission: 'administer agency installation tenant'

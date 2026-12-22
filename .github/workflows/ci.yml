@@ -295,15 +295,17 @@ jobs:
     # job runs the driver-agnostic agency_phone_storage group on SQLite and
     # MariaDB.
     # Other suites require MySQL-family or PostgreSQL row locking and refuse
-    # SQLite by design.
+    # SQLite by design. The Telephone 2.0.x-dev leg is not a required check;
+    # it shows an upstream storage change before Telephone releases it.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { driver: sqlite, label: 'SQLite' }
-          - { driver: mariadb, label: 'MariaDB' }
+          - { driver: sqlite, label: 'SQLite', telephone: '^2.0' }
+          - { driver: mariadb, label: 'MariaDB', telephone: '^2.0' }
+          - { driver: sqlite, label: 'SQLite / Telephone 2.0.x-dev', telephone: '2.0.x-dev' }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -341,6 +343,8 @@ jobs:
           tools: composer:v2
           coverage: none
       - name: Build disposable Drupal host
+        env:
+          TELEPHONE: ${{ matrix.telephone }}
         run: |
           composer create-project 'drupal/recommended-project:~11.4.0' drupal --no-interaction --no-install --no-progress
           cd drupal
@@ -351,9 +355,10 @@ jobs:
           composer config --no-plugins allow-plugins.phpstan/extension-installer true
           composer config --no-plugins allow-plugins.php-http/discovery true
           composer config repositories.agency --json '{"type":"path","url":"../module","options":{"symlink":true,"versions":{"drupal/agency":"1.x-dev"}}}'
-          composer require -W --no-interaction --no-progress 'drupal/agency:1.x-dev' 'drupal/address:^2.0' 'drupal/telephone:^2.0' 'drupal/webform:^6.3'
+          composer require -W --no-interaction --no-progress 'drupal/agency:1.x-dev' 'drupal/address:^2.0' "drupal/telephone:${TELEPHONE}" 'drupal/webform:^6.3'
           composer require -W --dev --no-interaction --no-progress 'drupal/core-dev:~11.4.0'
           test "$(realpath web/modules/contrib/agency)" = "$(realpath ../module)"
+          composer show drupal/telephone | grep -E '^(name|versions)'
       - name: Run the phone storage group
         working-directory: drupal
         env:
@@ -389,12 +394,19 @@ jobs:
               "testContactUpgradeRefusesUnreviewedConversion",
               "testInterruptedConversionResumes with data set #0",
               "testInterruptedConversionResumes with data set #1",
+              "testLargeHistoryConvertsInBoundedMemory",
+              "testTelephoneStorageAdditionsAreTolerated",
               "testBackfillDerivesCurrentRowsOnly",
               "testBackfillRunsInBatches",
+              "testBackfillSkipsMismatchedContacts",
+              "testConfigSyncWarning",
               "testRetirementGuards",
+              "testRetirementWaitsForDependentConfiguration",
               "testRetirementMigratesSettingsThenRemovesEntry",
               "testUpdateRequirementOnlyEasesTheRetiredModule",
               "testAdminPagesRequireRestrictedPermissions",
+              "testInstallationTenantResolution",
+              "testExportsMatchTheReport",
             ];
             // PostgreSQL-only proofs of the transactional path skip here.
             $allowedSkips = [
@@ -1752,11 +1764,14 @@ jobs:
             $xml = simplexml_load_file("junit.xml");
             if ($xml === false) { exit(1); }
             $executed = 0;
+            $names = [];
             foreach ($xml->xpath("//testcase") as $case) {
-              if (!isset($case->skipped)) { $executed++; }
+              if (!isset($case->skipped)) { $executed++; $names[] = (string) $case["name"]; }
             }
             echo "Executed tests: $executed\n";
             if ($executed < 2) { exit(1); }
+            // The Telephone 1 update path must run on every driver and core.
+            if (!in_array("testTelephoneOneSiteUpdates", $names, true)) { fwrite(STDERR, "Update-path test did not run\n"); exit(1); }
           '
       - name: Run agency_recruiting unit tests
         working-directory: drupal

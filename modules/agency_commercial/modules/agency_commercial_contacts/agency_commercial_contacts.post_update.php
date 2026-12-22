@@ -18,6 +18,7 @@ function agency_commercial_contacts_post_update_retire_telephone_validation(): s
     \Drupal::service('extension.list.module'),
     \Drupal::service('update.update_hook_registry'),
     \Drupal::service('keyvalue'),
+    \Drupal::service('config.manager'),
   ))->retire();
   \Drupal::logger('agency_commercial_contacts')->notice($message);
   return $message;

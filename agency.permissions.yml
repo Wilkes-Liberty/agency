@@ -1,0 +1,4 @@
+administer agency installation tenant:
+  title: 'Administer the Agency installation tenant'
+  description: 'Set which tenant this installation serves. Tenant-wide tools, such as contact phone review, act on that tenant.'
+  restrict access: true

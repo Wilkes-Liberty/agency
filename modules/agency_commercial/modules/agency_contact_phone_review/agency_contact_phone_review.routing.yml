@@ -14,3 +14,15 @@ agency_contact_phone_review.report:
   requirements:
     _custom_access: '\Drupal\agency_contact_phone_review\Controller\PhoneReportController::access'
     _permission: 'review agency contact phones'
+
+agency_contact_phone_review.export:
+  path: '/admin/reports/agency-contact-phones/export/{format}'
+  defaults:
+    _controller: '\Drupal\agency_contact_phone_review\Controller\PhoneExportController::export'
+  methods: [GET]
+  requirements:
+    _custom_access: '\Drupal\agency_contact_phone_review\Controller\PhoneReportController::access'
+    _permission: 'review agency contact phones'
+    format: 'csv|json'
+  options:
+    no_cache: TRUE
