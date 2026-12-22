@@ -36,7 +36,7 @@ final class CommercialContactFieldsTest extends KernelTestBase {
    */
   protected static $modules = [
     'system', 'user', 'field', 'text', 'options', 'entity_test', 'telephone', 'address',
-    'telephone_validation', 'agency', 'agency_commercial', 'agency_contact_fields_test',
+    'agency', 'agency_commercial', 'agency_contact_fields_test',
   ];
 
   /**
@@ -68,7 +68,11 @@ final class CommercialContactFieldsTest extends KernelTestBase {
       $this->assertSame($type . '_default', $fields[$name]->getDisplayOptions('form')['type']);
       $this->assertTrue($fields[$name]->getFieldStorageDefinition()->isRevisionable());
     }
-    $this->assertArrayHasKey('Telephone', $fields['phone']->getConstraints());
+    $contact = $this->container->get('entity_type.manager')->getStorage('entity_test_rev')->create([]);
+    $contact->set('phone', 'not-a-number');
+    $this->assertGreaterThan(0, $contact->get('phone')->validate()->count());
+    $contact->set('phone', '+12025550101');
+    $this->assertCount(0, $contact->get('phone')->validate());
   }
 
   /**
@@ -121,12 +125,13 @@ final class CommercialContactFieldsTest extends KernelTestBase {
         $this->assertSame('string', $this->container->get('entity.definition_update_manager')->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
       }
     }
-    $row = $database->select('entity_test_rev', 'c')->fields('c', ['id', 'revision_id', 'uuid', 'phone'])->execute()->fetchAssoc();
+    $column = $database->driver() === 'pgsql' ? 'phone__value' : 'phone';
+    $row = $database->select('entity_test_rev', 'c')->fields('c', ['id', 'revision_id', 'uuid', $column])->execute()->fetchAssoc();
     $this->assertSame(17, (int) $row['id']);
     $this->assertSame(23, (int) $row['revision_id']);
     $this->assertSame($uuid, $row['uuid']);
-    $this->assertSame($values[23], $row['phone']);
-    $this->assertSame($values, $database->select('entity_test_rev_revision', 'r')->fields('r', ['revision_id', 'phone'])->condition('id', 17)->orderBy('revision_id')->execute()->fetchAllKeyed());
+    $this->assertSame($values[23], $row[$column]);
+    $this->assertSame($values, $database->select('entity_test_rev_revision', 'r')->fields('r', ['revision_id', $column])->condition('id', 17)->orderBy('revision_id')->execute()->fetchAllKeyed());
   }
 
   /**
@@ -188,7 +193,7 @@ final class CommercialContactFieldsTest extends KernelTestBase {
     }
     $this->upgrade();
     $this->assertSame('telephone', $manager->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
-    $this->assertSame('+1 202 555 0101', $database->select('entity_test_rev', 'c')->fields('c', ['phone'])->condition('id', 17)->execute()->fetchField());
+    $this->assertSame('+1 202 555 0101', $database->select('entity_test_rev', 'c')->fields('c', ['phone__value'])->condition('id', 17)->execute()->fetchField());
   }
 
   /**

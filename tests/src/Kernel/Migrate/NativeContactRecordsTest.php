@@ -44,7 +44,7 @@ final class NativeContactRecordsTest extends MigrateKernelTestBase {
   protected static $modules = [
     'agency_workforce', 'agency_organization', 'agency_commercial',
     'agency_commercial_contacts', 'options', 'telephone',
-    'telephone_validation', 'address',
+    'address',
   ];
 
   /**
