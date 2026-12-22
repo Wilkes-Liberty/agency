@@ -7,6 +7,10 @@ agency.settings:
     display_name:
       type: label
       label: 'Agency display name'
+    installation_tenant:
+      type: uuid
+      label: 'Tenant this installation serves'
+      requiredKey: false
     policy:
       type: mapping
       label: 'Operating policy'
