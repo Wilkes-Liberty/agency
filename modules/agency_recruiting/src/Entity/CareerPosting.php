@@ -9,6 +9,7 @@ use Drupal\Core\Entity\EntityStorageInterface;
 use Drupal\Core\Entity\EntityTypeInterface;
 use Drupal\Core\Field\BaseFieldDefinition;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
+use Drupal\agency_recruiting\Access\PostingWindow;
 use Drupal\agency_recruiting\PostingTerms;
 
 /**
@@ -106,6 +107,24 @@ final class CareerPosting extends RecruitingRecord {
   public function requiresDeadline(): bool {
     $value = $this->get('deadline_required')->value;
     return $value === NULL || $value === '' || (bool) $value;
+  }
+
+  /**
+   * Projects the current revision for application checks by both adapters.
+   */
+  public function applicationWindow(): PostingWindow {
+    $close = $this->get('valid_through')->value;
+    if ($close !== NULL && $close !== '' && !is_int($close) && !(is_string($close) && ctype_digit($close))) {
+      throw new \UnexpectedValueException('Invalid posting deadline.');
+    }
+    return new PostingWindow(
+      (string) $this->uuid(),
+      (int) $this->getRevisionId(),
+      (string) $this->get('status')->value,
+      (string) $this->get('hiring_status')->value,
+      $close === NULL || $close === '' ? NULL : (int) $close,
+      $this->requiresDeadline(),
+    );
   }
 
   /**

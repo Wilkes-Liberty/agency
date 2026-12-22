@@ -8,6 +8,7 @@ use Drupal\Core\Entity\EntityStorageException;
 use Drupal\Core\Entity\RevisionableStorageInterface;
 use Drupal\Core\Utility\UpdateException;
 use Drupal\agency_recruiting\Entity\CareerPosting;
+use Drupal\agency_recruiting\Form\PostingDeadline;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
@@ -116,6 +117,31 @@ final class PostingTermsTest extends RecruitingKernelTestBase {
     catch (UpdateException) {
       $this->assertFalse($schema->fieldExists('agency_career_posting', 'compensation_min'));
     }
+  }
+
+  /**
+   * The editor's choice survives a reload and cannot bypass a supplied date.
+   */
+  public function testOpenUntilFilled(): void {
+    $posting = $this->createPosting(['status' => 'published']);
+    $editor = new PostingDeadline();
+    $this->assertSame('dated', $editor->element($posting)['#default_value']);
+    $this->assertCount(1, $posting->validate());
+    $editor->apply($posting, 'until_filled');
+    $this->assertCount(0, $posting->validate());
+    $posting->save();
+    $storage = $this->container->get('entity_type.manager')->getStorage('agency_career_posting');
+    $stored = $storage->loadUnchanged($posting->id());
+    $this->assertInstanceOf(CareerPosting::class, $stored);
+    $this->assertSame('until_filled', $editor->element($stored)['#default_value']);
+    $this->assertTrue($stored->applicationWindow()->acceptsApplications(100));
+    $stored->set('valid_through', 100);
+    $this->assertFalse($stored->applicationWindow()->acceptsApplications(100));
+    $stored->set('valid_through', NULL);
+    $stored->set('hiring_status', 'filled');
+    $this->assertFalse($stored->applicationWindow()->acceptsApplications(100));
+    $this->expectException(\InvalidArgumentException::class);
+    $editor->apply($stored, '');
   }
 
   /**

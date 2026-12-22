@@ -133,3 +133,11 @@ amounts, a three-letter uppercase currency code and a period. Amounts use
 decimal strings with up to ten whole digits and two fractional digits.
 PostingTerms checks the code format. The publishing adapter must verify
 the code against the currencies supported by its site.
+
+Use Form\PostingDeadline in an authorized editor. The radio control defaults
+to Require a closing date. Open until filled explicitly permits omission.
+Never infer that choice from a blank date. Applying a choice changes the
+in-memory entity only. The coordinator command must validate and save the
+reviewed revision and record the decision. Read applicationWindow() from
+the current posting when accepting an application. A saved date remains
+binding under both choices.
