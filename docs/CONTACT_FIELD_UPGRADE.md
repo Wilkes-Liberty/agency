@@ -44,3 +44,17 @@ preservation, unreviewed type refusal, failed installation/retry and an independ
 writer lock. PostgreSQL-specific cases must execute on the 10.6, 11.3 and 11.4
 PostgreSQL lanes, with explicit commit rejection exercised on 11.3 and 11.4;
 other drivers also prove that conversion refusal leaves source values intact.
+
+## Reversing a reviewed transfer
+
+Keep each source layout with its reviewed mapping. A single-column source has
+only `value`. A two-column source must supply both `e164` and `value` for each
+present item, even when a property is null. An all-null SQL field represents
+an empty list at the source boundary. Do not derive a historical normalized
+number from current formatting rules.
+
+The organization history update adds a nullable normalized value and a
+presence flag. Old revisions have no normalized property. The flag distinguishes
+those revisions from a newer item whose normalized property is explicitly null.
+For a person copied from the old layout, inverse reconstruction refuses a
+non-null normalized number that was absent at review.
