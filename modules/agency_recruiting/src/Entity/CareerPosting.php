@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Drupal\agency_recruiting\Entity;
 
 use Drupal\Core\Entity\Attribute\ContentEntityType;
+use Drupal\Core\Entity\EntityTypeInterface;
+use Drupal\Core\Field\BaseFieldDefinition;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 
 /**
@@ -33,6 +35,7 @@ final class CareerPosting extends RecruitingRecord {
     'title' => 'string',
     'hiring_status' => 'string',
     'valid_through' => 'timestamp',
+    'deadline_required' => 'boolean',
     'body' => 'string_long',
     'eligibility' => 'string_long',
     'status' => 'string',
@@ -50,9 +53,36 @@ final class CareerPosting extends RecruitingRecord {
     'title' => 'public',
     'hiring_status' => 'public',
     'valid_through' => 'public',
+    'deadline_required' => 'public',
     'body' => 'public',
     'eligibility' => 'internal',
     'status' => 'public',
   ];
+
+  /**
+   * {@inheritdoc}
+   */
+  public static function baseFieldDefinitions(EntityTypeInterface $entity_type): array {
+    $fields = parent::baseFieldDefinitions($entity_type);
+    $deadline_required = $fields['deadline_required'];
+    assert($deadline_required instanceof BaseFieldDefinition);
+    // Existing and new postings keep the deadline requirement unless a
+    // reviewed write marks the role as open until filled.
+    $deadline_required
+      ->setDefaultValue(TRUE)
+      ->setInitialValue(TRUE);
+    return $fields;
+  }
+
+  /**
+   * Reports whether an open published posting needs a close deadline.
+   *
+   * A missing value keeps the deadline requirement, so storage that predates
+   * the policy cannot open a role without a deadline.
+   */
+  public function requiresDeadline(): bool {
+    $value = $this->get('deadline_required')->value;
+    return $value === NULL || $value === '' || (bool) $value;
+  }
 
 }
