@@ -50,6 +50,35 @@ includes the same test. A collected test is not proof of execution: read
 the job result and confirm `testSeededFixtureFails` and
 `testPublishedPackagePasses` both ran without skips.
 
+## Database requirements and test coverage
+
+The [functional matrix](../.github/workflows/ci.yml) targets MySQL 8.0
+and PostgreSQL 16. Choose one of these engines for a full test host.
+The following operations require Drupal's `mysql` or `pgsql` driver.
+
+| Operation | Requirement | Refusal on SQLite |
+| --- | --- | --- |
+| [Migration authority](../modules/agency_migrate/src/AuthorityRegister.php) | Lock the domain row and reread its current version before changing authority. | `authority_storage_unavailable` |
+| [Contact source claims](../modules/agency_commercial/modules/agency_commercial_contacts/src/SourceClaimHistory.php) | Read current claims with `SELECT … FOR UPDATE NOWAIT` so a competing lock fails immediately. | `contact_claims_database_unqualified` |
+
+For `authority_storage_unavailable`, also check that database updates have
+created the `agency_migrate_authority_state` table. A missing table produces
+the same refusal on a supported driver.
+
+MariaDB uses the `mysql` driver. Check that the server supports the required
+locking behavior before using these operations. The dedicated MariaDB and
+SQLite jobs run only the `agency_phone_storage` kernel group. To reproduce
+that coverage on a disposable host with `SIMPLETEST_DB` set, run
+
+```sh
+vendor/bin/phpunit -c "$PWD/web/core/phpunit.xml.dist" \
+  --group agency_phone_storage \
+  "$PWD/web/modules/contrib/agency/tests/src/Kernel"
+```
+
+A passing phone storage group leaves migration authority and source claim
+locking unverified. SQLite support extends only to contact phone storage.
+
 ## Install the candidate into a test host
 
 Create a Drupal recommended-project test site using the supported minor you intend to
