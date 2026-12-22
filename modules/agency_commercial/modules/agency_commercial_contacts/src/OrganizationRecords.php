@@ -181,9 +181,7 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
         throw new \LogicException('organization_storage_invalid');
       }
       $commerce = CommerceContactProjection::record($root);
-      foreach ($commerceValues as $field => $value) {
-        $commerce->set($field, $value);
-      }
+      $this->applyCommerceValues($commerce, $commerceValues);
       $this->persist($root, $commerce, '');
       return $root;
     }, $agent);
@@ -229,13 +227,36 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
       foreach ($rootValues as $field => $value) {
         $root->set($field, $value);
       }
-      foreach ($commerceValues as $field => $value) {
-        $commerce->set($field, $value);
-      }
+      $this->applyCommerceValues($commerce, $commerceValues);
       $root->setNewRevision(TRUE);
       $this->persist($root, $commerce, $reason);
       return $root;
     }, $agent, $draft);
+  }
+
+  /**
+   * Derives E.164 only for new input on the unsaved contact projection.
+   */
+  private function applyCommerceValues(CommercialContact $commerce, array $values): void {
+    foreach ($values as $field => $value) {
+      $commerce->set($field, $value);
+    }
+    if (!array_key_exists('phone', $values)) {
+      return;
+    }
+    $phone = $commerce->get('phone');
+    if ($phone->count() > 1) {
+      throw new \LogicException('commerce_history_invalid');
+    }
+    // A caller cannot replace the derived value on an unchanged number.
+    $prior = $this->priorCommerce?->get('phone');
+    if ($prior !== NULL && $phone->value === $prior->value) {
+      $commerce->set('phone', $prior->getValue());
+      return;
+    }
+    // Only the Organization is saved. Run Telephone's normal field lifecycle
+    // here so the guard and evidence callbacks see the exact derived value.
+    $phone->preSave();
   }
 
   /**

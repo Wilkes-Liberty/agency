@@ -174,8 +174,13 @@ final class PhoneDerivation {
     if (!$database->schema()->tableExists(self::TABLE)) {
       return [];
     }
-    $rows = $database->select(self::TABLE, 'd')->fields('d', ['revision_id', 'e164'])
-      ->condition('id', $id)->execute()->fetchAllKeyed();
+    $query = $database->select(self::TABLE, 'd')->fields('d', ['revision_id', 'e164'])
+      ->condition('id', $id)->orderBy('revision_id');
+    if ($database->inTransaction()) {
+      // Use a current read even inside a repeatable-read snapshot.
+      $query->forUpdate();
+    }
+    $rows = $query->execute()->fetchAllKeyed();
     return array_combine(array_map('intval', array_keys($rows)), array_map('strval', $rows));
   }
 

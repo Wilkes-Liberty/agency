@@ -142,11 +142,11 @@ final class OrganizationContactRecordsTest extends MigrateKernelTestBase {
     $policy->commerce = TRUE;
     $this->refused(fn() => $writer->create([], $values, TRUE), 'Commercial write is not permitted');
     $this->assertSame([0, 0, 0, 0, 0, 0], $this->counts());
-    // A scalar has no E.164 key, but a new revision must match the installed
-    // two-column layout for rollback without inventing a parsed number.
+    // A private component has no entity save to derive the normalized phone.
     $root = $writer->create([], $values + ['phone' => '+12025550101']);
     $id = (int) $root->id();
     $vid = (int) $root->getRevisionId();
+    $this->assertSame([['e164' => '+12025550101', 'value' => '+12025550101']], $this->component($root->uuid(), $vid)['fields']['phone']);
     $lookup = new NativeContactLookup($database, $tenant, static function () use ($authority, $database): void {
       if (($authority->lockOperationAuthority($database, 'crm')['state'] ?? NULL) !== 'agency') {
         throw new \LogicException('synthetic_authority_denied');
@@ -191,8 +191,10 @@ final class OrganizationContactRecordsTest extends MigrateKernelTestBase {
     $client = User::create(['name' => 'private-inactive-client', 'status' => 0]);
     $client->save();
     $this->assertFalse($client->access('view', $this->operator));
-    // Organization has no language key; private history still retains its own.
+    // Imported history can have a language and no derived phone. Resubmitting
+    // the same number must preserve that NULL even with a caller-supplied key.
     $database->update('agency_organization_commerce')->fields([
+      'phone_e164' => NULL,
       'langcode' => 'es',
       'client_user_id' => $client->id(),
       'client_user_uuid' => $client->uuid(),
@@ -207,12 +209,16 @@ final class OrganizationContactRecordsTest extends MigrateKernelTestBase {
     $this->assertSame($private['owner'], $private['revision_user']);
     $this->assertSame(0, (int) $database->select('agency_commercial_contact')->countQuery()->execute()->fetchField());
     $this->refused(fn() => (new OrganizationCommerceHistory($database, $writer))->append($root->uuid(), $private), 'commerce_history_caller_transaction_required');
-    $updated = $writer->update($id, $vid, ['display_name' => 'Approved shareable name'], ['label' => 'Revised private label'], FALSE, 'Reviewed correction');
+    $updated = $writer->update($id, $vid, ['display_name' => 'Approved shareable name'], [
+      'label' => 'Revised private label',
+      'phone' => ['value' => '+12025550101', 'e164' => '+12025550199'],
+    ], FALSE, 'Reviewed correction');
     $newVid = (int) $updated->getRevisionId();
     $this->assertGreaterThan($vid, $newVid);
     $this->assertSame($root->uuid(), $updated->uuid());
     $this->assertSame('Approved shareable name', $updated->get('display_name')->value);
     $this->assertSame($private, $this->component($root->uuid(), $vid));
+    $this->assertSame($private['fields']['phone'], $this->component($root->uuid(), $newVid)['fields']['phone']);
     $this->assertSame($private['fields']['address'], $this->component($root->uuid(), $newVid)['fields']['address']);
     $this->assertSame('Revised private label', $this->component($root->uuid(), $newVid)['fields']['label'][0]['value']);
     $this->assertSame('es', $this->component($root->uuid(), $newVid)['langcode']);
@@ -288,7 +294,7 @@ final class OrganizationContactRecordsTest extends MigrateKernelTestBase {
     $this->refused(fn() => $writer->update($id, $newVid, [], []), 'Merged contacts are tombstones');
     // A new client link belongs only to private commerce and is replay-safe.
     $client->activate()->save();
-    $linkRoot = $writer->create(['display_name' => 'Shareable company'], $values);
+    $linkRoot = $writer->create(['display_name' => 'Shareable company'], $values + ['phone' => '+12025550118']);
     $linkId = (int) $linkRoot->id();
     $linkVid = (int) $linkRoot->getRevisionId();
     $clientId = (int) $client->id();
@@ -346,6 +352,12 @@ final class OrganizationContactRecordsTest extends MigrateKernelTestBase {
     $this->assertSame($token, $component['fields']['merge_token'][0]['value']);
     $this->assertSame($beforeRetirement, $this->component($retired->uuid(), $retiringVid));
     $this->assertSame('Retained Organization', $retired->get('display_name')->value);
+    // Changed input uses the configured region and ignores a forged E.164.
+    $changed = $writer->update($linkId, (int) $linked->getRevisionId(), [], [
+      'phone' => ['value' => '(202) 555-0143', 'e164' => '+12025550199'],
+    ]);
+    $this->assertSame([['e164' => '+12025550143', 'value' => '(202) 555-0143']], $this->component($changed->uuid(), (int) $changed->getRevisionId())['fields']['phone']);
+    $this->assertSame($originalComponent['fields']['phone'], $this->component($linked->uuid(), (int) $linked->getRevisionId())['fields']['phone']);
     $this->operator->block()->save();
     $this->refused(fn() => $writer->create([], $values), 'contact_identity_unavailable');
   }
