@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_commercial_contacts;
 
+use Drupal\agency\Storage\TransactionScope;
 use Drupal\agency_commercial\ContactMigration\PhoneRegion;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Database\Connection;
@@ -71,52 +72,65 @@ final class PhoneDerivation {
       $sandbox['#finished'] = 1;
       return 'Contact phone storage is not converted yet; no numbers were derived.';
     }
-    if (!isset($sandbox['last'])) {
-      $sandbox['last'] = 0;
-      $sandbox['derived'] = 0;
-      $sandbox['unreadable'] = 0;
-      $sandbox['total'] = (int) $this->pending(0)->countQuery()->execute()->fetchField();
-      $sandbox['seen'] = 0;
+    // A released savepoint could still be rolled back after the update
+    // sandbox has advanced. Only publish progress for a committed batch.
+    if ($this->database->inTransaction()) {
+      throw new \LogicException('Contact phone derivation requires its own transaction.');
     }
-    $rows = $this->pending((int) $sandbox['last'])->range(0, self::BATCH_SIZE)->execute()->fetchAll();
+    $next = $sandbox;
+    if (!isset($next['last'])) {
+      $next['last'] = 0;
+      $next['derived'] = 0;
+      $next['unreadable'] = 0;
+      $next['total'] = (int) $this->pending(0)->countQuery()->execute()->fetchField();
+      $next['seen'] = 0;
+    }
+    $rows = $this->pending((int) $next['last'])->range(0, self::BATCH_SIZE)->execute()->fetchAll();
     if ($rows === []) {
-      $sandbox['#finished'] = 1;
-      return sprintf('Derived E.164 numbers for %d contacts. %d stored phones could not be read and are listed on the contact phone report.', $sandbox['derived'], $sandbox['unreadable']);
+      $next['#finished'] = 1;
+      $sandbox = $next;
+      return sprintf('Derived E.164 numbers for %d contacts. %d stored phones could not be read and are listed on the contact phone report.', $next['derived'], $next['unreadable']);
     }
     $region = PhoneRegion::resolve();
     $util = PhoneNumberUtil::getInstance();
     $transaction = $this->database->startTransaction();
-    foreach ($rows as $row) {
-      $sandbox['last'] = (int) $row->id;
-      $sandbox['seen']++;
-      try {
-        $e164 = $util->format($util->parse((string) $row->phone__value, $region), PhoneNumberFormat::E164);
+    try {
+      foreach ($rows as $row) {
+        $next['last'] = (int) $row->id;
+        $next['seen']++;
+        try {
+          $e164 = $util->format($util->parse((string) $row->phone__value, $region), PhoneNumberFormat::E164);
+        }
+        catch (NumberParseException) {
+          $next['unreadable']++;
+          continue;
+        }
+        // Each write repeats the read conditions, so a concurrent change wins.
+        $base = $this->database->update(self::BASE)->fields(['phone__e164' => $e164])
+          ->condition('id', $row->id)->condition('revision_id', $row->revision_id)
+          ->condition('phone__value', $row->phone__value)->isNull('phone__e164')->execute();
+        $revision = $this->database->update(self::REVISION)->fields(['phone__e164' => $e164])
+          ->condition('revision_id', $row->revision_id)
+          ->condition('phone__value', $row->phone__value)->isNull('phone__e164')->execute();
+        if ($base !== 1 || $revision !== 1) {
+          throw new \RuntimeException('Contact phone rows changed during derivation; run the update again.');
+        }
+        $this->database->insert(self::TABLE)->fields([
+          'revision_id' => $row->revision_id,
+          'id' => $row->id,
+          'e164' => $e164,
+          'derived' => $this->time->getRequestTime(),
+        ])->execute();
+        $next['derived']++;
       }
-      catch (NumberParseException) {
-        $sandbox['unreadable']++;
-        continue;
-      }
-      // Each write repeats the read conditions, so a concurrent change wins.
-      $base = $this->database->update(self::BASE)->fields(['phone__e164' => $e164])
-        ->condition('id', $row->id)->condition('revision_id', $row->revision_id)
-        ->condition('phone__value', $row->phone__value)->isNull('phone__e164')->execute();
-      $revision = $this->database->update(self::REVISION)->fields(['phone__e164' => $e164])
-        ->condition('revision_id', $row->revision_id)
-        ->condition('phone__value', $row->phone__value)->isNull('phone__e164')->execute();
-      if ($base !== 1 || $revision !== 1) {
-        $transaction->rollBack();
-        throw new \RuntimeException('Contact phone rows changed during derivation; run the update again.');
-      }
-      $this->database->insert(self::TABLE)->fields([
-        'revision_id' => $row->revision_id,
-        'id' => $row->id,
-        'e164' => $e164,
-        'derived' => $this->time->getRequestTime(),
-      ])->execute();
-      $sandbox['derived']++;
+      TransactionScope::commit($transaction);
     }
-    unset($transaction);
-    $sandbox['#finished'] = $sandbox['total'] > 0 ? min(0.99, $sandbox['seen'] / $sandbox['total']) : 0.99;
+    catch (\Throwable $error) {
+      TransactionScope::rollBack($this->database, $transaction);
+      throw $error;
+    }
+    $next['#finished'] = $next['total'] > 0 ? min(0.99, $next['seen'] / $next['total']) : 0.99;
+    $sandbox = $next;
     return NULL;
   }
 
