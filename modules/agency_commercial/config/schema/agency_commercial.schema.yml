@@ -1,0 +1,16 @@
+agency_commercial.phone:
+  type: config_object
+  label: 'Agency contact phone policy'
+  constraints:
+    FullyValidatable: ~
+  mapping:
+    default_region:
+      type: string
+      label: 'Region for numbers typed without a country code'
+      constraints:
+        Regex:
+          pattern: '/^([A-Z]{2})?\z/'
+          message: 'The region must be empty or a two-letter ISO 3166-1 country code.'
+    validate_changed_input:
+      type: boolean
+      label: 'Refuse new or changed phone input that cannot be read as a phone number'

@@ -7,6 +7,7 @@ namespace Drupal\Tests\agency\Kernel;
 use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\agency_commercial\ContactMigration\ContactFieldDefinitions;
 use Drupal\agency_commercial\ContactMigration\ContactFieldUpgrade;
+use Drupal\agency_commercial\ContactMigration\PhoneRegion;
 use Drupal\Core\Entity\EntityDefinitionUpdateManagerInterface;
 use Drupal\Component\Serialization\PhpSerialize;
 use Drupal\Core\Database\Database;
@@ -57,7 +58,7 @@ final class CommercialContactFieldsTest extends KernelTestBase {
     parent::setUp();
     $this->installEntitySchema('user');
     $this->installEntitySchema('entity_test_rev');
-    $this->installConfig(['system', 'user', 'address']);
+    $this->installConfig(['system', 'user', 'address', 'agency_commercial']);
   }
 
   /**
@@ -73,9 +74,65 @@ final class CommercialContactFieldsTest extends KernelTestBase {
     $contact = $this->container->get('entity_type.manager')->getStorage('entity_test_rev')->create([]);
     $this->assertInstanceOf(ContentEntityInterface::class, $contact);
     $contact->set('phone', 'not-a-number');
-    $this->assertGreaterThan(0, $contact->get('phone')->validate()->count());
+    $violations = $contact->get('phone')->validate();
+    $this->assertCount(1, $violations);
+    $this->assertSame('Enter a phone number such as +1 201-555-0123.', (string) $violations->get(0)->getMessage());
     $contact->set('phone', '+12025550101');
     $this->assertCount(0, $contact->get('phone')->validate());
+  }
+
+  /**
+   * People may type common formats; they are kept as typed and normalized.
+   */
+  public function testCommonPhoneFormatsAreAcceptedAndNormalized(): void {
+    $storage = $this->container->get('entity_type.manager')->getStorage('entity_test_rev');
+    foreach ([
+      '(202) 555-0143' => '+12025550143',
+      '202.555.0143' => '+12025550143',
+      '+1 202 555 0143' => '+12025550143',
+      '+44 20 7946 0958' => '+442079460958',
+    ] as $typed => $e164) {
+      $contact = $storage->create(['phone' => $typed]);
+      $this->assertCount(0, $contact->get('phone')->validate(), $typed);
+      $contact->save();
+      $this->assertSame($typed, $contact->get('phone')->value);
+      $this->assertSame($e164, $contact->get('phone')->e164);
+    }
+  }
+
+  /**
+   * Stored source values never block an edit; changed input is checked.
+   */
+  public function testOnlyNewOrChangedPhoneInputIsChecked(): void {
+    $storage = $this->container->get('entity_type.manager')->getStorage('entity_test_rev');
+    $contact = $storage->create(['name' => 'Kept', 'phone' => '+12025550143']);
+    $contact->save();
+    // A transferred value is written as received, outside entity validation.
+    $database = $this->container->get('database');
+    foreach (['entity_test_rev', 'entity_test_rev_revision'] as $table) {
+      $database->update($table)->fields(['phone__value' => 'ask reception', 'phone__e164' => NULL])->condition('id', $contact->id())->execute();
+    }
+    $storage->resetCache();
+    $loaded = $storage->load($contact->id());
+    $loaded->set('name', 'Renamed');
+    $this->assertCount(0, $loaded->get('phone')->validate());
+    $loaded->set('phone', 'still not a number');
+    $this->assertCount(1, $loaded->get('phone')->validate());
+
+    // A site may switch the check off; stored and new values then pass.
+    $this->config('agency_commercial.phone')->set('validate_changed_input', FALSE)->save();
+    $this->assertCount(0, $loaded->get('phone')->validate());
+  }
+
+  /**
+   * The phone region follows Agency, then the site, then the United States.
+   */
+  public function testPhoneRegionResolution(): void {
+    $this->assertSame('US', PhoneRegion::resolve());
+    $this->config('system.date')->set('country.default', 'GB')->save();
+    $this->assertSame('GB', PhoneRegion::resolve());
+    $this->config('agency_commercial.phone')->set('default_region', 'CA')->save();
+    $this->assertSame('CA', PhoneRegion::resolve());
   }
 
   /**
@@ -114,27 +171,18 @@ final class CommercialContactFieldsTest extends KernelTestBase {
         'phone' => $phone,
       ])->execute();
     }
-    if ($database->driver() === 'pgsql') {
-      $this->upgrade();
-      $this->upgrade();
-      $this->assertSame('telephone', $this->container->get('entity.definition_update_manager')->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
-    }
-    else {
-      try {
-        $this->upgrade();
-        $this->fail('A nontransactional conversion must be refused.');
-      }
-      catch (UpdateException $error) {
-        $this->assertStringContainsString('PostgreSQL transactional DDL', $error->getMessage());
-        $this->assertSame($type, $this->container->get('entity.definition_update_manager')->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
-      }
-    }
-    $column = $database->driver() === 'pgsql' ? 'phone__value' : 'phone';
-    $row = $database->select('entity_test_rev', 'c')->fields('c', ['id', 'revision_id', 'uuid', $column])->execute()->fetchAssoc();
+    // Every driver converts: PostgreSQL in one transaction, others in place.
+    $this->upgrade();
+    $this->upgrade();
+    $this->assertSame('telephone', $this->container->get('entity.definition_update_manager')->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
+    $this->assertArrayNotHasKey('entity_test_rev', $this->container->get('entity.definition_update_manager')->getChangeList());
+    $column = 'phone__value';
+    $row = $database->select('entity_test_rev', 'c')->fields('c', ['id', 'revision_id', 'uuid', $column, 'phone__e164'])->execute()->fetchAssoc();
     $this->assertSame(17, (int) $row['id']);
     $this->assertSame(23, (int) $row['revision_id']);
     $this->assertSame($uuid, $row['uuid']);
     $this->assertSame($values[23], $row[$column]);
+    $this->assertNull($row['phone__e164']);
     $this->assertSame($values, $database->select('entity_test_rev_revision', 'r')->fields('r', ['revision_id', $column])->condition('id', 17)->orderBy('revision_id')->execute()->fetchAllKeyed());
   }
 
@@ -203,6 +251,41 @@ final class CommercialContactFieldsTest extends KernelTestBase {
     $this->upgrade();
     $this->assertSame('telephone', $manager->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
     $this->assertSame('+1 202 555 0101', $database->select('entity_test_rev', 'c')->fields('c', ['phone__value'])->condition('id', 17)->execute()->fetchField());
+  }
+
+  /**
+   * Without transactional DDL, an interrupted conversion resumes on rerun.
+   */
+  #[DataProvider('legacyTypes')]
+  public function testInterruptedConversionResumes(string $type): void {
+    $database = $this->container->get('database');
+    if ($database->driver() === 'pgsql') {
+      $this->markTestSkipped('PostgreSQL converts in one transaction and never stops part way.');
+    }
+    $this->legacyPhone($type);
+    $database->insert('entity_test_rev')->fields([
+      'id' => 5, 'revision_id' => 9, 'uuid' => 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      'type' => 'entity_test_rev', 'langcode' => 'en', 'phone' => '(202) 555-0143',
+    ])->execute();
+    foreach ([8 => 'front desk', 9 => '(202) 555-0143'] as $revision => $phone) {
+      $database->insert('entity_test_rev_revision')->fields([
+        'id' => 5, 'revision_id' => $revision, 'langcode' => 'en', 'phone' => $phone,
+      ])->execute();
+    }
+    // Simulate a run that stopped after renaming only the base table column.
+    $database->schema()->changeField('entity_test_rev', 'phone', 'phone__value', ['type' => 'varchar', 'length' => 256, 'not null' => FALSE]);
+
+    $this->upgrade();
+    $this->upgrade();
+    $manager = $this->container->get('entity.definition_update_manager');
+    $this->assertSame('telephone', $manager->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
+    $this->assertArrayNotHasKey('entity_test_rev', $manager->getChangeList());
+    $this->assertSame('(202) 555-0143', $database->select('entity_test_rev', 'c')->fields('c', ['phone__value'])->execute()->fetchField());
+    $this->assertSame([8 => 'front desk', 9 => '(202) 555-0143'], $database->select('entity_test_rev_revision', 'r')->fields('r', ['revision_id', 'phone__value'])->orderBy('revision_id')->execute()->fetchAllKeyed());
+    foreach (['entity_test_rev', 'entity_test_rev_revision'] as $table) {
+      $this->assertFalse($database->schema()->fieldExists($table, 'phone'));
+      $this->assertTrue($database->schema()->fieldExists($table, 'phone__e164'));
+    }
   }
 
   /**

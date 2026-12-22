@@ -1,0 +1,7 @@
+agency_commercial.phone_settings:
+  path: '/admin/config/regional/agency-contact-phones'
+  defaults:
+    _form: '\Drupal\agency_commercial\Form\PhoneSettingsForm'
+    _title: 'Agency contact phones'
+  requirements:
+    _permission: 'administer agency contact phones'

@@ -1,0 +1,5 @@
+agency_commercial.phone_settings:
+  title: 'Agency contact phones'
+  description: 'Set how contact phone numbers are read and checked.'
+  route_name: agency_commercial.phone_settings
+  parent: system.admin_config_regional

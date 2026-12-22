@@ -18,9 +18,12 @@ use Drupal\Core\Utility\UpdateException;
 /**
  * Preserves phone history across string and Telephone storage upgrades.
  *
- * Conversion requires PostgreSQL transactional DDL and an exclusive table lock.
- * Installing current definitions and repeat no-op updates work on every driver.
- * The host owns module installation, provider names and the update-hook number.
+ * PostgreSQL converts inside one transaction under an exclusive table lock.
+ * Other drivers cannot roll back DDL, so they rename the stored column in
+ * place, add the nullable E.164 column and record the new definition. Every
+ * step checks the physical state first, so an interrupted run resumes. Stored
+ * values are compared before and after on every driver. The host owns module
+ * installation, provider names and the update-hook number.
  */
 final class ContactFieldUpgrade {
 
@@ -97,10 +100,18 @@ final class ContactFieldUpgrade {
       throw new UpdateException('Telephone storage downgrade is not supported.');
     }
     // Refuse partial upgrades even when both plugin definitions appear current.
+    // Without transactional DDL an interrupted conversion may leave a table
+    // renamed; only that resumable state is accepted besides the two layouts.
+    $resumable = $old && !$this->transactionalDdl();
     $entityType = $this->entities->getDefinition($installed->getTargetEntityTypeId());
     foreach ([$entityType->getBaseTable(), $entityType->getRevisionTable()] as $table) {
-      if (!$table || !$this->database->schema()->tableExists($table)
-        || $this->database->schema()->fieldExists($table, 'phone') !== $old
+      if (!$table || !$this->database->schema()->tableExists($table)) {
+        throw new UpdateException('Telephone columns disagree with the installed definition.');
+      }
+      if ($resumable && $this->phoneState($table, 'phone', 'phone__value', 'phone__e164') !== 'mixed') {
+        continue;
+      }
+      if ($this->database->schema()->fieldExists($table, 'phone') !== $old
         || $this->database->schema()->fieldExists($table, 'phone__value') === $old
         || $this->database->schema()->fieldExists($table, 'phone__e164') === $old) {
         throw new UpdateException('Telephone columns disagree with the installed definition.');
@@ -158,9 +169,6 @@ final class ContactFieldUpgrade {
       || $installed->getCardinality() !== 1 || !$installed->isRevisionable() || $installed->hasCustomStorage()) {
       throw new UpdateException('Unreviewed contact source storage layout.');
     }
-    if ($this->database->driver() !== 'pgsql' || !$this->database->supportsTransactionalDDL()) {
-      throw new UpdateException('Contact field conversion requires PostgreSQL transactional DDL.');
-    }
     $mapping = $storage->getTableMapping();
     if (!$mapping instanceof DefaultTableMapping || !$mapping->allowsSharedTableStorage($installed)) {
       throw new UpdateException('Contact field conversion requires shared base-field storage.');
@@ -169,6 +177,10 @@ final class ContactFieldUpgrade {
     $keys = [$entityType->getKey('id'), $entityType->getKey('revision')];
     $column = $mapping->getFieldColumnName($installed, 'value');
     $targetColumn = $mapping->getFieldColumnName($definition, 'value');
+    if (!$this->transactionalDdl()) {
+      $this->convertInPlace($entityTypeId, $tables, $keys, $installed, $definition, $mapping);
+      return;
+    }
     foreach ($tables as $table) {
       if (!is_string($table) || !preg_match('/^[a-z][a-z0-9_]*$/D', $table)) {
         throw new UpdateException('Unreviewed contact source table.');
@@ -239,6 +251,91 @@ final class ContactFieldUpgrade {
       $this->installedSchema->setLastInstalledFieldStorageDefinition($installed);
       $this->entities->clearCachedDefinitions();
       throw $error;
+    }
+  }
+
+  /**
+   * Reports whether this connection converts inside one DDL transaction.
+   */
+  private function transactionalDdl(): bool {
+    return $this->database->driver() === 'pgsql' && $this->database->supportsTransactionalDDL();
+  }
+
+  /**
+   * Classifies one table as legacy, converted, or mid-conversion.
+   */
+  private function phoneState(string $table, string $legacy, string $value, string $e164): string {
+    $schema = $this->database->schema();
+    $hasLegacy = $schema->fieldExists($table, $legacy);
+    $hasValue = $schema->fieldExists($table, $value);
+    $hasE164 = $schema->fieldExists($table, $e164);
+    return match (TRUE) {
+      $hasLegacy && !$hasValue && !$hasE164 => 'legacy',
+      !$hasLegacy && $hasValue && $hasE164 => 'converted',
+      !$hasLegacy && $hasValue => 'renamed',
+      default => 'mixed',
+    };
+  }
+
+  /**
+   * Converts without transactional DDL by renaming the stored column.
+   *
+   * Each table is renamed in place, so no value is copied or rewritten. A
+   * rerun after an interruption continues from the physical state. Values
+   * keyed by entity and revision ID must match before and after.
+   */
+  private function convertInPlace(string $entityTypeId, array $tables, array $keys, FieldStorageDefinitionInterface $installed, FieldStorageDefinitionInterface $definition, DefaultTableMapping $mapping): void {
+    if ($this->database->inTransaction()) {
+      throw new UpdateException('Contact field conversion refuses an active transaction.');
+    }
+    $legacy = $mapping->getFieldColumnName($installed, 'value');
+    $value = $mapping->getFieldColumnName($definition, 'value');
+    $e164 = $mapping->getFieldColumnName($definition, 'e164');
+    $columns = $definition->getColumns();
+    if ($legacy === $value || !isset($columns['value'], $columns['e164'])) {
+      throw new UpdateException('Unreviewed telephone storage definition.');
+    }
+    $schema = $this->database->schema();
+    $before = [];
+    foreach ($tables as $table) {
+      if (!is_string($table) || !preg_match('/^[a-z][a-z0-9_]*$/D', $table)) {
+        throw new UpdateException('Unreviewed contact source table.');
+      }
+      $state = $this->phoneState($table, $legacy, $value, $e164);
+      if ($state === 'mixed') {
+        throw new UpdateException('Telephone columns disagree with the installed definition.');
+      }
+      foreach ($keys as $key) {
+        if (!$schema->fieldExists($table, $key)) {
+          throw new UpdateException('Missing contact history column.');
+        }
+      }
+      $before[$table] = $this->snapshot($table, $keys, $state === 'legacy' ? $legacy : $value);
+    }
+    foreach ($tables as $table) {
+      if ($this->phoneState($table, $legacy, $value, $e164) === 'legacy') {
+        $schema->changeField($table, $legacy, $value, ['not null' => FALSE] + $columns['value']);
+      }
+      if (!$schema->fieldExists($table, $e164)) {
+        $schema->addField($table, $e164, ['not null' => FALSE] + $columns['e164']);
+      }
+    }
+    // The columns now hold the data. Core adds the indexes and records the
+    // definition; the flag tells it the column changes are already done.
+    $handled = clone $definition;
+    $handled->setSetting('column_changes_handled', TRUE);
+    $this->definitions->updateFieldStorageDefinition($handled);
+    $this->installedSchema->setLastInstalledFieldStorageDefinition($definition);
+    $this->entities->clearCachedDefinitions();
+    foreach ($tables as $table) {
+      $after = $this->snapshot($table, $keys, $value);
+      if (array_map('get_object_vars', $after) !== array_map('get_object_vars', $before[$table])) {
+        throw new UpdateException('Restored contact history differs from the source.');
+      }
+    }
+    $updated = $this->definitions->getFieldStorageDefinition('phone', $entityTypeId);
+    if (!$updated || $updated->getType() !== 'telephone' || $updated->getColumns() !== $columns) {
+      throw new UpdateException('Telephone storage update did not complete.');
     }
   }
 
