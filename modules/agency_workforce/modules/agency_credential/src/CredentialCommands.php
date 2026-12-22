@@ -6,6 +6,7 @@ namespace Drupal\agency_credential;
 
 use Drupal\agency\Evidence\MinimizedOutbox;
 use Drupal\agency\Identity\PersonBindingInterface;
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\agency_credential\Entity\Credential;
 use Drupal\agency_credential\Entity\CredentialVerification;
 use Drupal\agency_credential\Exception\CredentialRefusal;
@@ -93,7 +94,6 @@ final class CredentialCommands {
     private readonly PersonBindingInterface $principal,
     private readonly MinimizedOutbox $outbox,
     private readonly TimeInterface $time,
-    private readonly TransactionCommitter $committer,
   ) {}
 
   /**
@@ -389,7 +389,7 @@ final class CredentialCommands {
     try {
       $replay = $this->replay($intent, $hash);
       if ($replay !== NULL) {
-        $this->committer->commit($transaction);
+        TransactionBoundary::commit($transaction);
         unset($transaction);
         return ['outcome' => 'committed', 'receipt' => $replay];
       }
@@ -410,7 +410,7 @@ final class CredentialCommands {
         'payload_hash' => $hash,
         'receipt' => json_encode($receipt, JSON_THROW_ON_ERROR),
       ])->execute();
-      $this->committer->commit($transaction);
+      TransactionBoundary::commit($transaction);
       unset($transaction);
       return ['outcome' => 'committed', 'receipt' => $receipt];
     }

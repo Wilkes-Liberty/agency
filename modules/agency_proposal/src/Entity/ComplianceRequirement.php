@@ -9,20 +9,6 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
 
 /**
  * Stores one immutable requirement of exactly one solicitation revision.
- *
- * Drupal 10 uses the annotation; Drupal 11 uses the attribute below.
- *
- * @\Drupal\Core\Entity\Annotation\ContentEntityType(
- *   id = "agency_compliance_requirement",
- *   label = @Translation("Compliance requirement"),
- *   handlers = {
- *     "access" = "Drupal\agency_proposal\Access\DenyAccess",
- *     "storage" = "Drupal\agency_proposal\Storage\AppendOnlyStorage"
- *   },
- *   base_table = "agency_compliance_requirement",
- *   entity_keys = {"id" = "id", "uuid" = "uuid"},
- *   internal = TRUE
- * )
  */
 #[ContentEntityType(
   id: 'agency_compliance_requirement',

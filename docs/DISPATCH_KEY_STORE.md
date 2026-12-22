@@ -29,8 +29,8 @@ gateway.
 
 Six real SQL cases cover reserve/retry/uncertain/sent transitions, sent and
 digest conflicts, remember-without-reserve, competing connections, invalid
-table mapping and visible persistence failures. They pass on Drupal 10.6
-and 11.4 with PostgreSQL. Removing the unique digest index makes the
+table mapping and visible persistence failures. They pass on Drupal 11.4
+and 11.5 with PostgreSQL. Removing the unique digest index makes the
 competing-connection case fail to refuse. All six cases are required in
 each supported CI lane, including MySQL.
 

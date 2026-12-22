@@ -30,7 +30,7 @@ function agency_personnel_audit_test_user_role_insert(RoleInterface $role): void
  * Implements hook_ENTITY_TYPE_update() for user_role.
  */
 function agency_personnel_audit_test_user_role_update(RoleInterface $role): void {
-  $original = version_compare(\Drupal::VERSION, '11.3.0', '>=') ? $role->getOriginal() : ($role->original ?? NULL);
+  $original = $role->getOriginal();
   $before = $original instanceof RoleInterface ? $original->getPermissions() : [];
   \Drupal::service('agency_personnel_audit_test.auditor')->onRolePermissionsChanged($role->id(), $before, $role->getPermissions());
 }

@@ -7,7 +7,7 @@ namespace Drupal\agency\Hook;
 use Drupal\Core\Hook\Attribute\Hook;
 
 /**
- * Runtime requirements for Drupal versions that support class-based hooks.
+ * Reports missing tenant configuration on the status report.
  */
 final class AgencyRequirements {
 

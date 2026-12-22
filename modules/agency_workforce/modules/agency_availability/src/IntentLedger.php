@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Drupal\agency_availability;
 
 use Drupal\agency_availability\Exception\AvailabilityRefusal;
-use Drupal\agency_staff\Storage\TransactionBoundary;
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\Component\Uuid\Uuid;
 use Drupal\Core\Database\Connection;
 

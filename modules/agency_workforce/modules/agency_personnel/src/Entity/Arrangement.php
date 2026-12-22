@@ -12,23 +12,6 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
 
 /**
  * Effective-dated employment or consulting facts; every change is a revision.
- *
- * @\Drupal\Core\Entity\Annotation\ContentEntityType(
- *   id = "agency_arrangement",
- *   label = @Translation("Arrangement"),
- *   handlers = {
- *     "access" = "Drupal\agency_personnel\Access\DenyAccess"
- *   },
- *   base_table = "agency_arrangement",
- *   revision_table = "agency_arrangement_revision",
- *   entity_keys = {"id" = "id", "uuid" = "uuid", "revision" = "revision_id"},
- *   revision_metadata_keys = {
- *     "revision_user" = "revision_user",
- *     "revision_created" = "revision_created",
- *     "revision_log_message" = "revision_log_message"
- *   },
- *   internal = TRUE
- * )
  */
 #[ContentEntityType(
   id: 'agency_arrangement',

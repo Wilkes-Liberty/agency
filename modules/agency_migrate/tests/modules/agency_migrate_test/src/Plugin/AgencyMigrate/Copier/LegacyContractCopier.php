@@ -14,13 +14,6 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
 
 /**
  * Models an existing adapter that has not implemented history qualification.
- *
- * @\Drupal\agency_migrate\Annotation\MigrateCopier(
- *   id = "legacy_contract",
- *   label = @Translation("Legacy contract adapter"),
- *   source_type = "agency_migrate_legacy_item",
- *   target_type = "agency_migrate_fallback_item"
- * )
  */
 #[MigrateCopier(
   id: 'legacy_contract',

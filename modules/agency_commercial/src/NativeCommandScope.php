@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_commercial;
 
-use Drupal\agency_migrate\TransactionBoundary;
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Database\Transaction\TransactionManagerBase;
 use Drupal\Core\Entity\ContentEntityInterface;
