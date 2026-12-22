@@ -16,7 +16,10 @@ returns `entity_type`, string `id` and `Metadata::TYPES`, or NULL when hidden.
 Search providers, credentials, collection names and source mappings remain host
 adapters. No service is enabled and no installed storage authority changes.
 
-Every indexed property must equal its current counterpart. Hidden and obsolete
+Adapters must restrict matching to the fields in `Metadata::TYPES`. Extra
+indexed fields or a record type outside the installed mapping exclude a hit,
+even without a type filter. Every indexed property must equal its current
+counterpart. Hidden and obsolete
 matches consume candidate work but no visible page slots. Duplicate keys are
 ignored. Pages contain at most 25 hits; at most 20 pages and 2,000 candidates are
 considered. An oversized batch is refused. Authorization is rechecked during
