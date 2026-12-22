@@ -11,6 +11,7 @@ use Drupal\Core\Entity\Sql\SqlEntityStorageInterface;
 use Drupal\Core\Entity\Sql\DefaultTableMapping;
 use Drupal\Component\Uuid\Uuid;
 use Drupal\file\FileInterface;
+use Drupal\mysql\Driver\Database\mysql\Connection as MysqlConnection;
 
 /**
  * Qualifies existing conversion identity, agreement and account subjects.
@@ -313,6 +314,21 @@ final class ConversionPreparation {
   }
 
   /**
+   * Reads the session isolation level on MySQL and MariaDB.
+   *
+   * MariaDB before 11.1 names the variable tx_isolation; MySQL 8.0 removed
+   * that name in favor of transaction_isolation.
+   */
+  private function mysqlIsolationQuery(): string {
+    $database = $this->database;
+    if ($database instanceof MysqlConnection && $database->isMariaDb()
+      && version_compare($database->version(), '11.1', '<')) {
+      return 'SELECT @@tx_isolation';
+    }
+    return 'SELECT @@transaction_isolation';
+  }
+
+  /**
    * Freezes source predicates, including new profile and dedicated field rows.
    *
    * Entity row locks alone do not protect owner uniqueness or field insertions.
@@ -325,7 +341,7 @@ final class ConversionPreparation {
     $driver = $this->database->driver();
     $isolation = match ($driver) {
       'pgsql' => $this->database->query('SHOW transaction_isolation')->fetchField(),
-      'mysql' => $this->database->query('SELECT @@transaction_isolation')->fetchField(),
+      'mysql' => $this->database->query($this->mysqlIsolationQuery())->fetchField(),
       default => '',
     };
     $isolation = strtolower(str_replace('-', ' ', (string) $isolation));
