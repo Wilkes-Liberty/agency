@@ -1,0 +1,4 @@
+perform agency data subject operations:
+  title: 'Perform data-subject operations'
+  description: 'Locate, export and erase one person''s commercial contact data for a named tenant. Export reveals personal data and erase removes it. Each operation writes a receipt.'
+  restrict access: true

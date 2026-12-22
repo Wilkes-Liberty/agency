@@ -1,0 +1,8 @@
+name: Agency Data Subject Operations
+type: module
+description: 'Locates, exports and erases one person''s commercial contact data for a tenant, with receipts. Enabling it changes no records and grants no access.'
+core_version_requirement: ^11.4
+package: Agency
+dependencies:
+  - agency:agency_commercial_contacts
+  - audit_chain:audit_chain
