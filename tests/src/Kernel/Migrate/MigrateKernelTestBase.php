@@ -95,6 +95,15 @@ abstract class MigrateKernelTestBase extends KernelTestBase {
   }
 
   /**
+   * Applies only to cases that need authority or contact claim row locks.
+   */
+  protected function requireRowLockingDriver(): void {
+    if (!in_array($this->container->get('database')->driver(), ['mysql', 'pgsql'], TRUE)) {
+      $this->markTestSkipped('Migration authority and contact claim row locks require MySQL or MariaDB (mysql) or PostgreSQL (pgsql).');
+    }
+  }
+
+  /**
    * Adds a shared-table map to the synthetic Agency target for one test.
    */
   protected function installMapTarget(): void {

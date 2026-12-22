@@ -40,6 +40,7 @@ final class NativeOpportunityRecordsTest extends MigrateKernelTestBase {
    * Exercises native commands, references, history, denial and rollback.
    */
   public function testNativeOpportunityCommands(): void {
+    $this->requireRowLockingDriver();
     $this->container->get('state')->set('agency_migrate_test.native_pipeline', TRUE);
     $this->container->get('entity_type.manager')->clearCachedDefinitions();
     $this->installEntitySchema('agency_organization');
