@@ -36,7 +36,7 @@ or stale retry. Transport and outcome mapping must preserve prior uncertainty.
 The Kernel proof uses actual database writes and an independent connection to
 observe committed claims. It injects failed evidence inserts, rejects concurrent
 claims, exercises late outcomes and retries, and refuses foreign or changed
-source facts. It runs on the Drupal 10.6 floor and the 11.x commercial matrices;
+source facts. It runs on the Drupal 11.4 floor and the current 11.x matrices;
 the PostgreSQL lane exercises the supported host database as well as MySQL.
 
 Deferred PostgreSQL evidence constraints are also exercised at COMMIT. Cleanup
