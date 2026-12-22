@@ -19,6 +19,10 @@ function agency_commercial_contacts_post_update_retire_telephone_validation(): s
     \Drupal::service('update.update_hook_registry'),
     \Drupal::service('keyvalue'),
   ))->retire();
+  // Returning success here would consume the only automatic retirement.
+  if (array_key_exists(TelephoneValidationRetirement::MODULE, \Drupal::config('core.extension')->get('module') ?? [])) {
+    throw new \RuntimeException($message);
+  }
   \Drupal::logger('agency_commercial_contacts')->notice($message);
   return $message;
 }
