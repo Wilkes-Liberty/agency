@@ -213,6 +213,18 @@ through its public contract rather than copying its implementation. Field Guard
 provides the explicit-permission check used at coordinator authorization
 boundaries; Agency does not reproduce that access primitive.
 
+### Database support
+
+Use MySQL 8.0 or PostgreSQL 16 for migration authority and commercial
+contact source claims. These operations require row locks. MariaDB uses
+Drupal's `mysql` driver and passes the driver checks, but the dedicated
+MariaDB job tests only contact phone storage.
+
+SQLite support is limited to contact phone storage. Migration authority and
+contact source claims refuse SQLite even if the modules are installed.
+See [database requirements and test coverage](docs/DEVELOPMENT.md#database-requirements-and-test-coverage)
+before choosing a database.
+
 ## Supported versions
 
 - PHP 8.3 or later
