@@ -8,7 +8,6 @@ dependencies:
   - agency:agency_organization
   - agency:agency_migrate
   - drupal:user
-  - drupal:telephone
+  - telephone:telephone (>=2.0.0)
   - drupal:options
   - address:address
-  - telephone_validation:telephone_validation

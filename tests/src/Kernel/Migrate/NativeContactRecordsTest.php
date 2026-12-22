@@ -44,7 +44,7 @@ final class NativeContactRecordsTest extends MigrateKernelTestBase {
   protected static $modules = [
     'agency_workforce', 'agency_organization', 'agency_commercial',
     'agency_commercial_contacts', 'options', 'telephone',
-    'telephone_validation', 'address',
+    'address',
   ];
 
   /**
@@ -53,6 +53,8 @@ final class NativeContactRecordsTest extends MigrateKernelTestBase {
   public function testNativeContactCommands(): void {
     $this->installEntitySchema('agency_organization');
     $this->installEntitySchema('agency_commercial_contact');
+    $this->container->get('module_handler')->loadInclude('agency_commercial_contacts', 'install');
+    agency_commercial_contacts_update_10002();
     $this->installSchema('agency_commercial_contacts', ['agency_organization_commerce', 'agency_contact_source_claim']);
     $database = $this->container->get('database');
     $manager = $this->container->get('entity_type.manager');
