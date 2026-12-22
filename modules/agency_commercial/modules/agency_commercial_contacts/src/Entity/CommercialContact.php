@@ -22,6 +22,7 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
   handlers: [
     'access' => 'Drupal\\agency_commercial\\Access\\DenyAccess',
     'storage' => 'Drupal\\agency_migrate\\SharedIdentityStorage',
+    'storage_schema' => 'Drupal\\agency_commercial_contacts\\ContactStorageSchema',
   ],
   base_table: 'agency_commercial_contact',
   revision_table: 'agency_commercial_contact_revision',

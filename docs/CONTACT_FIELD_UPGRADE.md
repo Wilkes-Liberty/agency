@@ -42,17 +42,43 @@ Contact Phone Review is enabled, or in configuration directly.
   which validates. No user-settable flag, permission or option skips the check.
   The only exemption is the transfer and restoration code, which writes rows
   directly.
-- **Review.** The status report counts contacts whose stored phone has no
-  E.164 number. Reports > Agency contact phones needing review, provided by the optional Agency Contact Phone Review module, lists them, with
-  the stored value, tenant and UUID, for users with the restricted
-  `review agency contact phones` permission and a full-tenant review grant.
-  Provide `agency_commercial_contacts.phone_review_grant` implementing
-  `PhoneReviewGrantInterface`. Without a grant, the report is denied and the
-  status page omits the count, including for user 1. Contacts are private records with
-  no edit form of their own. To fix one, re-enter the number, with its country
-  code if needed, wherever your site edits contacts. That save goes through the
-  Agency contact update command, which checks the number and stores its
-  normalized form, and the contact leaves the list.
+- **Review.** Phone review works without custom code once the installation
+  tenant resolves (see below).
+  - *Status report.* Anyone who can see the status report sees counts for the
+    installation tenant: phones that cannot be read and need review, and,
+    separately, phones that can be read but have no E.164 number yet. It shows
+    no values or contact identifiers. When no tenant resolves, the row says why
+    and links to the installation tenant setting.
+  - *Report.* Reports > Agency contact phones needing review
+    (`/admin/reports/agency-contact-phones`), from the optional Agency Contact
+    Phone Review module, lists the tenant's phones without an E.164 number:
+    the value as stored, whether it can be derived or cannot be read, and the
+    contact UUID. The UUID links to the site's contact edit screen when the
+    site provides `ContactEditLinkResolverInterface`. The page shows the total
+    and links to the CSV and JSON exports.
+  - *Access.* The report and exports need the restricted
+    `review agency contact phones` permission and a tenant grant from
+    `agency_commercial_contacts.phone_review_grant`. The default grant,
+    `TenantPhoneReviewGrant`, gives a permission holder the installation
+    tenant, and nothing when the tenant is ambiguous. A host with its own
+    tenant grants replaces that service, for example in a service provider's
+    `alter()`.
+  - *Fixing one.* Contacts are private records with no edit form of their own.
+    Re-enter the number, with its country code if needed, wherever your site
+    edits contacts. That save goes through the Agency contact update command,
+    which checks the number and stores its normalized form, and the contact
+    leaves the list.
+- **Deriving missing numbers.** Transfers can write a readable number without
+  its E.164 form. Cron queues a sweep (`agency_contact_phone_derivation`) when
+  such phones, or the phone region, have changed since the last sweep. A
+  failed batch is logged and ends that sweep instead of retrying every cron. It runs in batches of 200
+  contacts with the same rules and ledger as update 10006. From the command
+  line, `drush agency:contact-phones:derive` does the same at once, and running
+  it again derives nothing new. `drush agency:contact-phones:report` prints the
+  counts and lists the phones that cannot be read (`--all` adds the derivable
+  ones, `--tenant` picks a tenant, `--format=csv` exports).
+- **Index.** Contacts are indexed on `(tenant_uuid, phone__e164)`. Update 11001
+  of Commercial Contacts adds the index to existing sites.
 
 ## Installation tenant, edit links and exports
 

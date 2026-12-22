@@ -8,6 +8,7 @@
 use Drupal\agency_commercial\ContactMigration\ContactFieldDefinitions;
 use Drupal\agency_commercial\ContactMigration\ContactFieldUpgrade;
 use Drupal\agency_commercial_contacts\CommerceRevision;
+use Drupal\agency_commercial_contacts\ContactStorageSchema;
 use Drupal\agency_commercial_contacts\PhoneDerivation;
 use Drupal\agency_commercial_contacts\SourceClaimHistory;
 
@@ -97,4 +98,25 @@ function agency_commercial_contacts_update_10005(): void {
  */
 function agency_commercial_contacts_update_10006(array &$sandbox): ?string {
   return (new PhoneDerivation(\Drupal::database(), \Drupal::time(), \Drupal::state()))->backfill($sandbox);
+}
+
+/**
+ * Indexes contacts by tenant and normalized phone for the phone review.
+ */
+function agency_commercial_contacts_update_11001(): string {
+  $manager = \Drupal::entityDefinitionUpdateManager();
+  $installed = $manager->getEntityType('agency_commercial_contact');
+  if ($installed === NULL) {
+    return 'Commercial contacts are not installed; nothing to index.';
+  }
+  $schema = \Drupal::database()->schema();
+  if (!$schema->fieldExists('agency_commercial_contact', 'phone__e164')) {
+    return 'Contact phone storage is not converted yet; the index is added with it.';
+  }
+  $handler = \Drupal::entityTypeManager()->getDefinition('agency_commercial_contact')->getHandlerClass('storage_schema');
+  $installed->setHandlerClass('storage_schema', $handler);
+  $manager->updateEntityType($installed);
+  return $schema->indexExists('agency_commercial_contact', ContactStorageSchema::PHONE_INDEX)
+    ? 'Contacts are indexed by tenant and normalized phone.'
+    : throw new \RuntimeException('The contact phone index was not created.');
 }

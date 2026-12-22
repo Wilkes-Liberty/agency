@@ -7,10 +7,12 @@ namespace Drupal\agency_commercial_contacts;
 use Drupal\Core\Session\AccountInterface;
 
 /**
- * Resolves the current operator's explicit full-tenant phone review grant.
+ * Resolves the current operator's full-tenant phone review grant.
  *
- * Implementations must check the current tenant and actor independently of
- * Drupal roles, and return NULL for absent, partial or ambiguous grants.
+ * The default, TenantPhoneReviewGrant, grants the installation tenant to an
+ * account with the review permission. A host with its own tenant grants
+ * replaces the `agency_commercial_contacts.phone_review_grant` service.
+ * Implementations return NULL for absent, partial or ambiguous grants.
  */
 interface PhoneReviewGrantInterface {
 

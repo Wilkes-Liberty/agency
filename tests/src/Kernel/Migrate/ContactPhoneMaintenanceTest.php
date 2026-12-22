@@ -92,15 +92,18 @@ final class ContactPhoneMaintenanceTest extends MigrateKernelTestBase {
     $tenant = '10000000-0000-4000-8000-000000000001';
     $this->assertSame([2], array_map('intval', UnreadablePhones::query($database, $tenant)->execute()->fetchCol()));
     $this->assertSame([], UnreadablePhones::query($database, '10000000-0000-4000-8000-000000000002')->execute()->fetchCol());
-    $this->container->get('current_user')->setAccount(new UserSession(['uid' => 1]));
-    $denied = $this->requirements()->runtime();
-    $this->assertSame([], $denied);
-    $grant = $this->createStub(PhoneReviewGrantInterface::class);
-    $grant->method('tenant')->willReturn($tenant);
-    $this->container->set('agency_commercial_contacts.phone_review_grant', $grant);
+    // The status count needs no review grant; it shows counts only.
+    $this->container->get('current_user')->setAccount(new UserSession(['uid' => 0]));
     $runtime = $this->requirements()->runtime()['agency_commercial_contacts_phones'];
     $this->assertSame(RequirementSeverity::Warning, $runtime['severity']);
-    $this->assertSame('1 phone numbers need review', (string) $runtime['value']);
+    $this->assertSame('1 phone number needs review', (string) $runtime['value']);
+    // A host grant replaces the default one.
+    $this->container->get('current_user')->setAccount(new UserSession(['uid' => 1]));
+    $this->assertSame($tenant, UnreadablePhones::tenant());
+    $grant = $this->createStub(PhoneReviewGrantInterface::class);
+    $grant->method('tenant')->willReturn(NULL);
+    $this->container->set('agency_commercial_contacts.phone_review_grant', $grant);
+    $this->assertNull(UnreadablePhones::tenant());
 
     $this->assertSame(self::summary(0, 1), $this->backfill());
     $this->assertSame(1, (int) $database->select(PhoneDerivation::TABLE)->countQuery()->execute()->fetchField());
@@ -114,7 +117,7 @@ final class ContactPhoneMaintenanceTest extends MigrateKernelTestBase {
     for ($id = 1; $id <= $count; $id++) {
       $this->contact($id, [$id * 10 => '+1 202 555 0143']);
     }
-    $service = new PhoneDerivation($this->container->get('database'), $this->container->get('datetime.time'));
+    $service = $this->container->get('agency_commercial_contacts.phone_derivation');
     $sandbox = [];
     $this->assertNull($service->backfill($sandbox));
     $this->assertLessThan(1, $sandbox['#finished']);
@@ -184,6 +187,8 @@ final class ContactPhoneMaintenanceTest extends MigrateKernelTestBase {
       $this->container->get('database'),
       $this->retirement(),
       $this->container->get('module_handler'),
+      $this->container->get('agency.tenant_context'),
+      $this->container->get('agency_commercial_contacts.phone_review'),
     );
     $this->assertSame([], $present->configSync($sync));
   }
@@ -451,6 +456,8 @@ final class ContactPhoneMaintenanceTest extends MigrateKernelTestBase {
       $this->container->get('database'),
       $this->retirement(),
       $this->container->get('module_handler'),
+      $this->container->get('agency.tenant_context'),
+      $this->container->get('agency_commercial_contacts.phone_review'),
     );
   }
 

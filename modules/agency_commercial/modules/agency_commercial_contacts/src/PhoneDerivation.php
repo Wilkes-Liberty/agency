@@ -48,12 +48,8 @@ final class PhoneDerivation {
   public function __construct(
     private readonly Connection $database,
     private readonly TimeInterface $time,
-    private ?StateInterface $state = NULL,
-  ) {
-    // Host update hooks written before the mismatch list was added still work.
-    // @phpstan-ignore globalDrupalDependencyInjection.useDependencyInjection
-    $this->state ??= \Drupal::state();
-  }
+    private readonly StateInterface $state,
+  ) {}
 
   /**
    * Returns contacts the last backfill skipped because their rows disagree.
