@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\agency_proposal\Kernel;
 
+use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Session\AnonymousUserSession;
 use Drupal\user\Entity\User;
 use PHPUnit\Framework\Attributes\Group;
@@ -207,6 +208,13 @@ final class ProposalDenialTest extends ProposalKernelTestBase {
    * moves a late submission before the deadline.
    */
   public function testDeliveredTimeIsKeptBesideRecordedTime(): void {
+    // Keep the one-second future boundary stable across database calls.
+    $now = 1790000000;
+    $clock = $this->createStub(TimeInterface::class);
+    $clock->method('getCurrentTime')->willReturn($now);
+    $clock->method('getRequestTime')->willReturn($now);
+    $this->container->set('datetime.time', $clock);
+
     $solicitation = $this->pursuedSolicitation([
       'response_deadline' => $this->now() - 60,
       'questions_deadline' => $this->now() - 120,
@@ -231,7 +239,7 @@ final class ProposalDenialTest extends ProposalKernelTestBase {
     ]), 'delivered-recorded');
     $submission = $this->record('agency_proposal_submission', $receipt['submission_id']);
     $this->assertSame($before, (int) $submission->get('delivered_at')->value);
-    $this->assertSame($this->now(), (int) $submission->get('submitted_at')->value);
+    $this->assertSame($now, (int) $submission->get('submitted_at')->value);
     $this->assertSame($receipt['effective_at'], (int) $submission->get('submitted_at')->value);
   }
 

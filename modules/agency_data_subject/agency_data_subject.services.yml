@@ -1,0 +1,34 @@
+services:
+  agency_data_subject.legal_holds:
+    class: Drupal\agency_data_subject\ConfiguredLegalHolds
+    arguments: ['@config.factory', '@datetime.time']
+  Drupal\agency_data_subject\LegalHoldInterface: '@agency_data_subject.legal_holds'
+  agency_data_subject.receipts:
+    class: Drupal\agency_data_subject\DataSubjectReceipts
+    arguments: ['@database', '@audit_chain.logger', '@uuid', '@datetime.time']
+  agency_data_subject.contacts:
+    class: Drupal\agency_data_subject\CommercialContactSubjects
+    arguments: ['@database', '@entity_type.manager']
+  agency_data_subject.operations:
+    class: Drupal\agency_data_subject\DataSubjectOperations
+    arguments:
+      - '@database'
+      - '@current_user'
+      - '@agency_data_subject.contacts'
+      - '@agency_data_subject.legal_holds'
+      - '@agency_data_subject.receipts'
+      - '@entity_type.manager'
+      - '@cache_tags.invalidator'
+      - '@datetime.time'
+      - '@logger.channel.agency_data_subject'
+  logger.channel.agency_data_subject:
+    parent: logger.channel_base
+    arguments: ['agency_data_subject']
+  agency_data_subject.commands:
+    class: Drupal\agency_data_subject\Drush\Commands\DataSubjectCommands
+    arguments:
+      - '@agency_data_subject.operations'
+      - '@entity_type.manager'
+      - '@account_switcher'
+    tags:
+      - { name: drush.command }

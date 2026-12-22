@@ -9,6 +9,7 @@ use Drupal\agency_commercial_contacts\PhoneRequirements;
 use Drupal\agency_commercial_contacts\PhoneReviewGrantInterface;
 use Drupal\agency_commercial_contacts\TelephoneValidationRetirement;
 use Drupal\agency_commercial_contacts\UnreadablePhones;
+use Drupal\Core\Config\MemoryStorage;
 use Drupal\Core\Extension\Extension;
 use Drupal\Core\Extension\ModuleExtensionList;
 use Drupal\Core\Extension\Requirement\RequirementSeverity;
@@ -127,6 +128,141 @@ final class ContactPhoneMaintenanceTest extends MigrateKernelTestBase {
     } while ($sandbox['#finished'] < 1);
     $this->assertSame(3, $passes);
     $this->assertStringStartsWith('Derived E.164 numbers for ' . $count . ' contacts.', (string) $summary);
+  }
+
+  /**
+   * A contact whose current and revision rows disagree is skipped, not fatal.
+   */
+  public function testBackfillSkipsMismatchedContacts(): void {
+    $this->contact(1, [10 => '(202) 555-0143']);
+    $this->contact(2, [20 => '(202) 555-0144']);
+    $this->contact(3, [30 => '(202) 555-0145']);
+    // The revision row of contact 2 holds a different phone than its row.
+    $database = $this->container->get('database');
+    $database->update('agency_commercial_contact_revision')->fields(['phone__value' => '(202) 555-0199'])->condition('revision_id', 20)->execute();
+
+    $summary = $this->backfill();
+    $this->assertSame(self::summary(2, 0) . ' 1 contacts were skipped because their current and revision phone rows disagree; they are listed on the contact phone report.', $summary);
+    $this->assertSame(['count' => 1, 'ids' => [2]], PhoneDerivation::mismatches($this->container->get('state')));
+    $rows = $database->select('agency_commercial_contact', 'c')->fields('c', ['id', 'phone__e164'])->orderBy('id')->execute()->fetchAllKeyed();
+    $this->assertSame([1 => '+12025550143', 2 => NULL, 3 => '+12025550145'], $rows);
+    $this->assertNull($database->select('agency_commercial_contact_revision', 'r')->fields('r', ['phone__e164'])->condition('revision_id', 20)->execute()->fetchField());
+    $this->assertSame([], PhoneDerivation::derived($database, 2));
+    $this->assertSame([2], array_map('intval', UnreadablePhones::query($database, '10000000-0000-4000-8000-000000000001')->execute()->fetchCol()));
+
+    // A later run starts a fresh list.
+    $database->update('agency_commercial_contact_revision')->fields(['phone__value' => '(202) 555-0144'])->condition('revision_id', 20)->execute();
+    $this->assertSame(self::summary(1, 0), $this->backfill());
+    $this->assertSame(['count' => 0, 'ids' => []], PhoneDerivation::mismatches($this->container->get('state')));
+  }
+
+  /**
+   * Exported configuration that lists the retired module gets a warning.
+   */
+  public function testConfigSyncWarning(): void {
+    $sync = new MemoryStorage();
+    $this->assertSame([], $this->requirements()->configSync(NULL));
+    $this->assertSame([], $this->requirements()->configSync($sync));
+    $sync->write('core.extension', ['module' => ['telephone' => 0, 'system' => 0], 'theme' => []]);
+    $this->assertSame([], $this->requirements()->configSync($sync));
+
+    $sync->write('core.extension', [
+      'module' => ['telephone' => 0, 'telephone_validation' => 0, 'system' => 0],
+      'theme' => [],
+    ]);
+    $this->staleEntry();
+    $before = $this->requirements()->configSync($sync)['agency_commercial_contacts_config_sync'];
+    $this->assertSame(RequirementSeverity::Warning, $before['severity']);
+    $this->assertStringContainsString('Run the database updates first (drush updatedb -y), then export the configuration (drush config:export -y)', (string) $before['description']);
+
+    $this->config('core.extension')->clear('module.telephone_validation')->save();
+    $after = $this->requirements()->configSync($sync)['agency_commercial_contacts_config_sync'];
+    $this->assertStringStartsWith('Telephone 2 replaced Telephone Validation, but core.extension.yml in the configuration sync directory still lists telephone_validation.', (string) $after['description']);
+    $this->assertStringContainsString(' Export the configuration (drush config:export -y) and commit the changes.', (string) $after['description']);
+
+    // A site that still has the module's code keeps it on purpose.
+    $present = new PhoneRequirements(
+      $this->container->get('config.factory'),
+      $this->modules(['telephone_validation' => []]),
+      $this->container->get('database'),
+      $this->retirement(),
+      $this->container->get('module_handler'),
+      $this->container->get('agency.tenant_context'),
+      $this->container->get('agency_commercial_contacts.phone_review'),
+    );
+    $this->assertSame([], $present->configSync($sync));
+  }
+
+  /**
+   * Configuration that depends on the retired module keeps its entry.
+   */
+  public function testRetirementWaitsForDependentConfiguration(): void {
+    $this->staleEntry();
+    $storage = $this->container->get('config.storage');
+    // Telephone's migration moves these settings, so this field is no blocker.
+    $storage->write('field.storage.user.field_legacy_phone', [
+      'uuid' => '20000000-0000-4000-8000-000000000001',
+      'langcode' => 'en',
+      'status' => TRUE,
+      'dependencies' => ['module' => ['telephone', 'user']],
+      'id' => 'user.field_legacy_phone',
+      'field_name' => 'field_legacy_phone',
+      'entity_type' => 'user',
+      'type' => 'telephone',
+      'settings' => [],
+      'module' => 'telephone',
+      'locked' => FALSE,
+      'cardinality' => 1,
+      'translatable' => TRUE,
+      'indexes' => [],
+      'persist_with_no_fields' => FALSE,
+      'custom_storage' => FALSE,
+    ]);
+    $storage->write('field.field.user.user.field_legacy_phone', [
+      'uuid' => '20000000-0000-4000-8000-000000000002',
+      'langcode' => 'en',
+      'status' => TRUE,
+      'dependencies' => [
+        'config' => ['field.storage.user.field_legacy_phone'],
+        'module' => ['telephone', 'telephone_validation'],
+      ],
+      'third_party_settings' => ['telephone_validation' => ['format' => 0, 'country' => ['US']]],
+      'id' => 'user.user.field_legacy_phone',
+      'field_name' => 'field_legacy_phone',
+      'entity_type' => 'user',
+      'bundle' => 'user',
+      'label' => 'Legacy phone',
+      'description' => '',
+      'required' => FALSE,
+      'translatable' => FALSE,
+      'default_value' => [],
+      'default_value_callback' => '',
+      'settings' => [],
+      'field_type' => 'telephone',
+    ]);
+    $this->assertNull($this->retirement()->blocker());
+
+    $storage->write('user.role.legacy_phone_editor', [
+      'uuid' => '20000000-0000-4000-8000-000000000003',
+      'langcode' => 'en',
+      'status' => TRUE,
+      'dependencies' => ['module' => ['telephone_validation']],
+      'id' => 'legacy_phone_editor',
+      'label' => 'Legacy phone editor',
+      'weight' => 5,
+      'is_admin' => FALSE,
+      'permissions' => [],
+    ]);
+    $this->container->get('config.factory')->reset();
+    $this->assertRetirementFails($this->retirement(), 'Configuration still depends on Telephone Validation: user.role.legacy_phone_editor. Remove that dependency, then run the updates again.');
+
+    // update.php keeps core's error and names the blocker.
+    $store = $this->container->get('keyvalue')->get('post_update');
+    $store->set('existing_updates', array_values(array_diff($store->get('existing_updates', []), [TelephoneValidationRetirement::POST_UPDATE])));
+    $requirements = ['invalid_module' => ['title' => 'Missing module', 'severity' => RequirementSeverity::Error]];
+    $this->requirements()->alterUpdate($requirements);
+    $this->assertSame(RequirementSeverity::Error, $requirements['invalid_module']['severity']);
+    $this->assertStringContainsString('Configuration still depends on Telephone Validation: user.role.legacy_phone_editor.', (string) $requirements['invalid_module']['description']);
   }
 
   /**
@@ -263,7 +399,7 @@ final class ContactPhoneMaintenanceTest extends MigrateKernelTestBase {
    * Runs the backfill to completion.
    */
   private function backfill(): string {
-    $service = new PhoneDerivation($this->container->get('database'), $this->container->get('datetime.time'));
+    $service = new PhoneDerivation($this->container->get('database'), $this->container->get('datetime.time'), $this->container->get('state'));
     $sandbox = [];
     do {
       $summary = $service->backfill($sandbox);
@@ -306,6 +442,7 @@ final class ContactPhoneMaintenanceTest extends MigrateKernelTestBase {
       $modules ?? $this->container->get('extension.list.module'),
       $this->container->get('update.update_hook_registry'),
       $this->container->get('keyvalue'),
+      $this->container->get('config.manager'),
     );
   }
 

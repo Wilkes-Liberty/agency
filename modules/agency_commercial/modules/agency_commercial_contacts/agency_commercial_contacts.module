@@ -11,6 +11,8 @@ use Drupal\agency_commercial_contacts\Install\Requirements\AgencyCommercialConta
 use Drupal\agency_commercial_contacts\PhoneDerivation;
 use Drupal\agency_commercial_contacts\PhoneRequirements;
 use Drupal\agency_commercial_contacts\TelephoneValidationRetirement;
+use Drupal\Core\Config\ConfigDirectoryNotDefinedException;
+use Drupal\Core\Config\StorageInterface;
 use Drupal\Core\Database\Query\AlterableInterface;
 use Drupal\Core\Database\Query\SelectInterface;
 use Drupal\Core\Entity\EntityInterface;
@@ -63,11 +65,32 @@ function agency_commercial_contacts_update_requirements_alter(array &$requiremen
 }
 
 /**
+ * Implements hook_update_requirements().
+ */
+function agency_commercial_contacts_update_requirements(): array {
+  return agency_commercial_contacts_phone_requirements()->configSync(agency_commercial_contacts_sync_storage());
+}
+
+/**
  * Implements hook_runtime_requirements().
  */
 function agency_commercial_contacts_runtime_requirements(): array {
   return AgencyCommercialContactsRequirements::getRequirements()
-    + agency_commercial_contacts_phone_requirements()->runtime();
+    + agency_commercial_contacts_phone_requirements()->runtime()
+    + agency_commercial_contacts_phone_requirements()->configSync(agency_commercial_contacts_sync_storage());
+}
+
+/**
+ * Returns the configuration sync storage, or NULL when none is configured.
+ */
+function agency_commercial_contacts_sync_storage(): ?StorageInterface {
+  try {
+    $storage = \Drupal::service('config.storage.sync');
+  }
+  catch (ConfigDirectoryNotDefinedException) {
+    return NULL;
+  }
+  return $storage instanceof StorageInterface ? $storage : NULL;
 }
 
 /**
@@ -84,6 +107,7 @@ function agency_commercial_contacts_phone_requirements(): PhoneRequirements {
       $modules,
       \Drupal::service('update.update_hook_registry'),
       \Drupal::service('keyvalue'),
+      \Drupal::service('config.manager'),
     ),
     \Drupal::moduleHandler(),
     \Drupal::service('agency.tenant_context'),

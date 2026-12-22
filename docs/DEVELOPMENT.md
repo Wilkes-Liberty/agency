@@ -88,6 +88,12 @@ vendor/bin/phpunit -c "$PWD/web/core/phpunit.xml.dist" \
 A passing phone storage group leaves migration authority and source claim
 locking unverified. SQLite support extends only to contact phone storage.
 
+## Testing credential retries
+
+Build the claim once and reuse it with the same key after advancing the
+test clock. Rebuilding a time-dependent claim can change the payload,
+which tests conflicting key reuse instead of receipt replay.
+
 ## Install the candidate into a test host
 
 Create a Drupal recommended-project test site using the supported minor you intend to

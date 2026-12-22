@@ -377,8 +377,10 @@ final class CredentialActionTest extends CredentialKernelTestBase {
    */
   public function testReplayReturnsOriginalReceipt(): void {
     $commands = $this->container->get('agency_credential.commands');
-    $first = $commands->submitCredential($this->claim(), 'replay-submit');
-    $second = $commands->submitCredential($this->claim(), 'replay-submit');
+    $claim = $this->claim();
+    $first = $commands->submitCredential($claim, 'replay-submit');
+    $this->advance(1);
+    $second = $commands->submitCredential($claim, 'replay-submit');
     $this->assertSame($first, $second);
     $this->actAs($this->verifier);
     $ruling = $this->ruling(hash('sha256', 'evidence-v1'));

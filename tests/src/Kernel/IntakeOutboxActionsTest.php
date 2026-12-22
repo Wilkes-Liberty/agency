@@ -212,6 +212,37 @@ final class IntakeOutboxActionsTest extends KernelTestBase {
   }
 
   /**
+   * A notification sent before a failed finish needs review, never a resend.
+   */
+  public function testNotificationCompletionFailure(): void {
+    $this->receipts->record($this->intent('notify'));
+    $sent = 0;
+    $process = function (string $uuid, string $action) use (&$sent): void {
+      $this->actions->process(
+        $uuid,
+        $action,
+        static fn (object $row): array => $row->state === 'running'
+          ? ['state' => 'pending_reconcile', 'error' => 'interrupted_action']
+          : ['payload' => TRUE],
+        static function () use (&$sent): array {
+          $sent++;
+          // The transport succeeded but the result exceeds the receipt limit.
+          return ['state' => 'succeeded', 'result' => str_repeat('x', 256)];
+        },
+      );
+    };
+    $this->actions->drain(10, $process);
+    $interrupted = $this->receipts->load('receipt-a', 'notify');
+    $this->now += 301;
+    $this->actions->drain(10, $process);
+    $this->assertSame(1, $sent);
+    $this->assertSame('running', $interrupted->state);
+    $row = $this->receipts->load('receipt-a', 'notify');
+    $this->assertSame('pending_reconcile', $row->state);
+    $this->assertSame(1, (int) $row->attempt);
+  }
+
+  /**
    * Drain isolates one action failure and leaves independent intents queued.
    */
   public function testDrainIsolatesFailures(): void {

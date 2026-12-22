@@ -2,5 +2,92 @@
 
 /**
  * @file
- * Recruiting records use the Entity API; this module ships no extra tables.
+ * Recruiting records use the Entity API. Updates only add posting fields.
  */
+
+use Drupal\Core\Field\BaseFieldDefinition;
+use Drupal\Core\Field\FieldStorageDefinitionInterface;
+use Drupal\Core\Utility\UpdateException;
+
+/**
+ * Adds the posting deadline policy; existing postings keep requiring one.
+ */
+function agency_recruiting_update_11001(): void {
+  $manager = \Drupal::entityDefinitionUpdateManager();
+  $entity = \Drupal::entityTypeManager()->getDefinition('agency_career_posting');
+  $expected = \Drupal::service('entity_field.manager')
+    ->getFieldStorageDefinitions('agency_career_posting')['deadline_required'] ?? NULL;
+  if (!$expected instanceof FieldStorageDefinitionInterface) {
+    throw new UpdateException('The posting deadline policy field is not defined; check the deployed code before retrying.');
+  }
+  $installed = $manager->getFieldStorageDefinition('deadline_required', 'agency_career_posting');
+  $schema = \Drupal::database()->schema();
+  foreach ([$entity->getBaseTable(), $entity->getRevisionTable()] as $table) {
+    if (!is_string($table) || !$schema->tableExists($table)
+      || $schema->fieldExists($table, 'deadline_required') !== ($installed !== NULL)) {
+      throw new UpdateException('Posting deadline policy storage is partial or unregistered; verify ownership before retrying.');
+    }
+  }
+  if ($installed !== NULL) {
+    if ($installed->getType() !== $expected->getType()
+      || $installed->isRevisionable() !== $expected->isRevisionable()
+      || $installed->getProvider() !== $expected->getProvider()) {
+      throw new UpdateException('The posting deadline policy field differs; qualify the existing storage before retrying.');
+    }
+    return;
+  }
+  // The field's initial value marks every existing row, including revisions,
+  // as requiring a deadline. Applications to those postings are unchanged.
+  $manager->installFieldStorageDefinition('deadline_required', 'agency_career_posting', 'agency_recruiting', $expected);
+}
+
+/**
+ * Adds optional requisition and candidate compensation to posting revisions.
+ */
+function agency_recruiting_update_11002(): void {
+  $type = 'agency_career_posting';
+  $manager = \Drupal::entityDefinitionUpdateManager();
+  $entity = \Drupal::entityTypeManager()->getDefinition($type);
+  $definitions = \Drupal::service('entity_field.manager')->getFieldStorageDefinitions($type);
+  $schema = \Drupal::database()->schema();
+  $pending = [];
+  // Inspect the whole group before making any changes. A retry may encounter
+  // completed fields but must not adopt unregistered or partial storage.
+  foreach ([
+    'requisition_id' => 64,
+    'compensation_min' => 13,
+    'compensation_max' => 13,
+    'compensation_currency' => 3,
+    'compensation_period' => 5,
+  ] as $name => $length) {
+    $expected = $definitions[$name] ?? NULL;
+    $installed = $manager->getFieldStorageDefinition($name, $type);
+    foreach ([$entity->getBaseTable(), $entity->getRevisionTable()] as $table) {
+      if (!is_string($table) || !$schema->tableExists($table)
+        || $schema->fieldExists($table, $name) !== ($installed !== NULL)) {
+        throw new UpdateException("Posting field $name has partial or unregistered storage.");
+      }
+    }
+    foreach ($installed === NULL ? [$expected] : [$expected, $installed] as $field) {
+      if (!$field instanceof BaseFieldDefinition
+        || $field->getName() !== $name || $field->getTargetEntityTypeId() !== $type
+        || $field->isRequired() || $field->isComputed()
+        || $field->getInitialValue() || $field->getInitialValueFromField() !== NULL
+        || $field->getDefaultValueLiteral() || $field->getDefaultValueCallback()
+        || $field->getProvider() !== 'agency_recruiting'
+        || $field->getType() !== 'string'
+        || !$field->isRevisionable() || $field->isTranslatable()
+        || $field->getCardinality() !== 1 || $field->hasCustomStorage()
+        || $field->getSetting('max_length') !== $length
+        || $field->getSetting('is_ascii') !== TRUE) {
+        throw new UpdateException("Posting field $name has an incompatible storage definition.");
+      }
+    }
+    if ($installed === NULL) {
+      $pending[$name] = $expected;
+    }
+  }
+  foreach ($pending as $name => $definition) {
+    $manager->installFieldStorageDefinition($name, $type, 'agency_recruiting', $definition);
+  }
+}
