@@ -73,12 +73,30 @@ final class ResumeAccessPolicy {
    * Submit-path check: File Gate UUID only, no bytes or remote bodies.
    *
    * @param array<string, mixed> $facts
-   *   Host adapter facts for one application submit.
+   *   Trusted adapter facts, never request data. Preserve the requested
+   *   posting UUID even when lookup fails. Only a verified general application
+   *   may supply an empty reference.
+   * @param \Drupal\agency_recruiting\Access\PostingWindow|null $posting
+   *   Current posting from trusted storage, absent for general applications.
+   * @param int|null $now
+   *   Current server time for role-bound applications.
    *
    * @return string
    *   allow, deny or unavailable.
    */
-  public function acceptSubmit(array $facts): string {
+  public function acceptSubmit(array $facts, ?PostingWindow $posting = NULL, ?int $now = NULL): string {
+    $uuid = $facts['posting_uuid'] ?? $facts['postingUuid'] ?? NULL;
+    if (isset($facts['postingUuid']) && $facts['postingUuid'] !== $uuid) {
+      return self::DENY;
+    }
+    // Drupal's absent posting field casts to an empty string.
+    if (($uuid !== NULL && $uuid !== '') || $posting !== NULL) {
+      if (!is_string($uuid) || preg_match(self::UUID, $uuid) !== 1
+        || $posting === NULL || $posting->uuid !== $uuid
+        || $now === NULL || !$posting->acceptsApplications($now)) {
+        return self::DENY;
+      }
+    }
     $resume = $facts['resume_file_uuid'] ?? $facts['resumeFileUuid'] ?? NULL;
     if (($facts['inline_bytes'] ?? FALSE) === TRUE
       || ($facts['data_uri'] ?? FALSE) === TRUE

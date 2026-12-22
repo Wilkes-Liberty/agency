@@ -24,7 +24,7 @@ final class ContactFieldDefinitions {
   public static function build(): array {
     return [
       'email' => self::field('email', new TranslatableMarkup('Business email')),
-      'phone' => self::field('telephone', new TranslatableMarkup('Business phone'))->addConstraint('Telephone'),
+      'phone' => self::field('telephone', new TranslatableMarkup('Business phone'))->setSetting('validate_phone_number', TRUE),
       'address' => self::field('address', new TranslatableMarkup('Business address')),
     ];
   }

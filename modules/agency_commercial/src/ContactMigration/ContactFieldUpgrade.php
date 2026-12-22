@@ -16,7 +16,7 @@ use Drupal\Core\State\StateInterface;
 use Drupal\Core\Utility\UpdateException;
 
 /**
- * Preserves source phone history while replacing a legacy string definition.
+ * Preserves phone history across string and Telephone storage upgrades.
  *
  * Conversion requires PostgreSQL transactional DDL and an exclusive table lock.
  * Installing current definitions and repeat no-op updates work on every driver.
@@ -56,6 +56,9 @@ final class ContactFieldUpgrade {
       $definition->setName($name)->setTargetEntityTypeId($entityTypeId)->setProvider($provider);
       $installed = $this->definitions->getFieldStorageDefinition($name, $entityTypeId);
       if ($installed !== NULL && $installed->getType() === $type) {
+        if ($name === 'phone' && $this->needsPhoneUpgrade($installed, $definition)) {
+          $changes[$name] = [$installed, $definition];
+        }
         continue;
       }
       if ($installed !== NULL && ($name !== 'phone' || $installed->getType() !== 'string')) {
@@ -71,6 +74,75 @@ final class ContactFieldUpgrade {
         $this->replacePhone($entityTypeId, $provider, $installed, $definition);
       }
     }
+  }
+
+  /**
+   * Accepts only the shared layouts supplied by Telephone 1 and 2.
+   */
+  private function needsPhoneUpgrade(FieldStorageDefinitionInterface $installed, FieldStorageDefinitionInterface $definition): bool {
+    $legacy = ['value' => ['type' => 'varchar', 'length' => 256]];
+    $current = $legacy + ['e164' => ['type' => 'varchar', 'length' => 20, 'not null' => FALSE]];
+    foreach ([$installed, $definition] as $field) {
+      $schema = $field->getSchema();
+      if (!$field->isBaseField() || $field->isTranslatable() || !$field->isRevisionable()
+        || $field->getCardinality() !== 1 || $field->hasCustomStorage()
+        || !in_array($schema['columns'], [$legacy, $current], TRUE)
+        || $schema['indexes'] !== ($schema['columns'] === $legacy ? [] : ['e164' => ['e164']])
+        || $schema['unique keys'] || $schema['foreign keys']) {
+        throw new UpdateException('Unreviewed telephone storage definition.');
+      }
+    }
+    $old = $installed->getColumns() === $legacy;
+    if (!$old && $definition->getColumns() === $legacy) {
+      throw new UpdateException('Telephone storage downgrade is not supported.');
+    }
+    // Refuse partial upgrades even when both plugin definitions appear current.
+    $entityType = $this->entities->getDefinition($installed->getTargetEntityTypeId());
+    foreach ([$entityType->getBaseTable(), $entityType->getRevisionTable()] as $table) {
+      if (!$table || !$this->database->schema()->tableExists($table)
+        || $this->database->schema()->fieldExists($table, 'phone') !== $old
+        || $this->database->schema()->fieldExists($table, 'phone__value') === $old
+        || $this->database->schema()->fieldExists($table, 'phone__e164') === $old) {
+        throw new UpdateException('Telephone columns disagree with the installed definition.');
+      }
+      if ($this->database->driver() === 'pgsql') {
+        $this->checkPhoneColumns($table, $old);
+      }
+    }
+    return $old && $definition->getColumns() === $current;
+  }
+
+  /**
+   * Refuses unexpected PostgreSQL types, defaults or partial conversions.
+   */
+  private function checkPhoneColumns(string $table, bool $legacy): void {
+    $columns = $this->database->query(
+      "SELECT attname, pg_catalog.format_type(atttypid, atttypmod)
+       FROM pg_catalog.pg_attribute
+       WHERE attrelid = :relation::regclass AND NOT attisdropped AND attnum > 0
+       AND NOT attnotnull AND NOT atthasdef
+       AND attname IN ('phone', 'phone__value', 'phone__e164')
+       ORDER BY attname",
+      [':relation' => $this->database->prefixTables('{' . $table . '}')],
+    )->fetchAllKeyed();
+    $expected = $legacy
+      ? ['phone' => 'character varying(256)']
+      : ['phone__e164' => 'character varying(20)', 'phone__value' => 'character varying(256)'];
+    if ($columns !== $expected) {
+      throw new UpdateException('Unexpected physical telephone column layout.');
+    }
+  }
+
+  /**
+   * Reads the exact bytes in stable entity and revision order.
+   */
+  private function snapshot(string $table, array $keys, string $column): array {
+    $query = $this->database->select($table, 'c')->fields('c', $keys);
+    $query->addField('c', $column, 'stored_phone');
+    foreach ($keys as $key) {
+      $query->orderBy($key);
+    }
+    return $query->execute()->fetchAll();
   }
 
   /**
@@ -112,19 +184,40 @@ final class ContactFieldUpgrade {
       $snapshots = [];
       foreach ($tables as $table) {
         $this->database->query('LOCK TABLE {' . $table . '} IN ACCESS EXCLUSIVE MODE');
-        $snapshots[$table] = $this->database->select($table, 'c')->fields('c', array_merge($keys, [$column]))->execute()->fetchAll();
+        if ($installed->getType() === 'telephone') {
+          $this->checkPhoneColumns($table, TRUE);
+        }
+        $snapshots[$table] = $this->snapshot($table, $keys, $column);
       }
-      $this->definitions->uninstallFieldStorageDefinition($installed);
-      $this->definitions->installFieldStorageDefinition('phone', $entityTypeId, $provider, $definition);
+      if ($installed->getType() === 'telephone') {
+        // Core changes columns only on empty fields. Preserve field identity
+        // and avoid registering the old telephone as a deleted field.
+        foreach ($tables as $table) {
+          $this->database->update($table)->fields([$column => NULL])->isNotNull($column)->execute();
+        }
+        $this->definitions->updateFieldStorageDefinition($definition);
+        $updated = $this->definitions->getFieldStorageDefinition('phone', $entityTypeId);
+        if (!$updated || $updated->getType() !== 'telephone' || $this->needsPhoneUpgrade($updated, $definition)) {
+          throw new UpdateException('Telephone storage update did not complete.');
+        }
+      }
+      else {
+        $this->definitions->uninstallFieldStorageDefinition($installed);
+        $this->definitions->installFieldStorageDefinition('phone', $entityTypeId, $provider, $definition);
+      }
       foreach ($snapshots as $table => $rows) {
         foreach ($rows as $row) {
-          $update = $this->database->update($table)->fields([$targetColumn => $row->{$column}]);
+          $update = $this->database->update($table)->fields([$targetColumn => $row->stored_phone]);
           foreach ($keys as $key) {
             $update->condition($key, $row->{$key});
           }
           if ($update->execute() !== 1) {
             throw new UpdateException('Contact history changed during field conversion.');
           }
+        }
+        $restored = $this->snapshot($table, $keys, $targetColumn);
+        if (array_map('get_object_vars', $restored) !== array_map('get_object_vars', $rows)) {
+          throw new UpdateException('Restored contact history differs from the source.');
         }
       }
       if (version_compare(\Drupal::VERSION, '11.3.0', '>=')) {

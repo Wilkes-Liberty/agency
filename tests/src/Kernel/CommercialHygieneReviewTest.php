@@ -252,6 +252,27 @@ final class CommercialHygieneReviewTest extends KernelTestBase {
   }
 
   /**
+   * An unrelated edit cannot reset mapped stage age at the threshold.
+   */
+  public function testStageAgeAfterEdit(): void {
+    foreach ([0, 1] as $offset) {
+      EntityTestRev::create([
+        'name' => 'Edited opportunity',
+        'stage' => 'qualified',
+        'changed' => $this->now,
+        'stage_started' => $this->now - 30 * 86400 + $offset,
+      ])->save();
+    }
+    $this->settings['batch_size'] = 100;
+    $review = $this->review([
+      'opportunities' => ['type' => 'entity_test_rev', 'stage_entered_field' => 'stage_started'],
+      'profiles' => ['type' => 'entity_test'],
+    ]);
+    $review->run();
+    self::assertSame(1, $review->status()['last_success']['counts']['stalled']);
+  }
+
+  /**
    * Trusted mapping scope excludes foreign records from bounds and counts.
    */
   public function testHygieneScopedMapping(): void {
