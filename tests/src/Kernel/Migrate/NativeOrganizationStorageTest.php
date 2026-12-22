@@ -324,6 +324,16 @@ final class NativeOrganizationStorageTest extends MigrateKernelTestBase {
           'derived' => 1,
         ])->execute();
         $this->assertSame($record, $reader->read($record, $tenant));
+        $calls = 0;
+        $guard->onAssert = function () use (&$calls, $database, $record): void {
+          if (++$calls === 2) {
+            $database->delete(PhoneDerivation::TABLE)
+              ->condition('revision_id', $record['default_revision_id'])->execute();
+          }
+        };
+        $this->refused(fn () => $reader->read($record, $tenant), 'contact_projection_changed');
+        $guard->onAssert = NULL;
+        $this->assertSame($record, $reader->read($record, $tenant));
         $database->update(PhoneDerivation::TABLE)->fields(['e164' => '+12025550199'])->execute();
         $this->refused(fn () => $reader->read($record, $tenant), 'contact_projection_history_changed');
         TransactionScope::rollBack($database, $derived);

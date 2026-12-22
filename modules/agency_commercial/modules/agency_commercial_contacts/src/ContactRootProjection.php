@@ -93,7 +93,10 @@ final class ContactRootProjection {
       $result = $mapping;
       $result['default_revision_id'] = (int) $base['revision_id'];
       $result[$key] = [];
-      $derived = NULL;
+      $derived = $mapping['kind'] === 'person' ? PhoneDerivation::derived($this->database, $mapping['id']) : NULL;
+      if ($derived !== NULL && array_diff_key($derived, $history) !== []) {
+        throw new \LogicException('contact_projection_history_changed');
+      }
       // SQL order establishes the revision set, not the reviewed source order.
       foreach (array_keys($mapping[$key]) as $vid) {
         $row = $history[$vid];
@@ -137,9 +140,10 @@ final class ContactRootProjection {
           }
           // A number derived after transfer is not part of the recorded
           // history. Only the exact ledgered value reverts to NULL.
-          $derived = $derived ?? PhoneDerivation::derived($this->database, (int) $mapping['id']);
-          if (isset($derived[(int) $vid]) && $revision['fields']['phone'] !== []
-            && ($revision['fields']['phone'][0]['e164'] ?? NULL) === $derived[(int) $vid]) {
+          if (isset($derived[(int) $vid])) {
+            if (($revision['fields']['phone'][0]['e164'] ?? NULL) !== $derived[(int) $vid]) {
+              throw new \LogicException('contact_projection_history_changed');
+            }
             $revision['fields']['phone'][0]['e164'] = NULL;
           }
           // A legacy person was copied into two native columns. Only the
@@ -174,6 +178,7 @@ final class ContactRootProjection {
       $this->guard->assertReading($mapping, $tenantUuid);
       $this->assertScope($transaction->name());
       if ($before !== $this->rows($tables, $mapping['id'])
+        || ($derived !== NULL && $derived !== PhoneDerivation::derived($this->database, $mapping['id']))
         || ($mapping['kind'] === 'organization' && $components !== $this->componentRows($mapping['uuid']))) {
         throw new \LogicException('contact_projection_changed');
       }
