@@ -251,7 +251,7 @@ final class ContactPreflight {
       || $snapshot['default_revision_id'] < 1) {
       throw new CommercialRefusal('contact_source_history_invalid');
     }
-    ContactFields::assertLayout($snapshot['layout']);
+    $telephone2 = ContactFields::assertLayout($snapshot['layout']);
     $fieldReferences = array_flip([
       'id',
       'uuid',
@@ -270,7 +270,7 @@ final class ContactPreflight {
         throw new CommercialRefusal('contact_source_history_invalid');
       }
 
-      $items = ContactFields::items($revision);
+      $items = ContactFields::items($revision, $telephone2);
       if ($items['id'] !== [['value' => $snapshot['id']]] || $items['uuid'] !== [['value' => $snapshot['uuid']]]
         || $items['revision_id'] !== [['value' => $vid]] || !is_bool($items['revision_default'][0]['value'] ?? NULL)
         || ($default && $items['revision_default'][0]['value'] !== TRUE)) {
