@@ -33,10 +33,13 @@ services:
     arguments: ['@agency.tenant_context']
   agency_commercial_contacts.phone_review:
     class: Drupal\agency_commercial_contacts\PhoneReview
-    arguments: ['@database', '@agency_commercial.phone_normalizer']
+    arguments: ['@database', '@agency_commercial.phone_normalizer', '@cache.default']
   agency_commercial_contacts.phone_derivation:
     class: Drupal\agency_commercial_contacts\PhoneDerivation
     arguments: ['@database', '@datetime.time']
   agency_commercial_contacts.phone_sweep:
     class: Drupal\agency_commercial_contacts\PhoneSweep
-    arguments: ['@queue', '@state', '@agency_commercial_contacts.phone_review', '@agency_commercial_contacts.phone_derivation']
+    arguments: ['@queue', '@state', '@agency_commercial_contacts.phone_review', '@agency_commercial_contacts.phone_derivation', '@logger.channel.agency_commercial_contacts']
+  logger.channel.agency_commercial_contacts:
+    parent: logger.channel_base
+    arguments: ['agency_commercial_contacts']

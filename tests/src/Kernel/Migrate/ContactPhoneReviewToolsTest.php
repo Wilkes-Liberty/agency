@@ -229,6 +229,27 @@ final class ContactPhoneReviewToolsTest extends MigrateKernelTestBase {
     $this->assertTrue($sweep->schedule());
     $this->runQueue();
     $this->assertSame('+12025550100', $database->select('agency_commercial_contact', 'c')->fields('c', ['phone__e164'])->condition('id', 3)->execute()->fetchField());
+
+    // A region change makes more phones readable, so the sweep runs again.
+    $this->contact(4, self::TENANT, '020 7946 0958');
+    $this->runQueue();
+    $this->assertTrue($sweep->schedule());
+    $this->runQueue();
+    $this->assertFalse($sweep->schedule());
+    $this->config('agency_commercial.phone')->set('default_region', 'GB')->save();
+    $this->assertSame(['unreadable' => 1, 'derivable' => 1], $this->container->get('agency_commercial_contacts.phone_review')->counts(self::TENANT));
+    $this->assertTrue($sweep->schedule());
+    $this->runQueue();
+    $this->assertSame('+442079460958', $database->select('agency_commercial_contact', 'c')->fields('c', ['phone__e164'])->condition('id', 4)->execute()->fetchField());
+
+    // A batch that fails, here on a contact whose base and revision rows
+    // hold different phones, ends the sweep instead of failing every cron.
+    $this->contact(5, self::TENANT, '202 555 0177');
+    $database->update('agency_commercial_contact_revision')->fields(['phone__value' => '202 555 0178'])->condition('id', 5)->execute();
+    $this->assertTrue($sweep->schedule());
+    $this->runQueue();
+    $this->assertSame(0, $this->container->get('queue')->get(PhoneSweep::QUEUE)->numberOfItems());
+    $this->assertFalse($sweep->schedule());
   }
 
   /**

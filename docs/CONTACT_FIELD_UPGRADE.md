@@ -68,7 +68,8 @@ Contact Phone Review is enabled, or in configuration directly.
     leaves the list.
 - **Deriving missing numbers.** Transfers can write a readable number without
   its E.164 form. Cron queues a sweep (`agency_contact_phone_derivation`) when
-  such phones have changed since the last sweep. It runs in batches of 200
+  such phones, or the phone region, have changed since the last sweep. A
+  failed batch is logged and ends that sweep instead of retrying every cron. It runs in batches of 200
   contacts with the same rules and ledger as update 10006. From the command
   line, `drush agency:contact-phones:derive` does the same at once, and running
   it again derives nothing new. `drush agency:contact-phones:report` prints the
