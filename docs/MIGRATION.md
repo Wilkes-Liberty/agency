@@ -123,6 +123,9 @@ writes current tables only for the actual current default. Earlier defaults
 and pending revisions go only to revision storage, preserving each revision's
 stored `wasDefaultRevision()` metadata. Every restored revision is reloaded
 with `loadRevision()`; current-only `load()` is not history verification.
+When a merge promotes a stored revision, the writer calls `setOriginal()` with
+a clone of that revision so Drupal compares its translation metadata against
+the revision being promoted.
 The writer owns a transaction around the complete history, including when a
 rollback inserts a record outside the migration runner. The runner's enclosing
 transaction adds lineage to the same atomic record operation. PostgreSQL
