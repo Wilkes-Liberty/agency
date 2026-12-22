@@ -7,7 +7,9 @@ namespace Drupal\Tests\agency\Kernel;
 use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\agency_commercial\ContactMigration\ContactFieldDefinitions;
 use Drupal\agency_commercial\ContactMigration\ContactFieldUpgrade;
+use Drupal\agency_commercial\ContactMigration\ContactTelephoneItem;
 use Drupal\agency_commercial\ContactMigration\PhoneInputBaseline;
+use Drupal\agency_commercial\ContactMigration\PhoneNormalizer;
 use Drupal\agency_commercial\ContactMigration\PhoneRegion;
 use Drupal\Core\Entity\EntityLastInstalledSchemaRepositoryInterface;
 use Drupal\Core\Field\FieldStorageDefinitionInterface;
@@ -153,6 +155,111 @@ final class CommercialContactFieldsTest extends KernelTestBase {
     $this->assertSame('GB', PhoneRegion::resolve());
     $this->config('agency_commercial.phone')->set('default_region', 'CA')->save();
     $this->assertSame('CA', PhoneRegion::resolve());
+  }
+
+  /**
+   * A stored phone that cannot be read never gains a normalized number.
+   *
+   * Telephone's own item stores whatever its parser returns, so "123" became
+   * "+1123" on any later save and the contact left the review list, which
+   * selects stored phones without an E.164 number.
+   */
+  public function testUnreadableStoredPhoneStaysUnnormalized(): void {
+    $storage = $this->container->get('entity_type.manager')->getStorage('entity_test_rev');
+    $database = $this->container->get('database');
+    foreach (['123', 'ask reception', '+1 555'] as $stored) {
+      $contact = $storage->create(['name' => 'Kept', 'phone' => '+12025550143']);
+      $this->assertInstanceOf(ContentEntityInterface::class, $contact);
+      $contact->save();
+      $this->assertInstanceOf(ContactTelephoneItem::class, $contact->get('phone')->first());
+      // A transfer writes the value as received, outside entity validation.
+      foreach (['entity_test_rev', 'entity_test_rev_revision'] as $table) {
+        $database->update($table)->fields(['phone__value' => $stored, 'phone__e164' => NULL])->condition('id', $contact->id())->execute();
+      }
+      $storage->resetCache();
+      $loaded = $storage->load($contact->id());
+      $this->assertInstanceOf(ContentEntityInterface::class, $loaded);
+      $loaded->set('name', 'Renamed');
+      $this->assertCount(0, $loaded->validate()->getByField('phone'), $stored);
+      $loaded->save();
+      $row = $database->select('entity_test_rev', 'c')->fields('c', ['phone__value', 'phone__e164'])
+        ->condition('id', $contact->id())->execute()->fetchAssoc();
+      $this->assertSame(['phone__value' => $stored, 'phone__e164' => NULL], $row, $stored);
+      // The review list selects exactly these rows.
+      $listed = $database->select('entity_test_rev', 'c')->condition('c.id', $contact->id())
+        ->isNotNull('c.phone__value')->isNull('c.phone__e164')->countQuery()->execute()->fetchField();
+      $this->assertSame(1, (int) $listed, $stored);
+    }
+  }
+
+  /**
+   * With the input check off, unreadable input is stored without E.164.
+   */
+  public function testUnreadableInputWithoutValidationHasNoNormalizedNumber(): void {
+    $this->config('agency_commercial.phone')->set('validate_changed_input', FALSE)->save();
+    $storage = $this->container->get('entity_type.manager')->getStorage('entity_test_rev');
+    $contact = $storage->create(['phone' => '123']);
+    $this->assertInstanceOf(ContentEntityInterface::class, $contact);
+    $this->assertCount(0, $contact->get('phone')->validate());
+    $contact->save();
+    $this->assertSame('123', $contact->get('phone')->value);
+    $this->assertNull($contact->get('phone')->e164);
+    $this->assertNull(PhoneNormalizer::e164('123', 'US'));
+    $this->assertSame('+12025550143', PhoneNormalizer::e164('202-555-0143', 'US'));
+  }
+
+  /**
+   * A region saved in configuration applies to the next save and check.
+   *
+   * Only the configuration is saved: no cache is cleared and no field
+   * definition is rebuilt.
+   */
+  public function testRegionChangeAppliesToNextSave(): void {
+    $storage = $this->container->get('entity_type.manager')->getStorage('entity_test_rev');
+    $before = $storage->create(['phone' => '020 7946 0958']);
+    $this->assertInstanceOf(ContentEntityInterface::class, $before);
+    $this->assertCount(1, $before->get('phone')->validate());
+
+    $this->config('agency_commercial.phone')->set('default_region', 'GB')->save();
+    $after = $storage->create(['phone' => '020 7946 0958']);
+    $this->assertInstanceOf(ContentEntityInterface::class, $after);
+    $this->assertCount(0, $after->get('phone')->validate());
+    $after->save();
+    $this->assertSame('+442079460958', $after->get('phone')->e164);
+
+    $after->set('phone', 'not a number');
+    $violations = $after->get('phone')->validate();
+    $this->assertCount(1, $violations);
+    $this->assertStringContainsString('+44 ', (string) $violations->get(0)->getMessage());
+  }
+
+  /**
+   * Only regions with a telephone calling code are accepted or used.
+   */
+  public function testUnsupportedRegionIsRejected(): void {
+    $typed = $this->container->get('config.typed');
+    foreach (['' => 0, 'GB' => 0, 'AQ' => 1, 'ZZ' => 1, 'gb' => 1] as $region => $count) {
+      $violations = $typed->createFromNameAndData('agency_commercial.phone', [
+        'default_region' => (string) $region,
+        'validate_changed_input' => TRUE,
+      ])->validate();
+      $this->assertCount($count, $violations, (string) $region);
+    }
+    $this->assertNotContains('AQ', PhoneNormalizer::regions());
+
+    // Values stored before validation existed are skipped at runtime.
+    $this->config('system.date')->set('country.default', 'AQ')->save();
+    $this->config('agency_commercial.phone')->set('default_region', 'AQ')->save();
+    $this->assertSame('US', PhoneRegion::resolve());
+    $this->config('system.date')->set('country.default', 'CA')->save();
+    $this->assertSame('CA', PhoneRegion::resolve());
+    $phones = $this->container->get(PhoneNormalizer::SERVICE);
+    $this->assertSame('+1 506-234-5678', $phones->example('AQ'));
+
+    // The update clears the stored value so configuration validates.
+    $this->container->get('module_handler')->loadInclude('agency_commercial', 'install');
+    agency_commercial_update_11001();
+    $this->assertSame('', $this->config('agency_commercial.phone')->get('default_region'));
   }
 
   /**

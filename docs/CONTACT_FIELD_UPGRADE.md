@@ -15,13 +15,26 @@ Contact Phone Review is enabled, or in configuration directly.
 
 - **Region.** A number typed without a country code, such as `(202) 555-0143`,
   is read in this region. Leave it empty to use the site's default country.
-  When the site has none, the United States is used.
+  When the site has none, the United States is used. Only regions with a
+  telephone calling code are accepted, so a value such as `AQ` fails
+  configuration validation. The region is read at save time, so a change
+  applies to the next save without a cache rebuild.
+- **One rule.** `PhoneNormalizer` (`agency_commercial.phone_normalizer`) decides
+  whether a phone can be read. A number is readable when it parses in the
+  region and has a possible length for its country. Input checks, contact
+  saves, the E.164 backfill and organization commerce writes all use it.
 - **Interactive input.** Native contact writes check a phone only when the write
   creates it or changes it. Any common format is accepted and kept as typed.
-  Telephone stores the normalized E.164 number beside it. Only input that cannot
-  be read as a phone number is refused, with an example such as
-  "Enter a phone number such as +1 201-555-0123." Turning the check off accepts
-  any text.
+  Agency stores the normalized E.164 number beside it. Only input that cannot
+  be read as a phone number is refused, with an example from the phone region,
+  such as "Enter a phone number such as +1 201-555-0123." Turning the check off
+  accepts any text, but text that cannot be read is still stored without an
+  E.164 number.
+- **Stored E.164.** Every save recomputes the E.164 number from the stored
+  value with the same rule. A value that cannot be read, such as `123`, keeps
+  an empty E.164 column, so it stays on the review list after unrelated edits.
+  Telephone's own field item would store `+1123` for it; Agency contact phones
+  use their own item class with the same field type and columns.
 - **Transfers and restoration.** Source transfer and history restoration write
   rows directly and never run entity validation. They keep values exactly as
   received. A phone that cannot be read keeps an empty E.164 column.
