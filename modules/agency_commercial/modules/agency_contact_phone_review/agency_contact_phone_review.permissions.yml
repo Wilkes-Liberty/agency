@@ -1,3 +1,7 @@
+administer agency contact phones:
+  title: 'Administer Agency contact phone policy'
+  description: 'Set the phone region and whether new or changed contact phones are checked.'
+  restrict access: true
 review agency contact phones:
   title: 'Review Agency contact phones that need correction'
   description: 'Platform operators only. Lists, across every tenant, contacts whose stored phone could not be read: the stored value, tenant and contact UUID. It is not scoped to a tenant.'

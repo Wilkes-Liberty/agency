@@ -1,0 +1,8 @@
+name: Agency Contact Phone Review
+type: module
+description: 'Admin pages for the contact phone policy and for stored phones that could not be read. The record modules stay free of routes and forms.'
+core_version_requirement: ^11.4
+package: Agency
+dependencies:
+  - agency:agency_commercial
+  - agency:agency_commercial_contacts

@@ -1,5 +1,0 @@
-agency_commercial_contacts.phone_report:
-  title: 'Agency contact phones needing review'
-  description: 'Contact phones kept as received that could not be read as phone numbers.'
-  route_name: agency_commercial_contacts.phone_report
-  parent: system.admin_reports

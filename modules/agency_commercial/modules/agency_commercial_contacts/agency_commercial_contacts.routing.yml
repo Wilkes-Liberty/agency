@@ -1,7 +1,0 @@
-agency_commercial_contacts.phone_report:
-  path: '/admin/reports/agency-contact-phones'
-  defaults:
-    _controller: '\Drupal\agency_commercial_contacts\Controller\PhoneReportController::report'
-    _title: 'Agency contact phones needing review'
-  requirements:
-    _permission: 'review agency contact phones'

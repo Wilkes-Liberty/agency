@@ -8,7 +8,8 @@ replaces the separate Telephone Validation package.
 
 Agency, not Telephone's strict E.164 check, decides what phone input is
 accepted. The policy is the `agency_commercial.phone` configuration, set at
-Configuration > Regional and language > Agency contact phones.
+Configuration > Regional and language > Agency contact phones when Agency
+Contact Phone Review is enabled, or in configuration directly.
 
 - **Region.** A number typed without a country code, such as `(202) 555-0143`,
   is read in this region. Leave it empty to use the site's default country.
@@ -27,7 +28,7 @@ Configuration > Regional and language > Agency contact phones.
   The only exemption is the transfer and restoration code, which writes rows
   directly.
 - **Review.** The status report counts contacts whose stored phone has no
-  E.164 number. Reports > Agency contact phones needing review lists them, with
+  E.164 number. Reports > Agency contact phones needing review, provided by the optional Agency Contact Phone Review module, lists them, with
   the stored value, tenant and UUID, for users with the restricted
   `review agency contact phones` permission. Contacts are private records with
   no edit form of their own. To fix one, re-enter the number, with its country

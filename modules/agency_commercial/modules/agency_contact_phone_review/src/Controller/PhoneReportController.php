@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Drupal\agency_commercial_contacts\Controller;
+namespace Drupal\agency_contact_phone_review\Controller;
 
 use Drupal\agency_commercial_contacts\UnreadablePhones;
 use Drupal\Core\Controller\ControllerBase;
@@ -67,7 +67,7 @@ final class PhoneReportController extends ControllerBase {
     $build['pager'] = ['#type' => 'pager'];
     $build['settings'] = [
       '#markup' => '<p>' . $this->t('Numbers typed without a country code are read in the region set on the <a href=":url">contact phone settings</a>.', [
-        ':url' => Url::fromRoute('agency_commercial.phone_settings')->toString(),
+        ':url' => Url::fromRoute('agency_contact_phone_review.settings')->toString(),
       ]) . '</p>',
     ];
     $build['#cache']['max-age'] = 0;

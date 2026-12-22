@@ -7,6 +7,7 @@ namespace Drupal\agency_commercial_contacts;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Extension\ModuleExtensionList;
+use Drupal\Core\Extension\ModuleHandlerInterface;
 use Drupal\Core\Extension\Requirement\RequirementSeverity;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\Core\Url;
@@ -22,6 +23,7 @@ final class PhoneRequirements {
     private readonly ModuleExtensionList $modules,
     private readonly Connection $database,
     private readonly TelephoneValidationRetirement $retirement,
+    private readonly ModuleHandlerInterface $moduleHandler,
   ) {}
 
   /**
@@ -66,10 +68,13 @@ final class PhoneRequirements {
       'value' => new TranslatableMarkup('@count phone numbers need review', ['@count' => $count]),
       'severity' => $count === 0 ? RequirementSeverity::OK : RequirementSeverity::Warning,
     ];
-    if ($count > 0) {
+    if ($count > 0 && $this->moduleHandler->moduleExists('agency_contact_phone_review')) {
       $requirement['description'] = new TranslatableMarkup('These stored numbers could not be read, so they have no normalized form. They were kept as received. <a href=":url">Review contact phones</a>.', [
-        ':url' => Url::fromRoute('agency_commercial_contacts.phone_report')->toString(),
+        ':url' => Url::fromRoute('agency_contact_phone_review.report')->toString(),
       ]);
+    }
+    elseif ($count > 0) {
+      $requirement['description'] = new TranslatableMarkup('These stored numbers could not be read, so they have no normalized form. They were kept as received. Enable Agency Contact Phone Review to list them.');
     }
     return ['agency_commercial_contacts_phones' => $requirement];
   }
