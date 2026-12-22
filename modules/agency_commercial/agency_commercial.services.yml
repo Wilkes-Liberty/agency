@@ -15,3 +15,6 @@ services:
     class: Drupal\agency_commercial\UnavailableAccountIssuance
   agency_commercial.pipeline_write_guard:
     class: Drupal\agency_commercial\UnavailablePipelineWriter
+  agency_commercial.phone_normalizer:
+    class: Drupal\agency_commercial\ContactMigration\PhoneNormalizer
+    arguments: ['@config.factory']
