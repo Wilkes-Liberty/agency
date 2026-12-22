@@ -63,7 +63,6 @@ final class PhoneReportController extends ControllerBase {
     $rows = [];
     foreach ($query->execute() as $row) {
       $rows[] = [
-        $row->label,
         $row->phone__value,
         $row->tenant_uuid,
         $row->uuid,
@@ -72,7 +71,6 @@ final class PhoneReportController extends ControllerBase {
     $build['table'] = [
       '#type' => 'table',
       '#header' => [
-        $this->t('Contact'),
         $this->t('Phone as stored'),
         $this->t('Tenant'),
         $this->t('Contact UUID'),

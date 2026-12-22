@@ -9,6 +9,7 @@ use Drupal\Core\Extension\Dependency;
 use Drupal\Core\Extension\ModuleExtensionList;
 use Drupal\Core\KeyValueStore\KeyValueFactoryInterface;
 use Drupal\Core\Update\UpdateHookRegistry;
+use Drupal\Core\Utility\UpdateException;
 
 /**
  * Removes the stale Telephone Validation entry after the move to Telephone 2.
@@ -37,6 +38,11 @@ final class TelephoneValidationRetirement {
   public const REPLACEMENT = 'Drupal\telephone\Service\TelephoneValidatorInterface';
 
   /**
+   * The Agency post-update that removes the entry.
+   */
+  public const POST_UPDATE = 'agency_commercial_contacts_post_update_retire_telephone_validation';
+
+  /**
    * Telephone's post-updates that migrate the old module's settings.
    */
   public const MIGRATIONS = [
@@ -59,7 +65,7 @@ final class TelephoneValidationRetirement {
     $installed = $this->configFactory->get('core.extension')->get('module') ?? [];
     $done = $this->keyValue->get('post_update')->get('existing_updates', []);
     return array_key_exists($owner, $installed) && $this->modules->exists($owner)
-      && !in_array($owner . '_post_update_retire_telephone_validation', $done, TRUE)
+      && !in_array(self::POST_UPDATE, $done, TRUE)
       && is_file($this->modules->getPath($owner) . '/' . $owner . '.post_update.php');
   }
 
@@ -104,7 +110,13 @@ final class TelephoneValidationRetirement {
   public function retire(): string {
     $blocker = $this->blocker();
     if ($blocker !== NULL) {
-      return 'Telephone Validation entry kept. ' . $blocker;
+      $message = 'Telephone Validation entry kept. ' . $blocker;
+      // A stale entry whose code is gone leaves the site broken. Fail so the
+      // post-update stays pending and runs again once the blocker is fixed.
+      if ($this->stale()) {
+        throw new UpdateException($message);
+      }
+      return $message;
     }
     // Preserve the original settings across an interrupted migration. Once
     // Telephone clears its source, a retry cannot reconstruct that baseline.
@@ -172,6 +184,14 @@ final class TelephoneValidationRetirement {
         }
       }
     }
+  }
+
+  /**
+   * Reports whether core.extension lists the module while its code is gone.
+   */
+  public function stale(): bool {
+    $installed = $this->configFactory->get('core.extension')->get('module') ?? [];
+    return array_key_exists(self::MODULE, $installed) && !$this->modules->exists(self::MODULE);
   }
 
   /**

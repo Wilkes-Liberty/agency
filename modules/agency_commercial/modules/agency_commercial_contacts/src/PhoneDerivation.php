@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Drupal\agency_commercial_contacts;
 
-use Drupal\agency\Storage\TransactionScope;
 use Drupal\agency_commercial\ContactMigration\PhoneRegion;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Database\Connection;
@@ -72,39 +71,30 @@ final class PhoneDerivation {
       $sandbox['#finished'] = 1;
       return 'Contact phone storage is not converted yet; no numbers were derived.';
     }
-    // A released savepoint could still be rolled back after the update
-    // sandbox has advanced. Only publish progress for a committed batch.
-    if ($this->database->inTransaction()) {
-      throw new \LogicException('Contact phone derivation requires its own transaction.');
+    if (!isset($sandbox['last'])) {
+      $sandbox['last'] = 0;
+      $sandbox['derived'] = 0;
+      $sandbox['unreadable'] = 0;
+      $sandbox['total'] = (int) $this->pending(0)->countQuery()->execute()->fetchField();
+      $sandbox['seen'] = 0;
     }
-    $next = $sandbox;
-    if (!isset($next['last'])) {
-      $next['last'] = 0;
-      $next['derived'] = 0;
-      $next['unreadable'] = 0;
-      $next['total'] = (int) $this->pending(0)->countQuery()->execute()->fetchField();
-      $next['seen'] = 0;
-    }
-    $rows = $this->pending((int) $next['last'])->range(0, self::BATCH_SIZE)->execute()->fetchAll();
+    $rows = $this->pending((int) $sandbox['last'])->range(0, self::BATCH_SIZE)->execute()->fetchAll();
     if ($rows === []) {
-      $next['#finished'] = 1;
-      $sandbox = $next;
-      return sprintf('Derived E.164 numbers for %d contacts. %d stored phones could not be read and are listed on the contact phone report.', $next['derived'], $next['unreadable']);
+      $sandbox['#finished'] = 1;
+      return sprintf('Derived E.164 numbers for %d contacts. %d stored phones could not be read and are listed on the contact phone report.', $sandbox['derived'], $sandbox['unreadable']);
     }
     $region = PhoneRegion::resolve();
-    $util = PhoneNumberUtil::getInstance();
-    $transaction = $this->database->startTransaction();
-    try {
-      foreach ($rows as $row) {
-        $next['last'] = (int) $row->id;
-        $next['seen']++;
-        try {
-          $e164 = $util->format($util->parse((string) $row->phone__value, $region), PhoneNumberFormat::E164);
-        }
-        catch (NumberParseException) {
-          $next['unreadable']++;
-          continue;
-        }
+    foreach ($rows as $row) {
+      $e164 = self::normalize((string) $row->phone__value, $region);
+      if ($e164 === NULL) {
+        $sandbox['last'] = (int) $row->id;
+        $sandbox['seen']++;
+        $sandbox['unreadable']++;
+        continue;
+      }
+      // One transaction per contact keeps base, revision and ledger together.
+      $transaction = $this->database->startTransaction();
+      try {
         // Each write repeats the read conditions, so a concurrent change wins.
         $base = $this->database->update(self::BASE)->fields(['phone__e164' => $e164])
           ->condition('id', $row->id)->condition('revision_id', $row->revision_id)
@@ -112,8 +102,16 @@ final class PhoneDerivation {
         $revision = $this->database->update(self::REVISION)->fields(['phone__e164' => $e164])
           ->condition('revision_id', $row->revision_id)
           ->condition('phone__value', $row->phone__value)->isNull('phone__e164')->execute();
+        if ($base === 0 && $revision === 0) {
+          // A native write changed the contact after it was read; it wins.
+          $transaction->rollBack();
+          unset($transaction);
+          $sandbox['last'] = (int) $row->id;
+          $sandbox['seen']++;
+          continue;
+        }
         if ($base !== 1 || $revision !== 1) {
-          throw new \RuntimeException('Contact phone rows changed during derivation; run the update again.');
+          throw new \RuntimeException('Contact base and revision phone rows disagree; run the update again.');
         }
         $this->database->insert(self::TABLE)->fields([
           'revision_id' => $row->revision_id,
@@ -121,17 +119,49 @@ final class PhoneDerivation {
           'e164' => $e164,
           'derived' => $this->time->getRequestTime(),
         ])->execute();
-        $next['derived']++;
       }
-      TransactionScope::commit($transaction);
+      catch (\Throwable $error) {
+        $transaction->rollBack();
+        throw $error;
+      }
+      unset($transaction);
+      $sandbox['last'] = (int) $row->id;
+      $sandbox['seen']++;
+      $sandbox['derived']++;
     }
-    catch (\Throwable $error) {
-      TransactionScope::rollBack($this->database, $transaction);
-      throw $error;
-    }
-    $next['#finished'] = $next['total'] > 0 ? min(0.99, $next['seen'] / $next['total']) : 0.99;
-    $sandbox = $next;
+    $sandbox['#finished'] = $sandbox['total'] > 0 ? min(0.99, $sandbox['seen'] / $sandbox['total']) : 0.99;
     return NULL;
+  }
+
+  /**
+   * Returns the E.164 form of a stored phone, or NULL when it cannot be read.
+   *
+   * Uses the same rule as interactive input: the number must parse in the
+   * region and have a possible length.
+   */
+  public static function normalize(string $phone, string $region): ?string {
+    $util = PhoneNumberUtil::getInstance();
+    try {
+      $number = $util->parse($phone, $region);
+    }
+    catch (NumberParseException) {
+      return NULL;
+    }
+    return $util->isPossibleNumber($number) ? $util->format($number, PhoneNumberFormat::E164) : NULL;
+  }
+
+  /**
+   * Deletes ledger rows for a deleted contact or revision.
+   */
+  public static function forget(Connection $database, int $id, ?int $revision = NULL): void {
+    if (!$database->schema()->tableExists(self::TABLE)) {
+      return;
+    }
+    $delete = $database->delete(self::TABLE)->condition('id', $id);
+    if ($revision !== NULL) {
+      $delete->condition('revision_id', $revision);
+    }
+    $delete->execute();
   }
 
   /**

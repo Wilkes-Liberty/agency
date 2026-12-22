@@ -13,6 +13,7 @@ use Drupal\Core\Extension\Extension;
 use Drupal\Core\Extension\ModuleExtensionList;
 use Drupal\Core\Extension\Requirement\RequirementSeverity;
 use Drupal\Core\Session\UserSession;
+use Drupal\Core\Utility\UpdateException;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
@@ -133,13 +134,14 @@ final class ContactPhoneMaintenanceTest extends MigrateKernelTestBase {
     $present = $this->modules(['telephone_validation' => []]);
     $this->assertSame(self::KEPT . 'Telephone Validation code is still present; uninstall it normally.', $this->retirement($present)->retire());
 
+    // A stale entry that cannot go fails, so the post-update stays pending.
     $this->config('core.extension')->clear('module.telephone')->save();
-    $this->assertSame(self::KEPT . 'Telephone 2 is not installed, so nothing replaces Telephone Validation.', $this->retirement()->retire());
+    $this->assertRetirementFails($this->retirement(), 'Telephone 2 is not installed, so nothing replaces Telephone Validation.');
     $this->config('core.extension')->set('module.telephone', 0)->save();
 
     $this->config('core.extension')->set('module.legacy_phone_consumer', 0)->save();
     $dependent = $this->modules(['legacy_phone_consumer' => ['telephone_validation:telephone_validation']]);
-    $this->assertSame(self::KEPT . 'Installed modules still require Telephone Validation: legacy_phone_consumer.', $this->retirement($dependent)->retire());
+    $this->assertRetirementFails($this->retirement($dependent), 'Installed modules still require Telephone Validation: legacy_phone_consumer.');
 
     $this->assertArrayHasKey('telephone_validation', $this->config('core.extension')->get('module'));
   }
@@ -171,11 +173,23 @@ final class ContactPhoneMaintenanceTest extends MigrateKernelTestBase {
    */
   public function testUpdateRequirementOnlyEasesTheRetiredModule(): void {
     $this->staleEntry();
+    // Installing a module records its post-updates as run; an upgraded site
+    // has this one pending.
+    $store = $this->container->get('keyvalue')->get('post_update');
+    $existing = $store->get('existing_updates', []);
+    $store->set('existing_updates', array_values(array_diff($existing, [TelephoneValidationRetirement::POST_UPDATE])));
     $requirements = ['invalid_module' => ['title' => 'Missing module', 'severity' => RequirementSeverity::Error]];
     $this->requirements()->alterUpdate($requirements);
     $this->assertSame(RequirementSeverity::Warning, $requirements['invalid_module']['severity']);
     $this->assertStringContainsString('drush updatedb -y', (string) $requirements['invalid_module']['description']);
 
+    // Once the post-update has run, core's error stands.
+    $store->set('existing_updates', array_merge($store->get('existing_updates', []), [TelephoneValidationRetirement::POST_UPDATE]));
+    $requirements = ['invalid_module' => ['title' => 'Missing module', 'severity' => RequirementSeverity::Error]];
+    $this->requirements()->alterUpdate($requirements);
+    $this->assertSame(RequirementSeverity::Error, $requirements['invalid_module']['severity']);
+
+    $store->set('existing_updates', array_values(array_diff($existing, [TelephoneValidationRetirement::POST_UPDATE])));
     $this->config('core.extension')->set('module.ghost_module', 0)->save();
     $requirements = ['invalid_module' => ['title' => 'Missing module', 'severity' => RequirementSeverity::Error]];
     $this->requirements()->alterUpdate($requirements);
@@ -205,6 +219,20 @@ final class ContactPhoneMaintenanceTest extends MigrateKernelTestBase {
         'phone__e164' => $revision === $current ? $e164 : NULL,
       ])->execute();
     }
+  }
+
+  /**
+   * Asserts that retirement refuses with the given reason and changes nothing.
+   */
+  private function assertRetirementFails(TelephoneValidationRetirement $retirement, string $reason): void {
+    try {
+      $retirement->retire();
+      $this->fail('A stale entry that cannot be removed must fail the post-update.');
+    }
+    catch (UpdateException $error) {
+      $this->assertSame(self::KEPT . $reason, $error->getMessage());
+    }
+    $this->assertArrayHasKey('telephone_validation', $this->config('core.extension')->get('module'));
   }
 
   /**

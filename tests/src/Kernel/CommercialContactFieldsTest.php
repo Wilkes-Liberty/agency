@@ -78,6 +78,10 @@ final class CommercialContactFieldsTest extends KernelTestBase {
     $violations = $contact->get('phone')->validate();
     $this->assertCount(1, $violations);
     $this->assertSame('Enter a phone number such as +1 201-555-0123.', (string) $violations->get(0)->getMessage());
+    foreach (['   ', '12'] as $unreadable) {
+      $contact->set('phone', $unreadable);
+      $this->assertCount(1, $contact->get('phone')->validate(), var_export($unreadable, TRUE));
+    }
     $contact->set('phone', '+12025550101');
     $this->assertCount(0, $contact->get('phone')->validate());
   }
@@ -199,6 +203,9 @@ final class CommercialContactFieldsTest extends KernelTestBase {
     $this->assertSame($uuid, $row['uuid']);
     $this->assertSame($values[23], $row[$column]);
     $this->assertNull($row['phone__e164']);
+    foreach (['entity_test_rev', 'entity_test_rev_revision'] as $table) {
+      $this->assertTrue($database->schema()->indexExists($table, 'entity_test_rev_field__phone__e164'), $table);
+    }
     $this->assertSame($values, $database->select('entity_test_rev_revision', 'r')->fields('r', ['revision_id', $column])->condition('id', 17)->orderBy('revision_id')->execute()->fetchAllKeyed());
   }
 
@@ -317,6 +324,7 @@ final class CommercialContactFieldsTest extends KernelTestBase {
     foreach (['entity_test_rev', 'entity_test_rev_revision'] as $table) {
       $this->assertFalse($database->schema()->fieldExists($table, 'phone'));
       $this->assertTrue($database->schema()->fieldExists($table, 'phone__e164'));
+      $this->assertTrue($database->schema()->indexExists($table, 'entity_test_rev_field__phone__e164'));
     }
   }
 
