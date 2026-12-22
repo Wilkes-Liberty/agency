@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_migrate;
 
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\audit_chain\AuditChainLoggerInterface;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Component\Uuid\UuidInterface;

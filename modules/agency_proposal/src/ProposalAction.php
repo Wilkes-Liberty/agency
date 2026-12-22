@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_proposal;
 
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\agency_proposal\Entity\ComplianceRequirement;
 use Drupal\agency_proposal\Entity\ProposalResponse;
 use Drupal\agency_proposal\Entity\Solicitation;
@@ -56,7 +57,6 @@ abstract class ProposalAction {
     private readonly ExplicitPermissionChecker $permissions,
     protected readonly ProposalOutbox $outbox,
     protected readonly TimeInterface $time,
-    private readonly TransactionCommitter $committer,
   ) {}
 
   /**
@@ -88,7 +88,7 @@ abstract class ProposalAction {
     try {
       $replay = $this->replay($intent, $hash);
       if ($replay !== NULL) {
-        $this->committer->commit($transaction);
+        TransactionBoundary::commit($transaction);
         unset($transaction);
         return ['outcome' => 'committed', 'receipt' => $replay];
       }
@@ -98,7 +98,7 @@ abstract class ProposalAction {
         'payload_hash' => $hash,
         'receipt' => json_encode($receipt, JSON_THROW_ON_ERROR),
       ])->execute();
-      $this->committer->commit($transaction);
+      TransactionBoundary::commit($transaction);
       unset($transaction);
       return ['outcome' => 'committed', 'receipt' => $receipt];
     }

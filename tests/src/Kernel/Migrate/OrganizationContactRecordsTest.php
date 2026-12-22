@@ -43,6 +43,7 @@ final class OrganizationContactRecordsTest extends MigrateKernelTestBase {
    * Native create/edit, separate policy, retained history and atomic rollback.
    */
   public function testOrganizationCommands(): void {
+    $this->requireRowLockingDriver();
     $this->installEntitySchema('agency_organization');
     $this->installEntitySchema('agency_commercial_contact');
     $this->installSchema('agency_commercial_contacts', ['agency_organization_commerce']);

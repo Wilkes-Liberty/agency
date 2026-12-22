@@ -11,7 +11,7 @@ use Drupal\agency_commercial\Entity\Activity;
 use Drupal\agency_commercial\Storage\IdentityPreservingStorage;
 use Drupal\agency_migrate\SharedIdentityStorage;
 use Drupal\agency_migrate\RevisionHistorySnapshot;
-use Drupal\agency_migrate\TransactionBoundary;
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Database\Transaction\TransactionManagerBase;
 use Drupal\Core\Entity\ContentEntityInterface;

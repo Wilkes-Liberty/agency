@@ -19,8 +19,8 @@ never matches substrings or withheld shapes. `listPending()` returns at most
 
 Three real key-value cases cover absent/pending/delivered/withheld
 classification, exact external-key hits with junk-row skips, invalid key
-refusal and bounded ordered pending lists. They pass on Drupal 10.6 and 11.4
-with PostgreSQL. Removing withheld handling makes the URL lookup assert the
+refusal and bounded ordered pending lists. They pass on Drupal 11.4
+and 11.5 with PostgreSQL. Removing withheld handling makes the URL lookup assert the
 raw value. All three cases are required in each supported CI lane, including
 MySQL.
 

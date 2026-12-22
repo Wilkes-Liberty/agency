@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_expense;
 
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\agency_expense\Entity\Expense;
 use Drupal\agency_expense\Exception\ExpenseRefusal;
 use Drupal\Component\Datetime\TimeInterface;
@@ -37,7 +38,6 @@ final class ReimbursementObligations {
     private readonly ExpenseOutbox $outbox,
     private readonly UuidInterface $uuid,
     private readonly TimeInterface $time,
-    private readonly TransactionCommitter $committer,
   ) {}
 
   /**
@@ -146,7 +146,7 @@ final class ReimbursementObligations {
           16,
           JSON_THROW_ON_ERROR,
         );
-        $this->committer->commit($transaction);
+        TransactionBoundary::commit($transaction);
         unset($transaction);
         return ['outcome' => 'committed', 'receipt' => $receipt];
       }
@@ -182,7 +182,7 @@ final class ReimbursementObligations {
         'outcome_recorded' => $now,
         'outcome_receipt' => json_encode($receipt, JSON_THROW_ON_ERROR),
       ])->condition('id', $outcome['obligation_id'])->execute();
-      $this->committer->commit($transaction);
+      TransactionBoundary::commit($transaction);
       unset($transaction);
       return ['outcome' => 'committed', 'receipt' => $receipt];
     }

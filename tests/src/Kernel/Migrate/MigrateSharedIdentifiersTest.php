@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Drupal\Tests\agency\Kernel\Migrate;
 
 use Drupal\agency_migrate\SharedIdentityAllocator;
-use Drupal\agency_migrate\TransactionBoundary;
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\agency_migrate\UnavailableHostWriterFence;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;

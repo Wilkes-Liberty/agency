@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Drupal\Tests\agency\Kernel\Migrate;
 
 use Drupal\agency_migrate\AuthorityRegister;
-use Drupal\agency_migrate\TransactionBoundary;
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\audit_chain\AuditChainLoggerInterface;
 use Drupal\Core\Database\Database;
 use Drupal\Core\Session\AnonymousUserSession;
