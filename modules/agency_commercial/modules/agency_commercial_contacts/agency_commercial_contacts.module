@@ -7,6 +7,7 @@
 
 declare(strict_types=1);
 
+use Drupal\agency_commercial_contacts\Install\Requirements\AgencyCommercialContactsRequirements;
 use Drupal\agency_commercial_contacts\PhoneDerivation;
 use Drupal\agency_commercial_contacts\PhoneRequirements;
 use Drupal\agency_commercial_contacts\TelephoneValidationRetirement;
@@ -65,7 +66,8 @@ function agency_commercial_contacts_update_requirements_alter(array &$requiremen
  * Implements hook_runtime_requirements().
  */
 function agency_commercial_contacts_runtime_requirements(): array {
-  return agency_commercial_contacts_phone_requirements()->runtime();
+  return AgencyCommercialContactsRequirements::getRequirements()
+    + agency_commercial_contacts_phone_requirements()->runtime();
 }
 
 /**

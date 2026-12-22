@@ -5,6 +5,15 @@
  * Schedules delivery of minimized migration lineage events.
  */
 
+use Drupal\agency_migrate\Install\Requirements\AgencyMigrateRequirements;
+
+/**
+ * Implements hook_runtime_requirements().
+ */
+function agency_migrate_runtime_requirements(): array {
+  return AgencyMigrateRequirements::getRequirements();
+}
+
 /**
  * Implements hook_cron().
  */
