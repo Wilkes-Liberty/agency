@@ -28,6 +28,7 @@ if (PHP_SAPI !== 'cli') {
 $loader = require $argv[2] . '/autoload.php';
 require_once $argv[1] . '/core/includes/bootstrap.inc';
 $input = json_decode(stream_get_contents(STDIN), TRUE, 32, JSON_THROW_ON_ERROR);
+$loader->addPsr4('Drupal\\agency\\', dirname(__DIR__, 3) . '/src');
 $loader->addPsr4('Drupal\\agency_migrate\\', $input['namespace']);
 $loader->addPsr4('Drupal\\audit_chain\\', $input['audit_namespace']);
 foreach (['mysql', 'pgsql'] as $driver) {

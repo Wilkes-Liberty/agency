@@ -34,6 +34,8 @@ if (PHP_SAPI !== 'cli') {
 }
 $root = $argv[1];
 $loader = require $argv[2] . '/autoload.php';
+// Shared Agency storage helpers live in the base module.
+$loader->addPsr4('Drupal\\agency\\', dirname(__DIR__, 2) . '/src');
 require_once $root . '/core/includes/bootstrap.inc';
 $input = json_decode(stream_get_contents(STDIN), TRUE, 32, JSON_THROW_ON_ERROR);
 foreach ($input['namespaces'] as $namespace => $path) {
