@@ -37,7 +37,7 @@ final class NativeConversionRecordsTest extends MigrateKernelTestBase {
    */
   protected static $modules = [
     'agency_workforce', 'agency_organization', 'agency_commercial',
-    'agency_commercial_contacts', 'options', 'telephone', 'telephone_validation',
+    'agency_commercial_contacts', 'options', 'telephone',
     'address', 'datetime', 'file', 'entity_test', 'agency_conversion_test',
     'agency_billing_evidence_test',
   ];
