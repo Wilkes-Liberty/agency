@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_commercial_contacts;
 
+use Drupal\agency_commercial\ContactMigration\PhoneInputBaseline;
 use Drupal\agency_commercial\InquiryDraftOwner;
 use Drupal\agency_commercial\NativeCommandScope;
 use Drupal\agency_commercial\NativeRecordStorage;
@@ -379,6 +380,11 @@ final class OrganizationRecords implements OrganizationWriteGuardInterface, Comm
         $references = array_merge($references, $this->verifiedClient($target));
         $shape = clone $target;
         $shape->enforceIsNew(TRUE);
+        // The unsaved view has no stored row. Compare phone input with the
+        // prior component revision so an unchanged stored value never blocks.
+        if ($this->priorCommerce !== NULL) {
+          PhoneInputBaseline::remember($shape, $this->priorCommerce->get('phone')->value);
+        }
         $this->callback($shape, fn() => $this->validation->validate($shape, $agent, $references));
       }, static fn(): bool => FALSE, static fn(): string => '',
       // Required evidence follows the actual root and component writes below.

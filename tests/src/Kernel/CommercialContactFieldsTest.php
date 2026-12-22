@@ -7,6 +7,7 @@ namespace Drupal\Tests\agency\Kernel;
 use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\agency_commercial\ContactMigration\ContactFieldDefinitions;
 use Drupal\agency_commercial\ContactMigration\ContactFieldUpgrade;
+use Drupal\agency_commercial\ContactMigration\PhoneInputBaseline;
 use Drupal\agency_commercial\ContactMigration\PhoneRegion;
 use Drupal\Core\Entity\EntityDefinitionUpdateManagerInterface;
 use Drupal\Component\Serialization\PhpSerialize;
@@ -93,6 +94,7 @@ final class CommercialContactFieldsTest extends KernelTestBase {
       '+44 20 7946 0958' => '+442079460958',
     ] as $typed => $e164) {
       $contact = $storage->create(['phone' => $typed]);
+      $this->assertInstanceOf(ContentEntityInterface::class, $contact);
       $this->assertCount(0, $contact->get('phone')->validate(), $typed);
       $contact->save();
       $this->assertSame($typed, $contact->get('phone')->value);
@@ -114,10 +116,21 @@ final class CommercialContactFieldsTest extends KernelTestBase {
     }
     $storage->resetCache();
     $loaded = $storage->load($contact->id());
+    $this->assertInstanceOf(ContentEntityInterface::class, $loaded);
     $loaded->set('name', 'Renamed');
     $this->assertCount(0, $loaded->get('phone')->validate());
     $loaded->set('phone', 'still not a number');
     $this->assertCount(1, $loaded->get('phone')->validate());
+
+    // An unsaved view of a stored component compares with its recorded
+    // baseline, so the unchanged value it carries is not new input.
+    $view = $storage->create(['phone' => 'ask reception']);
+    $this->assertInstanceOf(ContentEntityInterface::class, $view);
+    $this->assertCount(1, $view->get('phone')->validate());
+    PhoneInputBaseline::remember($view, 'ask reception');
+    $this->assertCount(0, $view->get('phone')->validate());
+    $view->set('phone', 'still not a number');
+    $this->assertCount(1, $view->get('phone')->validate());
 
     // A site may switch the check off; stored and new values then pass.
     $this->config('agency_commercial.phone')->set('validate_changed_input', FALSE)->save();
@@ -177,7 +190,10 @@ final class CommercialContactFieldsTest extends KernelTestBase {
     $this->assertSame('telephone', $this->container->get('entity.definition_update_manager')->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
     $this->assertArrayNotHasKey('entity_test_rev', $this->container->get('entity.definition_update_manager')->getChangeList());
     $column = 'phone__value';
-    $row = $database->select('entity_test_rev', 'c')->fields('c', ['id', 'revision_id', 'uuid', $column, 'phone__e164'])->execute()->fetchAssoc();
+    $row = $database->select('entity_test_rev', 'c')
+      ->fields('c', ['id', 'revision_id', 'uuid', $column, 'phone__e164'])
+      ->execute()
+      ->fetchAssoc();
     $this->assertSame(17, (int) $row['id']);
     $this->assertSame(23, (int) $row['revision_id']);
     $this->assertSame($uuid, $row['uuid']);
@@ -264,16 +280,27 @@ final class CommercialContactFieldsTest extends KernelTestBase {
     }
     $this->legacyPhone($type);
     $database->insert('entity_test_rev')->fields([
-      'id' => 5, 'revision_id' => 9, 'uuid' => 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
-      'type' => 'entity_test_rev', 'langcode' => 'en', 'phone' => '(202) 555-0143',
+      'id' => 5,
+      'revision_id' => 9,
+      'uuid' => 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      'type' => 'entity_test_rev',
+      'langcode' => 'en',
+      'phone' => '(202) 555-0143',
     ])->execute();
     foreach ([8 => 'front desk', 9 => '(202) 555-0143'] as $revision => $phone) {
       $database->insert('entity_test_rev_revision')->fields([
-        'id' => 5, 'revision_id' => $revision, 'langcode' => 'en', 'phone' => $phone,
+        'id' => 5,
+        'revision_id' => $revision,
+        'langcode' => 'en',
+        'phone' => $phone,
       ])->execute();
     }
     // Simulate a run that stopped after renaming only the base table column.
-    $database->schema()->changeField('entity_test_rev', 'phone', 'phone__value', ['type' => 'varchar', 'length' => 256, 'not null' => FALSE]);
+    $database->schema()->changeField('entity_test_rev', 'phone', 'phone__value', [
+      'type' => 'varchar',
+      'length' => 256,
+      'not null' => FALSE,
+    ]);
 
     $this->upgrade();
     $this->upgrade();
@@ -281,7 +308,12 @@ final class CommercialContactFieldsTest extends KernelTestBase {
     $this->assertSame('telephone', $manager->getFieldStorageDefinition('phone', 'entity_test_rev')->getType());
     $this->assertArrayNotHasKey('entity_test_rev', $manager->getChangeList());
     $this->assertSame('(202) 555-0143', $database->select('entity_test_rev', 'c')->fields('c', ['phone__value'])->execute()->fetchField());
-    $this->assertSame([8 => 'front desk', 9 => '(202) 555-0143'], $database->select('entity_test_rev_revision', 'r')->fields('r', ['revision_id', 'phone__value'])->orderBy('revision_id')->execute()->fetchAllKeyed());
+    $history = $database->select('entity_test_rev_revision', 'r')
+      ->fields('r', ['revision_id', 'phone__value'])
+      ->orderBy('revision_id')
+      ->execute()
+      ->fetchAllKeyed();
+    $this->assertSame([8 => 'front desk', 9 => '(202) 555-0143'], $history);
     foreach (['entity_test_rev', 'entity_test_rev_revision'] as $table) {
       $this->assertFalse($database->schema()->fieldExists($table, 'phone'));
       $this->assertTrue($database->schema()->fieldExists($table, 'phone__e164'));

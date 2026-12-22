@@ -43,7 +43,9 @@ final class PhoneReportController extends ControllerBase {
       $build['pending'] = ['#markup' => '<p>' . $this->t('Run database updates to convert contact phone storage first.') . '</p>'];
       return $build;
     }
-    $query = UnreadablePhones::query($this->database)->extend(PagerSelectExtender::class)->limit(self::LIMIT);
+    $query = UnreadablePhones::query($this->database)->extend(PagerSelectExtender::class);
+    assert($query instanceof PagerSelectExtender);
+    $query->limit(self::LIMIT);
     $rows = [];
     foreach ($query->execute() as $row) {
       $rows[] = [

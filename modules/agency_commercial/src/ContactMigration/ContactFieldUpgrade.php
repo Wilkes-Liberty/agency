@@ -11,6 +11,7 @@ use Drupal\Core\Entity\EntityLastInstalledSchemaRepositoryInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Entity\Sql\DefaultTableMapping;
 use Drupal\Core\Entity\Sql\SqlEntityStorageInterface;
+use Drupal\Core\Field\BaseFieldDefinition;
 use Drupal\Core\Field\FieldStorageDefinitionInterface;
 use Drupal\Core\State\StateInterface;
 use Drupal\Core\Utility\UpdateException;
@@ -322,6 +323,9 @@ final class ContactFieldUpgrade {
     }
     // The columns now hold the data. Core adds the indexes and records the
     // definition; the flag tells it the column changes are already done.
+    if (!$definition instanceof BaseFieldDefinition) {
+      throw new UpdateException('Unreviewed telephone storage definition.');
+    }
     $handled = clone $definition;
     $handled->setSetting('column_changes_handled', TRUE);
     $this->definitions->updateFieldStorageDefinition($handled);

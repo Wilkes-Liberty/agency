@@ -120,6 +120,7 @@ jobs:
             'drupal/agency:1.x-dev' \
             'drush/drush:^13' \
             'drupal/core-dev:~11.4.0' \
+            'drupal/telephone:^2.0' \
             'drupal/webform:^6.3' \
             'phpstan/phpstan:^2' \
             'phpstan/extension-installer:^1.4' \
@@ -902,7 +903,19 @@ jobs:
               "testContactUpgradePreservesCurrentAndHistoricalValues with data set #0",
               "testContactUpgradePreservesCurrentAndHistoricalValues with data set #1",
               "testContactUpgradeRefusesUnreviewedConversion",
+              "testCommonPhoneFormatsAreAcceptedAndNormalized",
+              "testOnlyNewOrChangedPhoneInputIsChecked",
+              "testPhoneRegionResolution",
+              "testBackfillDerivesCurrentRowsOnly",
+              "testBackfillRunsInBatches",
+              "testRetirementGuards",
+              "testRetirementMigratesSettingsThenRemovesEntry",
+              "testUpdateRequirementOnlyEasesTheRetiredModule",
             ]);
+            if (!str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
+              $required[] = "testInterruptedConversionResumes with data set #0";
+              $required[] = "testInterruptedConversionResumes with data set #1";
+            }
             if (str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
               $required[] = "testContactUpgradeRollsBackFailedReplacement with data set #0";
               $required[] = "testContactUpgradeRollsBackFailedReplacement with data set #1";
@@ -1149,6 +1162,9 @@ jobs:
               "CommercialOperatingRunQueueTest::testOperatingQueueCurrentClaimSnapshot",
               "CommercialOperatingRunQueueTest::testOperatingQueueCurrentOwnedSnapshot",
               "CommercialContactClaimsTest::testConcurrentRestrictionCannotUseAnOlderSnapshot",
+              // PostgreSQL converts in one transaction; only other drivers resume.
+              "CommercialContactFieldsTest::testInterruptedConversionResumes with data set #0",
+              "CommercialContactFieldsTest::testInterruptedConversionResumes with data set #1",
             ];
             if (!str_starts_with(getenv("SIMPLETEST_DB"), "pgsql:")) {
               $required = array_merge($required, [

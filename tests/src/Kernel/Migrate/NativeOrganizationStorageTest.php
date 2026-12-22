@@ -6,6 +6,7 @@ namespace Drupal\Tests\agency\Kernel\Migrate;
 
 use Drupal\agency_commercial\ContactMigration\ContactPreflight;
 use Drupal\agency_commercial\ContactMigration\ContactProjection;
+use Drupal\agency_commercial_contacts\PhoneDerivation;
 use Drupal\agency_commercial_contacts\ContactRestorationGuardInterface;
 use Drupal\agency_commercial_contacts\ContactProjectionGuardInterface;
 use Drupal\agency_commercial_contacts\ContactLineageManifest;
@@ -65,7 +66,11 @@ final class NativeOrganizationStorageTest extends MigrateKernelTestBase {
   public function testRestoreReviewedSourceRootHistory(bool $telephone2): void {
     $this->installEntitySchema('agency_organization');
     $this->installEntitySchema('agency_commercial_contact');
-    $this->installSchema('agency_commercial_contacts', ['agency_organization_commerce', 'agency_contact_source_claim']);
+    $this->installSchema('agency_commercial_contacts', [
+      'agency_organization_commerce',
+      'agency_contact_source_claim',
+      PhoneDerivation::TABLE,
+    ]);
     $fixture = json_decode(file_get_contents(__DIR__ . '/../../../fixtures/contact-source-history.json'), TRUE, 512, JSON_THROW_ON_ERROR);
     foreach ($fixture['source']['contacts'] as $index => &$contact) {
       if ($telephone2) {
@@ -302,6 +307,27 @@ final class NativeOrganizationStorageTest extends MigrateKernelTestBase {
         TransactionScope::rollBack($database, $drift);
         unset($drift);
         $this->assertSame($record, $reader->read($record, $tenant));
+      }
+      if ($record['kind'] === 'person' && !$telephone2) {
+        // A number derived after transfer reverts to the recorded NULL only
+        // when it matches the ledger. Any other value is history drift.
+        $derived = $database->startTransaction();
+        foreach (['agency_commercial_contact' => 'id', 'agency_commercial_contact_revision' => 'revision_id'] as $table => $key) {
+          $database->update($table)->fields(['phone__e164' => '+12025550101'])
+            ->condition($key, $key === 'id' ? $record['id'] : $record['default_revision_id'])->execute();
+        }
+        $this->refused(fn () => $reader->read($record, $tenant), 'contact_projection_history_changed');
+        $database->insert(PhoneDerivation::TABLE)->fields([
+          'revision_id' => $record['default_revision_id'],
+          'id' => $record['id'],
+          'e164' => '+12025550101',
+          'derived' => 1,
+        ])->execute();
+        $this->assertSame($record, $reader->read($record, $tenant));
+        $database->update(PhoneDerivation::TABLE)->fields(['e164' => '+12025550199'])->execute();
+        $this->refused(fn () => $reader->read($record, $tenant), 'contact_projection_history_changed');
+        TransactionScope::rollBack($database, $derived);
+        unset($derived);
       }
       $tamper = $database->startTransaction();
       if ($record['kind'] === 'person') {

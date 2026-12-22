@@ -22,12 +22,12 @@ final class PhoneSettingsForm extends ConfigFormBase {
   /**
    * Lists countries for the region selector.
    */
-  private CountryManagerInterface $countries;
+  protected CountryManagerInterface $countries;
 
   /**
    * Clears field definitions after the region changes.
    */
-  private EntityFieldManagerInterface $fields;
+  protected EntityFieldManagerInterface $fields;
 
   /**
    * {@inheritdoc}

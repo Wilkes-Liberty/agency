@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_commercial\Plugin\Validation\Constraint;
 
+use Drupal\agency_commercial\ContactMigration\PhoneInputBaseline;
 use Drupal\agency_commercial\ContactMigration\PhoneRegion;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\DependencyInjection\ContainerInjectionInterface;
@@ -70,6 +71,10 @@ final class ContactPhoneInputConstraintValidator extends ConstraintValidator imp
    */
   private function unchanged(FieldItemListInterface $items, string $phone): bool {
     $entity = $items->getEntity();
+    [$known, $baseline] = PhoneInputBaseline::lookup($entity);
+    if ($known) {
+      return $baseline === $phone;
+    }
     if ($entity->isNew() || !$entity instanceof RevisionableInterface || $entity->getLoadedRevisionId() === NULL) {
       return FALSE;
     }

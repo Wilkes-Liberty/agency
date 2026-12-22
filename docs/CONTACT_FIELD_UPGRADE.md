@@ -2,31 +2,84 @@
 
 Commercial Contacts requires Address and the contributed Telephone 2 module.
 Require `drupal/telephone:^2.0` with a current, audited phone library. Telephone 2
-validates field items directly and replaces the separate Telephone Validation
-package. Leave validation enabled for new contact fields.
+replaces the separate Telephone Validation package.
 
-Before updating an existing site, inventory all consumers of the retired module.
-Back up configuration and data together and rehearse on a private copy. Keep the
-old settings available for Telephone's configuration migration. Check country
-rules, existing forms and validation separately. Stop if any enabled module
-still requires the retired extension or the storage layout is unrecognized.
+## Phone input and validation
 
-The native contact update covers the Agency contact base and revision tables.
-Other hosts must call `ContactFieldUpgrade::apply()` in their own update hook
-with their entity ID, provider and current field definitions. Telephone's
-configurable field updates do not migrate shared base fields. A single-column
-Telephone 1 field becomes a value and a nullable E.164 column. Existing rows
-retain the original value without inferring normalized data. New saves use
-the provider's normalization. Verify historical digests before resuming writes.
+Agency, not Telephone's strict E.164 check, decides what phone input is
+accepted. The policy is the `agency_commercial.phone` configuration, set at
+Configuration > Regional and language > Agency contact phones.
 
-Conversion requires PostgreSQL transactional DDL. Other database drivers refuse
-before mutation; this is separate from the package's supported Drupal/PHP
-versions. The converter takes exclusive locks on the source base and revision
-tables, reads the actual mapped column names, and preserves current and historical
-values exactly, including NULL, empty strings and surrounding whitespace.
-IDs, UUIDs and revision selections are unchanged. Hosts should schedule the
-update during their usual backed-up maintenance window because the table lock
-temporarily excludes readers and writers.
+- **Region.** A number typed without a country code, such as `(202) 555-0143`,
+  is read in this region. Leave it empty to use the site's default country.
+  When the site has none, the United States is used.
+- **Interactive input.** Native contact writes check a phone only when the write
+  creates it or changes it. Any common format is accepted and kept as typed.
+  Telephone stores the normalized E.164 number beside it. Only input that cannot
+  be read as a phone number is refused, with an example such as
+  "Enter a phone number such as +1 201-555-0123." Turning the check off accepts
+  any text.
+- **Transfers and restoration.** Source transfer and history restoration write
+  rows directly and never run entity validation. They keep values exactly as
+  received. A phone that cannot be read keeps an empty E.164 column.
+- **Fail closed.** Every entity save of a contact passes the native write guard,
+  which validates. No user-settable flag, permission or option skips the check.
+  The only exemption is the transfer and restoration code, which writes rows
+  directly.
+- **Review.** The status report counts contacts whose stored phone has no
+  E.164 number. Reports > Agency contact phones needing review lists them, with
+  the stored value, tenant and UUID, for users with the restricted
+  `review agency contact phones` permission. Contacts are private records with
+  no edit form, so correct each one through the native contact command your
+  site uses.
+
+## Storage conversion
+
+The native contact updates cover the Agency contact base and revision tables.
+Other hosts call `ContactFieldUpgrade::apply()` in their own update hook with
+their entity ID, provider and current field definitions. Telephone's
+configurable-field updates do not migrate shared base fields. A single-column
+string or Telephone 1 field becomes a value column and a nullable E.164 column.
+
+Conversion works on every supported database driver. Values are compared,
+keyed by entity and revision ID, before and after, including NULL, empty
+strings and surrounding whitespace. IDs, UUIDs and revision selections are
+unchanged.
+
+- **PostgreSQL** converts in one transaction under exclusive locks on the base
+  and revision tables. Schedule the update in a backed-up maintenance window,
+  because the lock briefly excludes readers and writers.
+- **MySQL, MariaDB and SQLite** cannot roll back DDL. They rename the stored
+  column in place, add the E.164 column and record the new definition. Each
+  step checks the physical state first, so an interrupted run resumes on the
+  next `drush updatedb`.
+
+After conversion, update 10006 fills the E.164 number of each contact's
+current revision when the stored value can be read. It runs in batches of 200
+contacts. Older revisions and the stored values are not changed. Each derived
+number is written to `agency_contact_phone_derivation`. History projection then
+reverts exactly that value to the recorded NULL, so lineage proofs still match
+the source.
+
+## Retiring Telephone Validation
+
+After the Composer update, `telephone_validation` stays in `core.extension`
+with no code. Neither Telephone 2 nor core removes it. The post-update
+`agency_commercial_contacts_post_update_retire_telephone_validation` removes
+the entry only when all of these hold:
+
+- the module's code is absent;
+- Telephone 2 is installed;
+- no installed module still depends on it.
+
+If Telephone's settings migration has not run yet, the post-update runs it
+first. Otherwise it leaves the entry in place and logs why.
+
+update.php checks requirements before it runs any update, and core reports the
+missing module as an error. When that module is the only missing one and every
+guard holds, Agency lowers the error to a warning that explains the step, and
+update.php can continue. Any other missing module keeps core's error.
+`drush updatedb -y` does the same without a prompt.
 
 A failed replacement rolls back schema, values and installed-definition metadata.
 The adapter refreshes state and definition caches before permitting a retry.
