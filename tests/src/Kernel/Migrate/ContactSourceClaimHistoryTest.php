@@ -42,6 +42,7 @@ final class ContactSourceClaimHistoryTest extends MigrateKernelTestBase {
    * Real native roots and all source claims survive copy and rollback together.
    */
   public function testSourceClaims(): void {
+    $this->requireRowLockingDriver();
     $this->installEntitySchema('agency_organization');
     $this->installEntitySchema('agency_commercial_contact');
     $this->installSchema('agency_commercial_contacts', ['agency_contact_source_claim']);

@@ -51,6 +51,7 @@ final class NativeContactRecordsTest extends MigrateKernelTestBase {
    * Actual native create/edit, stale denial, callback refusal and rollback.
    */
   public function testNativeContactCommands(): void {
+    $this->requireRowLockingDriver();
     $this->installEntitySchema('agency_organization');
     $this->installEntitySchema('agency_commercial_contact');
     $this->container->get('module_handler')->loadInclude('agency_commercial_contacts', 'install');
