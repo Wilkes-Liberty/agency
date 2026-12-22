@@ -291,8 +291,9 @@ jobs:
     name: Phone storage / ${{ matrix.label }}
     # The contact phone conversion, backfill, input rules and Telephone
     # Validation retirement claim to work on every Drupal database driver.
-    # The functional matrix covers MySQL 8.0 and PostgreSQL 16; this job runs
-    # the driver-agnostic agency_phone_storage group on SQLite and MariaDB.
+    # The functional matrix covers MySQL 8.0, MariaDB and PostgreSQL 16; this
+    # job runs the driver-agnostic agency_phone_storage group on SQLite and
+    # MariaDB.
     # Other suites require MySQL-family or PostgreSQL row locking and refuse
     # SQLite by design. The Telephone 2.0.x-dev leg is not a required check;
     # it shows an upstream storage change before Telephone releases it.
@@ -444,6 +445,9 @@ jobs:
           - { minor: '11.4', core: '~11.4.0', php: '8.3', driver: pgsql, suffix: ' / PostgreSQL 16' }
           - { minor: '11.5', core: '~11.5.0', php: '8.4', driver: mysql, suffix: '' }
           - { minor: '11.5', core: '~11.5.0', php: '8.4', driver: pgsql, suffix: ' / PostgreSQL 16' }
+          # MariaDB uses Drupal's mysql driver. Run the full suite on the
+          # distribution's MariaDB, including the row locking proofs.
+          - { minor: '11.4', core: '~11.4.0', php: '8.3', driver: mysql, server: mariadb, suffix: ' / MariaDB' }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -452,9 +456,36 @@ jobs:
       - name: Start the matrix database
         env:
           DRIVER: ${{ matrix.driver }}
+          SERVER: ${{ matrix.server || matrix.driver }}
         run: |
           set -euo pipefail
-          if [ "$DRIVER" = mysql ]; then
+          if [ "$SERVER" = mariadb ]; then
+            # The image ships MySQL 8.0. Replace it with the distribution's
+            # MariaDB, avoiding a Docker Hub pull.
+            sudo systemctl stop mysql || true
+            sudo DEBIAN_FRONTEND=noninteractive apt-get purge -y -q 'mysql-*' > /dev/null
+            sudo rm -rf /var/lib/mysql /etc/mysql
+            sudo apt-get update -q > /dev/null
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q mariadb-server > /dev/null
+            sudo systemctl start mariadb
+            version="$(sudo mariadb -N -s -e 'SELECT VERSION()')"
+            echo "MariaDB server ${version}"
+            case "$version" in
+              *MariaDB*) ;;
+              *) echo "::error::Expected MariaDB, found ${version}"; exit 1 ;;
+            esac
+            # Match the MySQL leg: synthetic fault proofs create triggers with
+            # the database-scoped test role, and the database is disposable.
+            sudo mariadb <<'SQL'
+          SET GLOBAL log_bin_trust_function_creators = 1;
+          SET GLOBAL innodb_flush_log_at_trx_commit = 2;
+          CREATE DATABASE agency_test;
+          CREATE USER 'agency_test'@'%' IDENTIFIED BY 'test_only';
+          GRANT ALL PRIVILEGES ON agency_test.* TO 'agency_test'@'%';
+          FLUSH PRIVILEGES;
+          SQL
+            mariadb --protocol=TCP -h 127.0.0.1 -uagency_test -ptest_only agency_test -e 'SELECT 1'
+          elif [ "$DRIVER" = mysql ]; then
             sudo systemctl start mysql
             # The runner image test logs in as root over the local socket.
             # Drupal connects as agency_test over 127.0.0.1, which matches
@@ -2547,7 +2578,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: agency-core-${{ matrix.minor }}-${{ matrix.driver }}
+          name: agency-core-${{ matrix.minor }}-${{ matrix.server || matrix.driver }}
           path: |
             drupal/junit.xml
             drupal/domain-junit.xml
