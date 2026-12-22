@@ -1,0 +1,5 @@
+agency.installation_tenant:
+  title: 'Agency installation tenant'
+  description: 'Set which tenant this installation serves.'
+  route_name: agency.installation_tenant
+  parent: system.admin_config_system

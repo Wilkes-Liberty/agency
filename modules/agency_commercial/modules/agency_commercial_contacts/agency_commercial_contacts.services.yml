@@ -21,3 +21,10 @@ services:
     arguments: ['@database', '@entity_type.manager', '@agency_commercial_contacts.projection_guard', '@agency_commercial_contacts.commerce_history']
   agency_commercial_contacts.projection_guard:
     class: Drupal\agency_commercial_contacts\UnavailableContactProjectionGuard
+  agency_commercial_contacts.tenant_source:
+    class: Drupal\agency_commercial_contacts\ContactTenantSource
+    arguments: ['@database']
+    tags:
+      - { name: agency.tenant_source }
+  agency_commercial_contacts.contact_edit_link:
+    class: Drupal\agency_commercial_contacts\NoContactEditLinks

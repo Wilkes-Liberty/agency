@@ -1,0 +1,4 @@
+---
+section: Added
+---
+Issue #3648859: Agency can name the tenant an installation serves. The optional `agency.settings:installation_tenant` setting is validated as a UUID and can be set at Configuration > System > Agency installation tenant with the new restricted `administer agency installation tenant` permission. The `agency.tenant_context` service (`TenantContextInterface`) returns the configured tenant, else the only tenant named by Agency records, else nothing, so tenant-wide tools fail closed when the tenant is ambiguous. Hosts can replace it. Commercial Contacts adds an optional `ContactEditLinkResolverInterface` seam (`agency_commercial_contacts.contact_edit_link`; the default returns no link). Agency Contact Phone Review adds CSV and JSON exports of the contact phones needing review, behind the same permission and tenant grant as the report. Exports are logged without their values, and CSV cells that start like a formula are prefixed with an apostrophe.
