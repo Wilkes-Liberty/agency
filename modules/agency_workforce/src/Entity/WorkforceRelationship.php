@@ -10,27 +10,6 @@ use Drupal\agency_workforce\Exception\WorkforceRefusal;
 
 /**
  * Stores a workforce relationship, never a Discovery record.
- *
- * Drupal 10 uses the annotation; Drupal 11 uses the attribute below.
- *
- * @\Drupal\Core\Entity\Annotation\ContentEntityType(
- *   id = "agency_workforce",
- *   label = @Translation("Workforce relationship"),
- *   handlers = {
- *     "access" = "Drupal\agency_workforce\Access\DenyAccess",
- *     "storage" = "Drupal\agency_workforce\Storage\WorkforceStorage"
- *   },
- *   base_table = "agency_workforce",
- *   revision_table = "agency_workforce_revision",
- *   entity_keys = {
- *     "id" = "id",
- *     "uuid" = "uuid",
- *     "revision" = "revision_id",
- *     "owner" = "owner_uid"
- *   },
- *   revision_metadata_keys = {"revision_created" = "revision_created"},
- *   internal = TRUE
- * )
  */
 #[ContentEntityType(
   id: 'agency_workforce',

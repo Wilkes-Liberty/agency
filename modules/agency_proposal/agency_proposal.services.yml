@@ -1,8 +1,6 @@
 services:
   _defaults:
     autowire: false
-  agency_proposal.committer:
-    class: Drupal\agency_proposal\TransactionCommitter
   agency_proposal.outbox:
     class: Drupal\agency_proposal\ProposalOutbox
     arguments: ['@database', '@audit_chain.logger', '@uuid', '@datetime.time', '@queue']
@@ -15,7 +13,6 @@ services:
       - '@field_guard.explicit_permission_checker'
       - '@agency_proposal.outbox'
       - '@datetime.time'
-      - '@agency_proposal.committer'
   agency_proposal.record_solicitation:
     class: Drupal\agency_proposal\RecordSolicitation
     parent: agency_proposal.action_base

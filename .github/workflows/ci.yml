@@ -75,6 +75,28 @@ jobs:
           name: agency-tenant-strings
           path: tenant-strings-junit.xml
 
+  core-claims:
+    name: Supported core claims
+    # Drupal 11.4 is the floor. Fail when code, docs or CI claim a retired
+    # core or PHPUnit generation again. Released history stays as written.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Refuse retired core support claims
+        run: |
+          set -euo pipefail
+          # The bracketed digits keep this pattern from matching itself.
+          pattern='\bDrupal 1[0]\b|(?<!§)(?<![0-9.])1[0]\.6\b|\^1[0]\b|\^1[0]\.|PHPUnit [9]\b|Drupal 11\.[0-3]\b'
+          if git grep -nIP "$pattern" -- . \
+            ':!CHANGELOG.md' ':!changelog.corrections' ':!changelog.d' \
+            ':!docs/RELEASE_NOTES_*'; then
+            echo '::error::Retired Drupal core claim found. Agency supports Drupal 11.4 and later.'
+            exit 1
+          fi
+          echo 'No retired core claims found.'
+
   phpstan:
     name: PHPStan (PHP 8.3)
     runs-on: ubuntu-latest
@@ -116,12 +138,24 @@ jobs:
           composer config --no-plugins allow-plugins.dealerdirect/phpcodesniffer-composer-installer true
           composer config --no-plugins allow-plugins.phpstan/extension-installer true
           composer config repositories.agency --json '{"type":"path","url":"../module","options":{"symlink":true,"versions":{"drupal/agency":"1.x-dev"}}}'
+          # agency_host is analysed with its baseline. Install its identity,
+          # OAuth and optional SMTP dependencies so classes resolve.
           retry composer require -W --dev --no-interaction --no-progress \
             'drupal/agency:1.x-dev' \
             'drush/drush:^13' \
             'drupal/core-dev:~11.4.0' \
+            'drupal/address:^2.0' \
             'drupal/telephone:^2.0' \
             'drupal/webform:^6.3' \
+            'drupal/config_ignore:^3.4' \
+            'drupal/consumers:^1.24' \
+            'drupal/entity:^1.8' \
+            'drupal/externalauth:2.0.15' \
+            'drupal/openid_connect:3.0.0-alpha11' \
+            'drupal/simple_oauth:^6.1' \
+            'drupal/smtp:^1.4' \
+            'firebase/php-jwt:^6 || ^7' \
+            'phpmailer/phpmailer:^6 || ^7' \
             'phpstan/phpstan:^2' \
             'phpstan/extension-installer:^1.4' \
             'mglaman/phpstan-drupal:^2' \
@@ -138,6 +172,120 @@ jobs:
             -c web/modules/contrib/agency/phpstan.neon.dist \
             --autoload-file=vendor/autoload.php \
             --no-progress --memory-limit=2G
+
+  next-core:
+    name: Drupal 11.x-dev deprecations (PHP 8.4)
+    # Early warning for the next core release and Drupal 12/13 removals.
+    # Not a required check. It runs on every change and fails only when
+    # shipped code (not tests) calls a deprecated API. Other findings from
+    # the development branch are reported as warnings.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: module
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: gd
+          tools: composer:v2
+          coverage: none
+      - name: Build a Drupal 11.x-dev codebase
+        run: |
+          retry() {
+            rc=0
+            for n in 1 2 3; do
+              "$@" && return 0
+              rc=$?
+              if [ "$n" -lt 3 ]; then
+                echo "::warning::attempt $n of 3 failed (exit $rc): $* - retrying"
+                sleep "$((15 * n))"
+              fi
+            done
+            return "$rc"
+          }
+          scaffold() {
+            rm -rf drupal
+            composer create-project 'drupal/recommended-project:11.x-dev' drupal --no-interaction --no-install --no-progress
+          }
+          retry scaffold
+          cd drupal
+          composer config --no-plugins allow-plugins.composer/installers true
+          composer config --no-plugins allow-plugins.drupal/core-composer-scaffold true
+          composer config --no-plugins allow-plugins.drupal/core-project-message true
+          composer config --no-plugins allow-plugins.dealerdirect/phpcodesniffer-composer-installer true
+          composer config --no-plugins allow-plugins.phpstan/extension-installer true
+          composer config --no-plugins allow-plugins.php-http/discovery true
+          composer config --no-plugins allow-plugins.tbachert/spi true
+          composer config repositories.agency --json '{"type":"path","url":"../module","options":{"symlink":true,"versions":{"drupal/agency":"1.x-dev"}}}'
+          retry composer require -W --no-interaction --no-progress \
+            'drupal/agency:1.x-dev' \
+            'drush/drush:^13' \
+            'drupal/address:^2.0' \
+            'drupal/telephone:^2.0' \
+            'drupal/webform:^6.3' \
+            'drupal/config_ignore:^3.4' \
+            'drupal/consumers:^1.24' \
+            'drupal/entity:^1.8' \
+            'drupal/externalauth:2.0.15' \
+            'drupal/openid_connect:3.0.0-alpha11' \
+            'drupal/simple_oauth:^6.1' \
+            'drupal/smtp:^1.4' \
+            'firebase/php-jwt:^6 || ^7' \
+            'phpmailer/phpmailer:^6 || ^7'
+          retry composer require -W --dev --no-interaction --no-progress \
+            'drupal/core-dev:11.x-dev' \
+            'phpstan/phpstan:^2' \
+            'phpstan/extension-installer:^1.4' \
+            'mglaman/phpstan-drupal:^2' \
+            'phpstan/phpstan-deprecation-rules:^2'
+          test "$(realpath web/modules/contrib/agency)" = "$(realpath ../module)"
+          php -r 'require "vendor/autoload.php"; echo "Analysing against Drupal " . \Drupal::VERSION . "\n";'
+      - name: Report deprecated API use
+        working-directory: drupal
+        run: |
+          set +e
+          vendor/bin/phpstan analyze web/modules/contrib/agency \
+            -c web/modules/contrib/agency/phpstan.neon.dist \
+            --autoload-file=vendor/autoload.php \
+            --no-progress --memory-limit=2G --error-format=json > phpstan-next.json
+          set -e
+          # PHP expressions are intentionally passed literally to PHP.
+          # shellcheck disable=SC2016
+          php -r '
+            $report = json_decode((string) file_get_contents("phpstan-next.json"), TRUE);
+            if (!is_array($report) || !isset($report["files"])) {
+              fwrite(STDERR, "PHPStan produced no report.\n");
+              exit(1);
+            }
+            foreach ($report["errors"] ?? [] as $error) {
+              echo "::error::$error\n";
+            }
+            $blocking = 0;
+            $warnings = 0;
+            foreach ($report["files"] as $file => $result) {
+              $relative = preg_replace("#^.*/contrib/agency/#", "", $file);
+              $test = (bool) preg_match("#(^|/)tests/#", $relative);
+              foreach ($result["messages"] as $message) {
+                $identifier = $message["identifier"] ?? "";
+                $text = strtok($message["message"], "\n");
+                $line = $message["line"] ?? 0;
+                if (str_ends_with($identifier, ".deprecated") && !$test) {
+                  echo "::error file=$relative,line=$line::$text\n";
+                  $blocking++;
+                }
+                else {
+                  echo "::warning file=$relative,line=$line::$identifier: $text\n";
+                  $warnings++;
+                }
+              }
+            }
+            echo "Deprecated API calls in shipped code: $blocking\n";
+            echo "Other findings on the development branch: $warnings\n";
+            exit($blocking > 0 || !empty($report["errors"]) ? 1 : 0);
+          '
 
   phone-storage:
     name: Phone storage / ${{ matrix.label }}
@@ -663,8 +811,6 @@ jobs:
         env:
           SYMFONY_DEPRECATIONS_HELPER: disabled
         run: |
-          # PHPUnit 9 (Drupal 10.6) accepts one test file per invocation.
-          # PHPUnit 10+ accepts a list; looping keeps both matrix legs honest.
           dir="$PWD/web/modules/contrib/agency/modules/agency_engagement/tests/src/Unit"
           tests=(
             AgencyEngagementCrossTenantDenyTest.php
@@ -1618,13 +1764,6 @@ jobs:
         run: |
           recruiting="$PWD/web/modules/contrib/agency/modules/agency_recruiting/tests/src"
           test -d "$recruiting/Kernel"
-          # Drupal 10.6's PHPUnit 9 runner is the unit suite. Recruiting
-          # kernel proofs use PHPUnit 10 attributes and run on 11.x,
-          # including PostgreSQL 16.
-          if [ "${{ matrix.minor }}" = "10.6" ]; then
-            echo "Skipping agency_recruiting kernel tests on Drupal 10.6"
-            exit 0
-          fi
           export BROWSERTEST_OUTPUT_DIRECTORY="$PWD/web/sites/simpletest/browser_output"
           vendor/bin/phpunit -c "$PWD/web/core/phpunit.xml.dist" \
             --log-junit "$PWD/agency-recruiting-junit.xml" \
@@ -1676,13 +1815,6 @@ jobs:
         run: |
           campaign="$PWD/web/modules/contrib/agency/modules/agency_campaign/tests/src"
           test -d "$campaign/Kernel"
-          # Drupal 10.6's PHPUnit 9 runner is the unit suite. Campaign
-          # kernel proofs use PHPUnit 10 attributes and run on 11.x,
-          # including PostgreSQL 16.
-          if [ "${{ matrix.minor }}" = "10.6" ]; then
-            echo "Skipping agency_campaign kernel tests on Drupal 10.6"
-            exit 0
-          fi
           export BROWSERTEST_OUTPUT_DIRECTORY="$PWD/web/sites/simpletest/browser_output"
           vendor/bin/phpunit -c "$PWD/web/core/phpunit.xml.dist" \
             --log-junit "$PWD/agency-campaign-junit.xml" \
@@ -1748,13 +1880,6 @@ jobs:
         run: |
           expense="$PWD/web/modules/contrib/agency/modules/agency_expense/tests/src"
           test -d "$expense/Kernel"
-          # Drupal 10.6's PHPUnit 9 runner is the unit suite. Expense
-          # kernel proofs use PHPUnit 10 attributes and run on 11.x,
-          # including PostgreSQL 16.
-          if [ "${{ matrix.minor }}" = "10.6" ]; then
-            echo "Skipping agency_expense kernel tests on Drupal 10.6"
-            exit 0
-          fi
           export BROWSERTEST_OUTPUT_DIRECTORY="$PWD/web/sites/simpletest/browser_output"
           vendor/bin/phpunit -c "$PWD/web/core/phpunit.xml.dist" \
             --log-junit "$PWD/agency-expense-junit.xml" \
@@ -1834,13 +1959,6 @@ jobs:
         run: |
           proposal="$PWD/web/modules/contrib/agency/modules/agency_proposal/tests/src"
           test -d "$proposal/Kernel"
-          # Drupal 10.6's PHPUnit 9 runner is the unit suite. Proposal
-          # kernel proofs use PHPUnit 10 attributes and run on 11.x,
-          # including PostgreSQL 16.
-          if [ "${{ matrix.minor }}" = "10.6" ]; then
-            echo "Skipping agency_proposal kernel tests on Drupal 10.6"
-            exit 0
-          fi
           export BROWSERTEST_OUTPUT_DIRECTORY="$PWD/web/sites/simpletest/browser_output"
           vendor/bin/phpunit -c "$PWD/web/core/phpunit.xml.dist" \
             --log-junit "$PWD/agency-proposal-junit.xml" \
@@ -1909,13 +2027,6 @@ jobs:
         run: |
           agreement="$PWD/web/modules/contrib/agency/modules/agency_agreement/tests/src"
           test -d "$agreement/Kernel"
-          # Drupal 10.6's PHPUnit 9 runner is the unit suite. Agreement
-          # kernel proofs use PHPUnit 10 attributes and run on 11.x,
-          # including PostgreSQL 16.
-          if [ "${{ matrix.minor }}" = "10.6" ]; then
-            echo "Skipping agency_agreement kernel tests on Drupal 10.6"
-            exit 0
-          fi
           export BROWSERTEST_OUTPUT_DIRECTORY="$PWD/web/sites/simpletest/browser_output"
           vendor/bin/phpunit -c "$PWD/web/core/phpunit.xml.dist" \
             --log-junit "$PWD/agency-agreement-junit.xml" \
@@ -1965,13 +2076,6 @@ jobs:
         run: |
           roster="$PWD/web/modules/contrib/agency/modules/agency_workforce/modules/agency_roster/tests/src"
           test -d "$roster/Kernel"
-          # Drupal 10.6's PHPUnit 9 runner is the unit suite. Roster
-          # kernel proofs use PHPUnit 10 attributes and run on 11.x,
-          # including PostgreSQL 16.
-          if [ "${{ matrix.minor }}" = "10.6" ]; then
-            echo "Skipping agency_roster kernel tests on Drupal 10.6"
-            exit 0
-          fi
           export BROWSERTEST_OUTPUT_DIRECTORY="$PWD/web/sites/simpletest/browser_output"
           vendor/bin/phpunit -c "$PWD/web/core/phpunit.xml.dist" \
             --log-junit "$PWD/agency-roster-junit.xml" \
@@ -2044,13 +2148,6 @@ jobs:
         run: |
           availability="$PWD/web/modules/contrib/agency/modules/agency_workforce/modules/agency_availability/tests/src"
           test -d "$availability/Kernel"
-          # Drupal 10.6's PHPUnit 9 runner is the unit suite. Availability
-          # kernel proofs use PHPUnit 10 attributes and run on 11.x,
-          # including PostgreSQL 16.
-          if [ "${{ matrix.minor }}" = "10.6" ]; then
-            echo "Skipping agency_availability kernel tests on Drupal 10.6"
-            exit 0
-          fi
           export BROWSERTEST_OUTPUT_DIRECTORY="$PWD/web/sites/simpletest/browser_output"
           vendor/bin/phpunit -c "$PWD/web/core/phpunit.xml.dist" \
             --log-junit "$PWD/agency-availability-junit.xml" \
@@ -2123,10 +2220,6 @@ jobs:
         run: |
           credential="$PWD/web/modules/contrib/agency/modules/agency_workforce/modules/agency_credential/tests/src"
           test -d "$credential/Kernel"
-          if [ "${{ matrix.minor }}" = "10.6" ]; then
-            echo "Skipping agency_credential kernel tests on Drupal 10.6"
-            exit 0
-          fi
           export BROWSERTEST_OUTPUT_DIRECTORY="$PWD/web/sites/simpletest/browser_output"
           vendor/bin/phpunit -c "$PWD/web/core/phpunit.xml.dist" \
             --log-junit "$PWD/agency-credential-junit.xml" \
@@ -2189,10 +2282,6 @@ jobs:
         run: |
           personnel="$PWD/web/modules/contrib/agency/modules/agency_workforce/modules/agency_personnel/tests/src"
           test -d "$personnel/Kernel"
-          if [ "${{ matrix.minor }}" = "10.6" ]; then
-            echo "Skipping agency_personnel kernel tests on Drupal 10.6"
-            exit 0
-          fi
           export BROWSERTEST_OUTPUT_DIRECTORY="$PWD/web/sites/simpletest/browser_output"
           vendor/bin/phpunit -c "$PWD/web/core/phpunit.xml.dist" \
             --log-junit "$PWD/agency-personnel-junit.xml" \
@@ -2247,27 +2336,6 @@ jobs:
             echo "Executed personnel boundaries: " . count(array_intersect($required, $executed)) . "\n";
             if (array_diff($required, $executed)) { exit(1); }
           '
-      - name: Run instruction dispatch kernel proof on the Drupal 10 floor
-        if: matrix.minor == '10.6'
-        working-directory: drupal
-        env:
-          SIMPLETEST_DB: ${{ matrix.driver }}://agency_test:test_only@127.0.0.1/agency_test
-          SYMFONY_DEPRECATIONS_HELPER: disabled
-        run: |
-          export BROWSERTEST_OUTPUT_DIRECTORY="$PWD/web/sites/simpletest/browser_output"
-          vendor/bin/phpunit -c "$PWD/web/core/phpunit.xml.dist" \
-            --log-junit "$PWD/agency-dispatch-floor-junit.xml" \
-            web/modules/contrib/agency/modules/agency_commercial/tests/src/Kernel/InstructionDispatchTest.php
-          php -r '
-            $xml = simplexml_load_file("agency-dispatch-floor-junit.xml");
-            if ($xml === false) { exit(1); }
-            $cases = $xml->xpath("//testcase");
-            if (count($cases) !== 10) { exit(1); }
-            foreach ($cases as $case) {
-              if (isset($case->failure) || isset($case->error)) { exit(1); }
-              if (isset($case->skipped) && (string) $case["name"] !== "testDeferredEvidenceCommitFailure") { exit(1); }
-            }
-          '
       - name: Run agency_commercial kernel tests
         working-directory: drupal
         env:
@@ -2276,13 +2344,6 @@ jobs:
         run: |
           commercial="$PWD/web/modules/contrib/agency/modules/agency_commercial/tests/src"
           test -d "$commercial/Kernel"
-          # Drupal 10.6's PHPUnit 9 runner is the unit suite. Commercial
-          # kernel proofs use PHPUnit 10 attributes and run on 11.x,
-          # including PostgreSQL 16.
-          if [ "${{ matrix.minor }}" = "10.6" ]; then
-            echo "Skipping agency_commercial kernel tests on Drupal 10.6"
-            exit 0
-          fi
           export BROWSERTEST_OUTPUT_DIRECTORY="$PWD/web/sites/simpletest/browser_output"
           vendor/bin/phpunit -c "$PWD/web/core/phpunit.xml.dist" \
             --log-junit "$PWD/agency-commercial-junit.xml" \
@@ -2355,13 +2416,6 @@ jobs:
         run: |
           intake="$PWD/web/modules/contrib/agency/modules/agency_intake/tests/src"
           test -d "$intake/Kernel"
-          # Drupal 10.6's PHPUnit 9 runner is the unit suite. Intake
-          # kernel proofs use PHPUnit 10 attributes and run on 11.x,
-          # including PostgreSQL 16.
-          if [ "${{ matrix.minor }}" = "10.6" ]; then
-            echo "Skipping agency_intake kernel tests on Drupal 10.6"
-            exit 0
-          fi
           export BROWSERTEST_OUTPUT_DIRECTORY="$PWD/web/sites/simpletest/browser_output"
           vendor/bin/phpunit -c "$PWD/web/core/phpunit.xml.dist" \
             --log-junit "$PWD/agency-intake-junit.xml" \
@@ -2417,14 +2471,9 @@ jobs:
           export BROWSERTEST_OUTPUT_DIRECTORY="$PWD/web/sites/simpletest/browser_output"
           host="$PWD/web/modules/contrib/agency/modules/agency_host/tests/src"
           test -d "$host/Kernel"
-          paths=("$host/Unit")
-          # Drupal 10.6's PHPUnit 9 runner is the unit suite. Kernel proofs
-          # for the host adapter run on the 11.x lanes, including PostgreSQL 16.
-          if [ "${{ matrix.minor }}" != "10.6" ]; then
-            paths+=("$host/Kernel")
-            if [ -d "$host/Functional" ]; then
-              paths+=("$host/Functional")
-            fi
+          paths=("$host/Unit" "$host/Kernel")
+          if [ -d "$host/Functional" ]; then
+            paths+=("$host/Functional")
           fi
           vendor/bin/phpunit -c "$PWD/web/core/phpunit.xml.dist" \
             --log-junit "$PWD/agency-host-junit.xml" \
@@ -2461,9 +2510,8 @@ jobs:
                 echo "Skipped optional $name (module absent)\n";
               }
             }
-            // The pre-existing 10.6 host-adapter job selects Unit only above.
-            // Domain transaction proofs still run on every PostgreSQL lane.
-            if (!$pgsql || "${{ matrix.minor }}" === "10.6") { exit(0); }
+            // Domain transaction proofs are required on every PostgreSQL lane.
+            if (!$pgsql) { exit(0); }
             $required = [
               "testCleanOriginQualificationPrimaryRollback with data set #1",
               "testCleanOriginQualificationLedgerFault with data set #4",

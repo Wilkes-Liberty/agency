@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_migrate;
 
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\Component\Uuid\UuidInterface;
 use Drupal\Core\Entity\EntityTypeInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;

@@ -16,7 +16,7 @@ use Drupal\agency_commercial\PipelineWriteGuards;
 use Drupal\agency_migrate\RevisionHistorySnapshot;
 use Drupal\agency_migrate\SharedIdentityAllocator;
 use Drupal\agency_migrate\SharedIdentityStorage;
-use Drupal\agency_migrate\TransactionBoundary;
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\agency_pipeline_source_test\SourceRecord;
 use Drupal\Core\Database\Database;
 use PHPUnit\Framework\Attributes\Group;

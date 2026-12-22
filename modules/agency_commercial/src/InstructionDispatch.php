@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Drupal\agency_commercial;
 
+use Drupal\agency\Storage\TransactionScope;
 use Drupal\Component\Uuid\Uuid;
 use Drupal\Core\Database\Connection;
-use Drupal\Core\Database\Transaction;
 
 /**
  * Durable instruction claims with required evidence before and after transport.
@@ -94,15 +94,15 @@ final class InstructionDispatch {
         'changed' => $now,
       ])->condition('instruction_id', $instructionId)->execute();
       ($this->evidence)($claim, ['state' => 'sending']);
-      self::commit($transaction);
+      TransactionScope::commit($transaction);
       return $claim;
     }
     catch (\LogicException $refused) {
-      $this->rollBack($transaction);
+      TransactionScope::rollBack($this->database, $transaction);
       throw $refused;
     }
     catch (\Throwable $error) {
-      $this->rollBack($transaction);
+      TransactionScope::rollBack($this->database, $transaction);
       throw new \RuntimeException('claim_unrecorded', 0, $error);
     }
   }
@@ -147,10 +147,10 @@ final class InstructionDispatch {
         throw new \LogicException('claim_lost');
       }
       ($this->evidence)($claim, $outcome);
-      self::commit($transaction);
+      TransactionScope::commit($transaction);
     }
     catch (\Throwable $error) {
-      $this->rollBack($transaction);
+      TransactionScope::rollBack($this->database, $transaction);
       throw new \RuntimeException('outcome_unrecorded', 0, $error);
     }
   }
@@ -175,57 +175,6 @@ final class InstructionDispatch {
     if ($this->database->inTransaction()) {
       throw new \LogicException('outer_transaction');
     }
-  }
-
-  /**
-   * Preserves the operation failure and recovers a failed PostgreSQL COMMIT.
-   *
-   * A deferred constraint may end the client transaction while Drupal still
-   * considers it active. Reopen and roll back to deliver failure callbacks;
-   * merely voiding the stack would incorrectly report successful commitment.
-   */
-  private function rollBack(?Transaction $transaction): void {
-    if ($transaction === NULL) {
-      return;
-    }
-    try {
-      $transaction->rollBack();
-      return;
-    }
-    catch (\Throwable) {
-      // Preserve the original operation error; try manager recovery below.
-    }
-    try {
-      $manager = $this->database->transactionManager();
-      if (!$manager->has($transaction->name()) || !$manager->inTransaction()) {
-        return;
-      }
-      $client = $this->database->getClientConnection();
-      if ($client instanceof \PDO && !$client->inTransaction()) {
-        $client->beginTransaction();
-        $transaction->rollBack();
-      }
-    }
-    catch (\Throwable) {
-      // The command still refuses; no transport authority is returned.
-    }
-  }
-
-  /**
-   * Commits the owned root before exposing the receipt on supported cores.
-   *
-   * @param-out null $transaction
-   */
-  private static function commit(?Transaction &$transaction): void {
-    if ($transaction !== NULL && version_compare(\Drupal::VERSION, '11.3.0', '>=')) {
-      $transaction->commitOrRelease();
-    }
-    elseif ($transaction !== NULL) {
-      // Retain the wrapper through legacy completion so a rejected COMMIT can
-      // roll back its original transaction ID and notify failure callbacks.
-      $transaction->__destruct();
-    }
-    $transaction = NULL;
   }
 
 }
