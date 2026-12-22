@@ -10,7 +10,7 @@ declare(strict_types=1);
 use Drupal\agency_migrate\AuthorityRegister;
 use Drupal\agency_migrate\Exception\MigrateRefusal;
 use Drupal\agency_migrate\MigrateOutbox;
-use Drupal\agency_migrate\TransactionBoundary;
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\agency_migrate\UnavailableHostWriterFence;
 use Drupal\Core\Cache\CacheTagsInvalidatorInterface;
 use Drupal\audit_chain\AuditChainLoggerInterface;

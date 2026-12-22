@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_host\Delivery;
 
-use Drupal\agency_host\TransactionSupport;
+use Drupal\agency\Storage\TransactionScope;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Database\Connection;
 
@@ -33,7 +33,7 @@ final class DatabaseDeliveryAudit implements DeliveryAuditInterface {
         'created' => $this->time->getCurrentTime(),
         'payload' => json_encode($metadata, JSON_THROW_ON_ERROR),
       ])->execute();
-      TransactionSupport::commit($transaction);
+      TransactionScope::commit($transaction);
     }
     catch (\Throwable $error) {
       $transaction?->rollBack();

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Drupal\agency_commercial_contacts;
 
 use Drupal\agency\Storage\TransactionScope;
-use Drupal\agency_migrate\TransactionBoundary;
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\Core\Database\Transaction\TransactionManagerBase;
 use Drupal\Component\Uuid\Uuid;
 use Drupal\Core\Database\Connection;

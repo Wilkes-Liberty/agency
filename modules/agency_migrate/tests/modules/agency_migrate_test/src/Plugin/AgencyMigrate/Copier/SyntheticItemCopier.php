@@ -17,14 +17,6 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
 
 /**
  * Synthetic copier used by kernel tests. Not a production adapter.
- *
- * @\Drupal\agency_migrate\Annotation\MigrateCopier(
- *   id = "synthetic_item",
- *   label = @Translation("Synthetic item"),
- *   source_type = "agency_migrate_legacy_item",
- *   target_type = "agency_migrate_agency_item",
- *   domains = {"synthetic"}
- * )
  */
 #[MigrateCopier(
   id: 'synthetic_item',

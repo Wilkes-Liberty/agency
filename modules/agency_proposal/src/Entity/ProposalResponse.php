@@ -9,26 +9,6 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
 
 /**
  * Stores a response draft. Every draft and the submission append a revision.
- *
- * Drupal 10 uses the annotation; Drupal 11 uses the attribute below.
- *
- * @\Drupal\Core\Entity\Annotation\ContentEntityType(
- *   id = "agency_proposal_response",
- *   label = @Translation("Proposal response"),
- *   handlers = {
- *     "access" = "Drupal\agency_proposal\Access\DenyAccess",
- *     "storage" = "Drupal\agency_proposal\Storage\AppendOnlyStorage"
- *   },
- *   base_table = "agency_proposal_response",
- *   revision_table = "agency_proposal_response_revision",
- *   entity_keys = {"id" = "id", "uuid" = "uuid", "revision" = "revision_id"},
- *   revision_metadata_keys = {
- *     "revision_created" = "revision_created",
- *     "revision_user" = "revision_user",
- *     "revision_log_message" = "revision_log_message"
- *   },
- *   internal = TRUE
- * )
  */
 #[ContentEntityType(
   id: 'agency_proposal_response',

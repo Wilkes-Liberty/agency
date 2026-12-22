@@ -12,22 +12,6 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
  *
  * Payload JSON is stored as a long string. Generic form mechanics stay
  * with the host.
- *
- * Drupal 10 uses the annotation; Drupal 11 uses the attribute below.
- *
- * @\Drupal\Core\Entity\Annotation\ContentEntityType(
- *   id = "agency_intake_submission",
- *   label = @Translation("Intake submission"),
- *   handlers = {
- *     "access" = "Drupal\agency_intake\Access\DenyAccess",
- *     "storage" = "Drupal\agency_intake\Storage\IdentityPreservingStorage"
- *   },
- *   base_table = "agency_intake_submission",
- *   revision_table = "agency_intake_submission_revision",
- *   entity_keys = {"id" = "id", "uuid" = "uuid", "revision" = "revision_id"},
- *   revision_metadata_keys = {"revision_created" = "revision_created"},
- *   internal = TRUE
- * )
  */
 #[ContentEntityType(
   id: 'agency_intake_submission',

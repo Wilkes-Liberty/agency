@@ -201,7 +201,7 @@ final class ContactRootProjection {
     $history->forUpdate();
     return [
       $base->execute()->fetchAssoc(),
-      $history->execute()->fetchAllAssoc('revision_id', enum_exists(FetchAs::class) ? FetchAs::Associative : \PDO::FETCH_ASSOC),
+      $history->execute()->fetchAllAssoc('revision_id', FetchAs::Associative),
     ];
   }
 
@@ -212,7 +212,7 @@ final class ContactRootProjection {
     $query = $this->database->select('agency_organization_commerce', 'c')->fields('c')
       ->condition('organization_uuid', $uuid)->orderBy('revision_id');
     $query->forUpdate();
-    return $query->execute()->fetchAllAssoc('revision_id', enum_exists(FetchAs::class) ? FetchAs::Associative : \PDO::FETCH_ASSOC);
+    return $query->execute()->fetchAllAssoc('revision_id', FetchAs::Associative);
   }
 
   /**

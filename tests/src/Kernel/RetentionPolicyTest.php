@@ -9,7 +9,7 @@ use Drupal\agency_staff\Exception\Refusal;
 use Drupal\agency_staff\LockedRetentionPolicy;
 use Drupal\agency_staff\Policy;
 use Drupal\agency_staff\Storage\DomainStore;
-use Drupal\agency_staff\Storage\TransactionBoundary;
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\Core\Config\CachedStorage;
 use Drupal\Core\Config\ConfigFactory;
 use Drupal\Core\Config\DatabaseStorage;
