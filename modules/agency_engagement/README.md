@@ -456,3 +456,24 @@ localized presentation and PDF rendering remain host adapters.
 See the [capability plan](../../docs/CAPABILITY_PLAN.md) for the complete domain
 scope and File Gate, Field Guard and Audit Chain integration acceptance.
 Future scaffold modules do not change this module's current storage or service ownership.
+
+## Personal time
+
+The `agency_engagement.personal_time` route serves `GET /agency/my-time`
+with cookie authentication. It has no menu link and denies access by default.
+To enable the page, configure the agency display name and replace the
+`agency_engagement.personal_time_access` alias with a service implementing
+`Drupal\agency_engagement\PersonalTimeAccessInterface`. Its `allows()` method
+must check the account's current recording permission and native authority.
+Check route access before offering a link. Keep the page out of shared caches.
+
+Configure `agency_engagement.time_environment` separately. Inside the
+serialized read, `actor('record')` must lock and verify current authority,
+the active account and its person binding on the record connection. If the
+binding or authority changes, refuse the read. Restore the denying alias
+to withdraw the page independently of record ownership.
+
+Contributors select an assigned engagement to see dates, durations and
+statuses. Each page lists up to 50 engagements and 50 entries. Links use
+`engagement`, `work_after` and `entry_after`. The page rejects account
+selectors. Reloading repeats the authorized read without changing time records.

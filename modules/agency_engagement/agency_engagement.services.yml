@@ -15,3 +15,7 @@ services:
   agency_engagement.time:
     class: Drupal\agency_engagement\TimeRecords
     arguments: ['@database', '@entity_type.manager', '@agency_engagement.time_environment', '@datetime.time', '@?agency_workforce.readiness']
+  agency_engagement.disabled_personal_time:
+    class: Drupal\agency_engagement\DisabledPersonalTime
+  agency_engagement.personal_time_access:
+    alias: agency_engagement.disabled_personal_time
