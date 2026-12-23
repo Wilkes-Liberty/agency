@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha36] - 2026-12-23
+
+### Added
+- Hosts can enable a read-only My time page for contributors to check their assigned engagements, recorded durations and entry status.
+- Contributors can start and stop timers on My time when the site enables reversible timer commands.
+
 ## [1.0.0-alpha35] - 2026-12-22
 
 ### Added
