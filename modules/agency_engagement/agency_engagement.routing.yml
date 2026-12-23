@@ -1,0 +1,11 @@
+agency_engagement.personal_time:
+  path: '/agency/my-time'
+  methods: [GET]
+  defaults:
+    _title: 'My time'
+    _controller: '\Drupal\agency_engagement\Controller\PersonalTimeController::page'
+  requirements:
+    _custom_access: '\Drupal\agency_engagement\Controller\PersonalTimeController::access'
+  options:
+    _auth: [cookie]
+    no_cache: true

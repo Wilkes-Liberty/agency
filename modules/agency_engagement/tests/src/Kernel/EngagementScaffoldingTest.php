@@ -4,7 +4,16 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\agency_engagement\Kernel;
 
+use Drupal\agency\Readiness\AssignmentReadinessInterface;
+use Drupal\agency_engagement\Controller\PersonalTimeController;
+use Drupal\agency_engagement\PersonalTimeAccessInterface;
+use Drupal\agency_engagement\TimeActor;
+use Drupal\agency_engagement\TimeEnvironmentInterface;
+use Drupal\Core\Session\AnonymousUserSession;
+use Drupal\user\Entity\User;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Drupal\agency_engagement\TimeRecords;
 use Drupal\agency_engagement\Exception\EngagementRefusal;
 use Drupal\agency_engagement\ReviewPathPolicy;
@@ -89,6 +98,65 @@ final class EngagementScaffoldingTest extends KernelTestBase {
     }
     $this->expectException(AccessDeniedHttpException::class);
     $this->container->get('agency_engagement.time')->createEngagement('unconfigured', 'Work');
+  }
+
+  /**
+   * An opted-in page cannot select another account or disclose entry prose.
+   */
+  public function testPersonalTime(): void {
+    $user = User::create(['uid' => 9, 'name' => 'Contributor', 'status' => 1]);
+    $user->save();
+    $this->container->get('current_user')->setAccount($user);
+    $this->config('agency.settings')->set('display_name', 'Example')->save();
+    $this->container->get('router.builder')->rebuild();
+    $this->assertFalse($this->container->get('access_manager')->checkNamedRoute('agency_engagement.personal_time', [], $user));
+
+    $policy = $this->createStub(PersonalTimeAccessInterface::class);
+    $policy->method('allows')->willReturn(TRUE);
+    $disabled = new PersonalTimeController($this->container->get('agency_engagement.time'), $policy);
+    $this->assertTrue($disabled->access($user)->isAllowed());
+    try {
+      $disabled->page(new Request());
+      $this->fail('Route permission alone cannot authorize a native read.');
+    }
+    catch (AccessDeniedHttpException) {
+    }
+    $environment = $this->createStub(TimeEnvironmentInterface::class);
+    $actor = new TimeActor(9, $this->container->get('uuid')->generate(), $user->uuid());
+    $environment->method('actor')->willReturn($actor);
+    $ready = $this->createStub(AssignmentReadinessInterface::class);
+    $ready->method('lockedReadinessFor')->willReturn(['ready' => TRUE, 'reasons' => []]);
+    $records = new TimeRecords($this->container->get('database'), $this->container->get('entity_type.manager'), $environment, $this->container->get('datetime.time'), $ready);
+    $this->container->set('agency_engagement.time', $records);
+    $work = $records->createEngagement('example-work-001', 'My work');
+    $other = $records->createEngagement('example-work-002', 'Unassigned work');
+    $offer = $records->offerAssignment('example-offer-001', $work['id'], $actor->person, 'contributor');
+    $records->acceptAssignment('example-accept-001', $offer['id'], $offer['revision']);
+    $records->createEntry('example-entry-001', $offer['id'], [
+      'mode' => 'duration',
+      'date' => '2026-09-30',
+      'timezone' => 'UTC',
+      'seconds' => 3727,
+      'note' => 'Private source prose',
+    ]);
+    $controller = new PersonalTimeController($records, $policy);
+    $this->assertFalse($controller->access(new AnonymousUserSession())->isAllowed());
+    $this->assertTrue($controller->access($user)->isAllowed());
+    $page = $controller->page(new Request(['engagement' => (string) $work['id']]));
+    $this->assertSame(0, $page['#cache']['max-age']);
+    $html = (string) $this->container->get('renderer')->renderInIsolation($page);
+    $this->assertStringContainsString('My work', $html);
+    $this->assertStringContainsString('1:02:07', $html);
+    $this->assertStringNotContainsString('Private source prose', $html);
+    $this->assertStringNotContainsString('Unassigned work', $html);
+    try {
+      $controller->page(new Request(['uid' => '10']));
+      $this->fail('Account selectors must be rejected.');
+    }
+    catch (BadRequestHttpException) {
+    }
+    $this->expectException(AccessDeniedHttpException::class);
+    $controller->page(new Request(['engagement' => (string) $other['id']]));
   }
 
   /**
