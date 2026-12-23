@@ -110,6 +110,7 @@ final class PersonalTimeController extends ControllerBase {
             'drafted' => $this->t('Draft'),
             'submitted' => $this->t('Submitted'),
             'accepted' => $this->t('Accepted'),
+            default => throw new AccessDeniedHttpException(),
           },
         ];
       }
