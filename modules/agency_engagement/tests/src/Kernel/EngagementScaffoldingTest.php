@@ -7,10 +7,12 @@ namespace Drupal\Tests\agency_engagement\Kernel;
 use Drupal\agency\Readiness\AssignmentReadinessInterface;
 use Drupal\agency_engagement\Controller\PersonalTimeController;
 use Drupal\agency_engagement\PersonalTimeAccessInterface;
+use Drupal\agency_engagement\PersonalTimerInterface;
 use Drupal\agency_engagement\TimeActor;
 use Drupal\agency_engagement\TimeEnvironmentInterface;
 use Drupal\Core\Session\AnonymousUserSession;
 use Drupal\user\Entity\User;
+use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
@@ -113,7 +115,9 @@ final class EngagementScaffoldingTest extends KernelTestBase {
 
     $policy = $this->createStub(PersonalTimeAccessInterface::class);
     $policy->method('allows')->willReturn(TRUE);
-    $disabled = new PersonalTimeController($this->container->get('agency_engagement.time'), $policy);
+    $tokens = $this->container->get('csrf_token');
+    $off = $this->container->get('agency_engagement.personal_timer');
+    $disabled = new PersonalTimeController($this->container->get('agency_engagement.time'), $policy, $off, $tokens);
     $this->assertTrue($disabled->access($user)->isAllowed());
     try {
       $disabled->page(new Request());
@@ -139,7 +143,7 @@ final class EngagementScaffoldingTest extends KernelTestBase {
       'seconds' => 3727,
       'note' => 'Private source prose',
     ]);
-    $controller = new PersonalTimeController($records, $policy);
+    $controller = new PersonalTimeController($records, $policy, $off, $tokens);
     $this->assertFalse($controller->access(new AnonymousUserSession())->isAllowed());
     $this->assertTrue($controller->access($user)->isAllowed());
     $page = $controller->page(new Request(['engagement' => (string) $work['id']]));
@@ -149,6 +153,65 @@ final class EngagementScaffoldingTest extends KernelTestBase {
     $this->assertStringContainsString('1:02:07', $html);
     $this->assertStringNotContainsString('Private source prose', $html);
     $this->assertStringNotContainsString('Unassigned work', $html);
+    $this->assertFalse($controller->timerAccess($user)->isAllowed());
+    $this->assertArrayNotHasKey('timer', $page);
+    $allowed = TRUE;
+    $port = $this->createMock(PersonalTimerInterface::class);
+    $port->method('allows')->willReturnCallback(static function () use (&$allowed): bool {
+      return $allowed;
+    });
+    $scope = 'first-generation';
+    $port->method('scope')->willReturnCallback(static function () use (&$scope): string {
+      return $scope;
+    });
+    $port->expects($this->exactly(2))->method('startTimer')
+      ->with('first-generation', $this->matchesRegularExpression('/^[A-Za-z0-9_-]{8,128}$/D'), $work['id'], 'UTC')
+      ->willReturnCallback(static fn(string $binding, string $key) => $records->openTimer($key, $offer['id']));
+    $port->expects($this->once())->method('stopTimer')
+      ->willReturnCallback(static fn(string $binding, string $key, int $id, int $revision) => $records->stopTimer($key, $id, $revision));
+    $active = new PersonalTimeController($records, $policy, $port, $tokens);
+    $this->assertFalse($active->timerAccess(new AnonymousUserSession())->isAllowed());
+    $start = $active->page(new Request(['engagement' => (string) $work['id']]))['timer'];
+    $extract = function (array $build, string $button): array {
+      $html = (string) $this->container->get('renderer')->renderInIsolation($build);
+      $form = (new Crawler($html, 'https://example.org/'))->selectButton($button)->form();
+      $this->assertSame('POST', $form->getMethod());
+      $this->assertStringEndsWith('/agency/my-time/timer', $form->getUri());
+      return $form->getPhpValues();
+    };
+    $body = $extract($start, 'Start timer for My work');
+    foreach ([['proof' => 'invalid'], ['intent' => $body['intent'] . ' '], ['uid' => '10']] as $tamper) {
+      try {
+        $active->timer(Request::create('/', 'POST', $tamper + $body));
+        $this->fail('Changed or additional inputs must not start a timer.');
+      }
+      catch (AccessDeniedHttpException) {
+      }
+    }
+    $scope = 'later-generation';
+    try {
+      $active->timer(Request::create('/', 'POST', $body));
+      $this->fail('An old form must not write after a new handoff.');
+    }
+    catch (AccessDeniedHttpException) {
+    }
+    $scope = 'first-generation';
+    $allowed = FALSE;
+    try {
+      $active->timer(Request::create('/', 'POST', $body));
+      $this->fail('Revoking timer access must invalidate pending actions.');
+    }
+    catch (AccessDeniedHttpException) {
+    }
+    $allowed = TRUE;
+    for ($retry = 0; $retry < 2; $retry++) {
+      $this->assertSame(303, $active->timer(Request::create('/', 'POST', $body))->getStatusCode());
+    }
+    $stop = $active->page(new Request())['timer'];
+    $active->timer(Request::create('/', 'POST', $extract($stop, 'Stop timer for my running session')));
+    $this->assertArrayNotHasKey('timer', $active->page(new Request()));
+    $this->assertSame(['stopped'], $this->container->get('database')
+      ->select('agency_time_session', 's')->fields('s', ['status'])->execute()->fetchCol());
     try {
       $controller->page(new Request(['uid' => '10']));
       $this->fail('Account selectors must be rejected.');

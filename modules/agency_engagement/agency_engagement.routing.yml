@@ -9,3 +9,14 @@ agency_engagement.personal_time:
   options:
     _auth: [cookie]
     no_cache: true
+
+agency_engagement.personal_timer:
+  path: '/agency/my-time/timer'
+  methods: [POST]
+  defaults:
+    _controller: '\Drupal\agency_engagement\Controller\PersonalTimeController::timer'
+  requirements:
+    _custom_access: '\Drupal\agency_engagement\Controller\PersonalTimeController::timerAccess'
+  options:
+    _auth: [cookie]
+    no_cache: true
