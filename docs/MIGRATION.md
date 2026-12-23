@@ -418,6 +418,33 @@ receipt. Update 10006 adds nullable enrollment and proof fields and a
 generation binding table. It preserves earlier receipts without inferring
 host resource history.
 
+### Changing the next rollback provider
+
+Keep the original provider through the completed return and its retries. A
+replacement must implement `RollbackDispositionSuccessorInterface` and supply
+the exact predecessor to verify the prior receipt. Declare only the replacement
+in the registry. After advancing from legacy to shadow, an authority operator
+previews the change with:
+
+```php
+$authority->rotateDisposition($domain, $retiredGeneration, $previous, $next, $reason);
+```
+
+Use the retired Agency generation, two less than the current shadow version.
+Inspect the returned scope, then repeat with `execute: TRUE` outside any
+ambient transaction. The register checks the prior binding, receipt, return
+and shadow events under the host writer fence. It records the successor and
+an audit intent with actor and reason hashes together. An exact retry in the
+same shadow returns `rotated`. Retain the outbox evidence through handoff.
+
+Rotation preserves the former binding and receipts. It leaves shadow in place
+and authorizes no native writes. The next cutover rechecks rotation evidence
+and runs the successor's ordinary cutover qualification. A host reviewing
+continuity under that same fence can call
+`assertDispositionRotation($domain, $retiredGeneration, $previous, $next)`.
+
+### Split entity layouts
+
 A bound provider for a split entity layout can implement
 `BaselineRollbackDispositionInterface` to qualify an unchanged domain. Its
 verification must cover the complete live source and target populations,
