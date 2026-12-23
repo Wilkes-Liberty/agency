@@ -221,7 +221,7 @@ final class LocalDisposition implements RollbackDispositionInterface {
    * {@inheritdoc}
    */
   public function verifyCommitted(Connection $connection, string $domain, int $generation, string $digest): void {
-    $this->check($connection, 'verify', FALSE);
+    $this->check($connection, 'verify');
     $this->assertReceipt($connection, $domain, $generation, $digest);
   }
 

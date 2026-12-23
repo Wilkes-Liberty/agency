@@ -11,6 +11,7 @@ use Drupal\agency_migrate\Exception\MigrateRefusal;
 use Drupal\agency_migrate\ProjectedRollbackDispositionInterface;
 use Drupal\agency_migrate\RollbackDispositionRegistry;
 use Drupal\agency_migrate\RollbackDispositionPlan;
+use Drupal\agency_migrate\RollbackDispositionSuccessorInterface;
 use Drupal\agency_migrate\RollbackService;
 use Drupal\agency_migrate_disposition_test\LocalDisposition;
 use Drupal\agency_migrate_disposition_test\LocalDispositionPlan;
@@ -111,6 +112,65 @@ final class MigrateRollbackDispositionTest extends MigrateKernelTestBase {
     $this->assertSame([['cutover', TRUE], ['cutover', TRUE]], $this->provider()->calls);
     $this->assertSame(self::PROVIDER, $this->rows(self::BINDING)[0]['provider']);
     $this->assertRefused(fn () => $authority->requireDisposition(self::DOMAIN, self::PROVIDER), 'rollback_unqualified');
+  }
+
+  /**
+   * A completed return permits one explicit successor in the next shadow.
+   */
+  public function testRotationAfterReturn(): void {
+    $generation = $this->prepare();
+    $previous = $this->provider();
+    $next = $this->createMock(RollbackDispositionSuccessorInterface::class);
+    $next->method('predecessor')->with(self::PROVIDER)->willReturn($previous);
+    $next->expects($this->once())->method('qualifyCutover')->with($this->container->get('database'), self::DOMAIN, $generation + 3);
+    $registry = new RollbackDispositionRegistry();
+    $registry->addProvider(static fn () => $next, 'synthetic.next', self::DOMAIN);
+    $authority = $this->unconfiguredAuthority($registry);
+    $args = [self::DOMAIN, $generation, self::PROVIDER, 'synthetic.next', 'Reviewed successor'];
+    $rotate = fn () => $authority->rotateDisposition(...$args, execute: TRUE);
+    $this->assertRefused($rotate, 'rollback_unqualified');
+    $receipt = $this->rollback()->rollback(self::DOMAIN, self::REASON, TRUE, $generation);
+    $bindings = $this->rows(self::BINDING);
+    $receipts = $this->rows(self::RECEIPT);
+    $this->assertRefused($rotate, 'rollback_unqualified');
+    $this->assertSame($receipt, $this->rollback()->rollback(self::DOMAIN, self::REASON, TRUE, $generation));
+    $authority->transition(self::DOMAIN, 'shadow', 'Review successor');
+    $before = $this->rows(self::AUTHORITY);
+    $this->container->get('current_user')->setAccount($this->author);
+    $this->assertRefused($rotate, 'forbidden');
+    $this->container->get('current_user')->setAccount($this->operator);
+    $this->assertRefused(fn () => $authority->rotateDisposition(self::DOMAIN, $generation - 1, self::PROVIDER, 'synthetic.next', self::REASON, TRUE), 'rollback_unqualified');
+    $this->assertRefused(fn () => $authority->requireDisposition(self::DOMAIN, 'synthetic.next'), 'rollback_unqualified');
+    $database = $this->container->get('database');
+    $transaction = $database->startTransaction();
+    try {
+      $this->assertRefused($rotate, 'writer_transaction_owned');
+    }
+    finally {
+      $transaction->rollBack();
+    }
+    $database->update(self::RECEIPT)->fields(['disposition_digest' => str_repeat('0', 64)])->execute();
+    $this->assertRefused($rotate, 'rollback_unqualified');
+    $database->update(self::RECEIPT)->fields(['disposition_digest' => $receipts[0]['disposition_digest']])->execute();
+    $this->assertSame('inspected', $authority->rotateDisposition(...$args)['status']);
+    $this->assertSame($before, $this->rows(self::AUTHORITY));
+    $rotated = $rotate();
+    $this->assertSame('rotated', $rotated['status']);
+    $this->assertSame($generation + 2, $rotated['version']);
+    $this->assertSame($rotated, $rotate());
+    $this->assertRefused(fn () => $authority->rotateDisposition(self::DOMAIN, $generation, self::PROVIDER, 'synthetic.next', 'Different', TRUE), 'rollback_unqualified');
+    $this->assertSame($bindings, $this->rows(self::BINDING));
+    $this->assertSame($receipts, $this->rows(self::RECEIPT));
+    $event = $database->select('agency_migrate_outbox', 'o')->fields('o', ['metadata'])
+      ->condition('operation', 'disposition_rotation')->execute()->fetchField();
+    $database->update('agency_migrate_outbox')->fields(['metadata' => '{}'])->condition('operation', 'disposition_rotation')->execute();
+    $this->assertRefused($rotate, 'rollback_unqualified');
+    $this->assertRefused(fn () => $authority->transition(self::DOMAIN, 'agency', 'Missing rotation proof'), 'rollback_unqualified');
+    $database->update('agency_migrate_outbox')->fields(['metadata' => $event])->condition('operation', 'disposition_rotation')->execute();
+    $authority->transition(self::DOMAIN, 'agency', 'Successor handoff');
+    $this->assertRefused($rotate, 'rollback_unqualified');
+    $this->assertSame('synthetic.next', $authority->rollbackDisposition(self::DOMAIN, $generation + 3)['id']);
+    $this->assertContains($bindings[0], $this->rows(self::BINDING));
   }
 
   /**
@@ -837,16 +897,16 @@ final class MigrateRollbackDispositionTest extends MigrateKernelTestBase {
   }
 
   /**
-   * Mimics an older or desynchronized container with no declared participant.
+   * Models a fresh container with a different or absent declaration.
    */
-  private function unconfiguredAuthority(): AuthorityRegister {
+  private function unconfiguredAuthority(?RollbackDispositionRegistry $registry = NULL): AuthorityRegister {
     return new AuthorityRegister(
       $this->container->get('current_user'),
       $this->container->get('agency_migrate.outbox'),
       $this->container->get('database'),
       $this->container->get('datetime.time'),
       $this->container->get('agency_migrate.host_writer_fence'),
-      new RollbackDispositionRegistry(),
+      $registry ?? new RollbackDispositionRegistry(),
     );
   }
 

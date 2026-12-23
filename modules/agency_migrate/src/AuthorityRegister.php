@@ -172,6 +172,148 @@ final class AuthorityRegister {
   }
 
   /**
+   * Rotates enrollment in the first shadow after a verified rollback.
+   *
+   * The generation identifies the retired Agency writer. This never replaces
+   * its binding, recovers an active writer or advances the authority version.
+   *
+   * @return array{status: string, domain: string, generation: int, version: int, previous: string, next: string}
+   *   The reviewed scope and whether this exact rotation has been applied.
+   */
+  public function rotateDisposition(string $domain, int $generation, string $previous, string $next, string $reason, bool $execute = FALSE): array {
+    $this->assertPermission('administer agency migrate authority');
+    $this->assertReason($reason);
+    $this->assertDomain($domain);
+    if ($this->database->inTransaction()) {
+      throw new MigrateRefusal('writer_transaction_owned');
+    }
+    $scope = $this->rotationScope($domain, $generation, $previous, $next);
+    $audit = [
+      'actor_hash' => hash('sha256', 'uid:' . $this->currentUser->id()),
+      'reason_hash' => hash('sha256', trim($reason)),
+    ];
+    $rotated = $this->inspectRotation($scope, $audit);
+    if (!$execute || $rotated) {
+      return ['status' => $rotated ? 'rotated' : 'inspected'] + $scope;
+    }
+    return $this->withTransitionFence($domain, 'agency', $reason, FALSE, function () use ($domain, $previous, $next, $scope, $audit): array {
+      if (!$this->inspectRotation($scope, $audit)) {
+        $this->assertActiveFence($domain, FALSE);
+        $changed = $this->database->update('agency_migrate_authority_state')
+          ->fields(['disposition_provider' => $next, 'disposition_required_after' => $scope['version']])
+          ->condition('domain', $domain)->condition('state', 'shadow')
+          ->condition('version', $scope['version'])->condition('disposition_provider', $previous)->execute();
+        if ($changed !== 1) {
+          throw new MigrateRefusal('rollback_unqualified');
+        }
+        $this->outbox->record('disposition_rotation', $scope + $audit, $this->rotationFingerprint($scope));
+        if (!$this->inspectRotation($scope, $audit)) {
+          throw new MigrateRefusal('rollback_unqualified');
+        }
+      }
+      return ['status' => 'rotated'] + $scope;
+    });
+  }
+
+  /**
+   * Requires verified continuity under the next handoff's writer fence.
+   */
+  public function assertDispositionRotation(string $domain, int $generation, string $previous, string $next): void {
+    $scope = $this->rotationScope($domain, $generation, $previous, $next);
+    $this->assertLockedCutover($domain, $generation + 3);
+    if (!$this->inspectRotation($scope)) {
+      throw new MigrateRefusal('rollback_unqualified');
+    }
+    $this->assertLockedCutover($domain, $generation + 3);
+  }
+
+  /**
+   * Names one successor at the first shadow following an exact return.
+   *
+   * @return array{domain: string, generation: int, previous: string, next: string, version: int}
+   *   The exact handoff scope.
+   */
+  private function rotationScope(string $domain, int $generation, string $previous, string $next): array {
+    if ($generation < 3 || $generation > PHP_INT_MAX - 3 || $previous === $next
+      || !RollbackDispositionRegistry::validProviderId($previous) || !RollbackDispositionRegistry::validProviderId($next)) {
+      throw new MigrateRefusal('rollback_unqualified');
+    }
+    return compact('domain', 'generation', 'previous', 'next') + ['version' => $generation + 2];
+  }
+
+  /**
+   * Allows at most one rotation per retired generation.
+   */
+  private function rotationFingerprint(array $scope): string {
+    return hash('sha256', 'disposition_rotation:' . $scope['domain'] . ':' . $scope['generation']);
+  }
+
+  /**
+   * Checks the old receipt and distinguishes untouched from exact replay.
+   */
+  private function inspectRotation(array $scope, ?array $audit = NULL): bool {
+    $domain = $scope['domain'];
+    $generation = $scope['generation'];
+    $row = $this->row($domain);
+    $rotated = ($row['disposition_provider'] ?? NULL) === $scope['next'];
+    if (($row['state'] ?? NULL) !== 'shadow' || $row['version'] !== $scope['version']
+      || ($rotated ? $row['disposition_required_after'] !== $scope['version']
+        : ($row['disposition_provider'] !== $scope['previous'] || $row['disposition_required_after'] >= $generation))
+      || $this->dispositionBinding($domain, $generation) !== $scope['previous']
+      || $this->dispositionBinding($domain, $generation + 3) !== NULL) {
+      throw new MigrateRefusal('rollback_unqualified');
+    }
+    $receipt = $this->database->select('agency_migrate_rollback_receipt', 'r')->fields('r')
+      ->condition('domain', $domain)->condition('generation', $generation)->execute()->fetchAssoc();
+    $events = $this->database->select('agency_migrate_authority_event', 'e')
+      ->fields('e', ['from_state', 'to_state', 'reason'])->condition('domain', $domain)
+      ->orderBy('eid', 'DESC')->range(0, 2)->execute()->fetchAll();
+    if (($events[0]->from_state ?? NULL) !== 'legacy' || $events[0]->to_state !== 'shadow'
+      || ($events[1]->from_state ?? NULL) !== 'agency' || $events[1]->to_state !== 'legacy'
+      || ($receipt['reason_hash'] ?? NULL) !== hash('sha256', $events[1]->reason)) {
+      throw new MigrateRefusal('rollback_unqualified');
+    }
+    $provider = $this->dispositions->resolve($domain, $scope['next']);
+    if (!$provider instanceof RollbackDispositionSuccessorInterface
+      || ($receipt['disposition_provider'] ?? NULL) !== $scope['previous']
+      || !preg_match('/^[a-f0-9]{64}$/D', $receipt['disposition_digest'] ?? '')) {
+      throw new MigrateRefusal('rollback_unqualified');
+    }
+    try {
+      $provider->predecessor($scope['previous'])->verifyCommitted($this->database, $domain, $generation, $receipt['disposition_digest']);
+    }
+    catch (\Throwable) {
+      throw new MigrateRefusal('rollback_unqualified');
+    }
+    return $this->rotationRecorded($scope, $audit, $rotated);
+  }
+
+  /**
+   * Matches the immutable evidence including the actor and reason on retry.
+   */
+  private function rotationRecorded(array $scope, ?array $audit, bool $rotated): bool {
+    $event = $this->database->select('agency_migrate_outbox', 'o')->fields('o')
+      ->condition('fingerprint', $this->rotationFingerprint($scope))->execute()->fetchAssoc();
+    if (!$rotated && !$event) {
+      return FALSE;
+    }
+    $metadata = json_decode($event['metadata'] ?? '', TRUE);
+    if (!$rotated || ($event['operation'] ?? NULL) !== 'disposition_rotation' || !is_array($metadata)
+      || ($metadata['event_id'] ?? NULL) !== $event['id'] || ($metadata['effective_at'] ?? NULL) !== (int) $event['recorded']
+      || !is_string($metadata['actor_hash'] ?? NULL) || !is_string($metadata['reason_hash'] ?? NULL)
+      || !preg_match('/^[a-f0-9]{64}$/D', $metadata['actor_hash'])
+      || !preg_match('/^[a-f0-9]{64}$/D', $metadata['reason_hash'])) {
+      throw new MigrateRefusal('rollback_unqualified');
+    }
+    $expected = $scope + ($audit ?? array_intersect_key($metadata, array_flip(['actor_hash', 'reason_hash'])));
+    unset($metadata['event_id'], $metadata['effective_at']);
+    if ($expected !== $metadata) {
+      throw new MigrateRefusal('rollback_unqualified');
+    }
+    return TRUE;
+  }
+
+  /**
    * Loads the checked participant for this forward cutover, if required.
    */
   private function bindDisposition(string $domain, int $generation, ?string $required): void {
@@ -183,6 +325,11 @@ final class AuthorityRegister {
     }
     $this->assertActiveFence($domain, FALSE);
     $this->assertLockedCutover($domain, $generation);
+    // A changed participant must prove the rotation again at handoff.
+    $previous = $generation >= 6 ? $this->dispositionBinding($domain, $generation - 3) : NULL;
+    if ($previous !== NULL && $previous !== $required) {
+      $this->assertDispositionRotation($domain, $generation - 3, $previous, $required);
+    }
     $provider = $this->dispositions->resolve($domain, $required);
     try {
       $provider->qualifyCutover($this->database, $domain, $generation);

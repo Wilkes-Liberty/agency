@@ -26,7 +26,7 @@ final class MigrateOutbox {
    * Records one allowlisted operation. Duplicate fingerprints are ignored.
    *
    * @param string $operation
-   *   One of lineage_batch, authority_change, rollback,
+   *   One of lineage_batch, authority_change, disposition_rotation, rollback,
    *   unmapped_marking, agency_read_refused, restore_refused or
    *   post_cutover_write.
    * @param array<string, mixed> $metadata
@@ -38,6 +38,7 @@ final class MigrateOutbox {
     $allowed = [
       'lineage_batch',
       'authority_change',
+      'disposition_rotation',
       'rollback',
       'restore_refused',
       'unmapped_marking',
