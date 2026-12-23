@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha37] - 2026-12-23
+
+### Added
+- Operators can qualify a replacement rollback provider in shadow after a verified return, preserving the earlier generation's binding and receipts.
+
 ## [1.0.0-alpha36] - 2026-12-23
 
 ### Added
