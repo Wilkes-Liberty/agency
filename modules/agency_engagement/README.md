@@ -477,3 +477,26 @@ Contributors select an assigned engagement to see dates, durations and
 statuses. Each page lists up to 50 engagements and 50 entries. Links use
 `engagement`, `work_after` and `entry_after`. The page rejects account
 selectors. Reloading repeats the authorized read without changing time records.
+
+### Optional timer controls
+
+To enable recording independently, replace the
+`agency_engagement.personal_timer` alias with a
+`Drupal\agency_engagement\PersonalTimerInterface` implementation.
+Leave it disabled unless the site can reverse native timer writes. Check
+authority and permissions in `allows()`. Return an opaque binding to the
+current host, tenant, contributor and authority generation in `scope()`.
+An empty scope disables the controls. The page resolves the binding during
+the workspace read, so support nested reads on the same connection.
+
+An open engagement offers Start timer to the assigned contributor. Start uses
+the account time zone, with UTC as the fallback. A running timer takes
+precedence even if the contributor is viewing different work. Stop preserves
+the session for recovery without creating a billable entry.
+
+The form posts only to `/agency/my-time/timer`. Its session CSRF token binds
+the original action, target, time zone or revision, contributor scope and
+retry key. In each command, recheck the supplied scope under the writer lock,
+verify ownership and enforce revision rules. Resolve assignments from the
+current contributor. Forward the same retry key through the site's command
+and rollback records. Deny changed arguments on replay.

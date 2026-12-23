@@ -19,3 +19,7 @@ services:
     class: Drupal\agency_engagement\DisabledPersonalTime
   agency_engagement.personal_time_access:
     alias: agency_engagement.disabled_personal_time
+  agency_engagement.disabled_personal_timer:
+    class: Drupal\agency_engagement\DisabledPersonalTimer
+  agency_engagement.personal_timer:
+    alias: agency_engagement.disabled_personal_timer
