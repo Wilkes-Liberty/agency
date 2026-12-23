@@ -1,4 +1,0 @@
----
-section: Fixed
----
-Issue #3648855: Contact phones store an E.164 number only when the number can be read. Telephone 2 stored whatever its parser returned, so a value such as "123" became "+1123", and a stored phone that could not be read gained a false number on any later save and left the review list. One `PhoneNormalizer` service (`agency_commercial.phone_normalizer`) now decides what is readable for input checks, contact saves, the E.164 backfill and organization commerce writes: the number must parse in the phone region and have a possible length. The phone region is read at save time instead of being cached in the field definition, so a changed setting applies to the next save. `agency_commercial.phone:default_region` and the settings form accept only regions with a telephone calling code; update 11001 clears a stored region without one. Error messages give an example from the phone region, then the site's country, then the United States.

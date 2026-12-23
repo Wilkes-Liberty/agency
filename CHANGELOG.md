@@ -6,6 +6,75 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha35] - 2026-12-22
+
+### Added
+- Agency Migrate and Agency Commercial Contacts now report unsupported database
+  drivers during Drupal installation checks and on the status report. Drupal.org
+  issue #3648695.
+- For #3648861 career postings have a `deadline_required` policy. Existing and new postings require a deadline by default. A posting with the policy turned off can be published without a close date and accepts role-bound applications until it is closed, paused or filled. A deadline that is present is still enforced. Run database updates to add the field (`agency_recruiting_update_11001`).
+
+### Changed
+- Commercial Contacts requires Telephone 2. Existing single-column contact phone fields need a PostgreSQL upgrade before use. Host applications must migrate their own fields and dependencies. Drupal.org issue #3637787.
+- For #3637792 the recruiting submission policy now requires a current open posting and a future deadline when a posting UUID is supplied. General applications remain available. The closure policy checks the reviewed revision before a host saves the change.
+- Use the Drupal entity API for revision promotion and remove the obsolete Drupal 10 field-table workaround.
+- Issue #3648688: Contact phone storage converts to Telephone 2 on every supported database. MySQL, MariaDB and SQLite rename the stored column in place and resume if interrupted; PostgreSQL still converts in one transaction. Stored phone values are never rewritten. Update 10006 fills the normalized E.164 number of each contact's current revision in batches, when the stored value can be read, and records each derived number so history projection still matches the source. Behavior change: native contact writes now accept any common phone format, read in the configurable phone region (default: the site's country, then the United States), and refuse only new or changed input that cannot be read as a phone number. An edit that leaves a stored phone unchanged is never refused. Transfers keep values exactly as received. The report and its status count require permission and an explicit tenant review grant, including for user 1. The upgrade checks the migrated settings before retiring the old validator. The new optional Agency Contact Phone Review module adds a restricted report, Reports > Agency contact phones needing review (`/admin/reports/agency-contact-phones`). It lists each one with its stored value, tenant and UUID, and says how to fix it: re-enter the number through the site's contact editing, which saves through the contact update command and stores the normalized form. Phone region and input checking are configuration (`agency_commercial.phone`), editable at Configuration > Regional and language > Agency contact phones with that module. The record modules still have no routes or forms. CI now runs the phone storage tests on SQLite and MariaDB as well as MySQL and PostgreSQL. The stale `telephone_validation` module entry is removed automatically once Telephone's settings migration has run and every guard holds, and update.php is no longer blocked by it alone.
+- Issue #3648856: Contact phone review works without custom code. Commercial Contacts ships a default `agency_commercial_contacts.phone_review_grant` that grants the installation tenant to accounts with `review agency contact phones`, and nothing when the tenant is ambiguous. Behavior change: the status report now shows counts to anyone who can see it, without values or identifiers, and explains why when no tenant resolves instead of omitting the row. Phones that can be read but have no E.164 number are counted separately from phones that cannot be read. A queued cron sweep derives those numbers in bounded batches with the update 10006 ledger, and `drush agency:contact-phones:derive` and `drush agency:contact-phones:report` do the same from the command line. Update 11001 indexes contacts on tenant and normalized phone. The review report adds a caption, the total, a status column, edit links when the site provides them and links to the CSV and JSON exports, and drops the tenant column.
+- Finish the Drupal 11.4 floor raise. Agency modules share one transaction
+  boundary, `Drupal\agency\Storage\TransactionBoundary`, instead of module
+  copies. Core-version branches for retired cores and annotations duplicated by
+  attributes are removed. The unused per-module committer services
+  (`agency_proposal.committer`, `agency_campaign.committer`,
+  `agency_expense.committer`, `agency_roster.committer` and
+  `agency_credential.committer`) are removed; `agency_workforce.committer`
+  remains replaceable. Composer now suggests the projects that submodules need,
+  the README documents per-module installation, and release archives leave out
+  repository tooling. CI refuses new retired-core support claims, analyses
+  `agency_host` with a PHPStan baseline and checks deprecated API use against the
+  Drupal 11.x development branch. Drupal.org issue #3648858.
+- The credential replay test now retries the original claim across a clock change (#342).
+  The proposal delivery test now checks the one-second deadline boundary with a fixed clock.
+
+  For #3637792, preserve requisitions and compensation across career posting
+  revisions. Run database updates before editing. Added checks for inclusive
+  local deadlines, reviewed posting revisions and verified résumé claims.
+
+  Intake no longer queues a second delivery when a host effect returns but its
+  outcome cannot be validated or saved. Unfinished attempts remain available
+  for the host's interruption policy. Drupal.org issue #3637793.
+
+  Issue #3648857: The Telephone 2 contact phone upgrade is bounded and safer to deploy. PostgreSQL now renames the stored phone column in place inside one transaction, like the other drivers do without one, instead of reading every base and revision row into memory and writing each back; converting 50,000 revision rows uses about 1 MiB instead of about 54 MiB, and no row is copied. The E.164 backfill (update 10006) no longer stops when a contact's current row and revision row disagree: it skips and records that contact, reports the count, and the contact stays on the contact phone report. The Telephone Validation retirement also waits for any configuration entity that still depends on the module. Commercial Contacts now requires Telephone `>=2.0.0, <3.0.0`; a later Telephone 2 release that only adds nullable columns is accepted, and any other storage change stops the update with the reason. Action for sites that deploy exported configuration: after `drush updatedb`, run `drush config:export -y` and commit the result before the next `drush deploy` or configuration import. The export removes `telephone_validation` from `core.extension.yml`, deletes `telephone_validation.settings.yml` and moves field validation settings to Telephone. The status report and update.php warn while the sync directory still lists the module. A new update-path test runs every update through update.php from a Telephone 1 and Telephone Validation site, and CI runs the phone storage tests against Telephone 2.0.x-dev.
+
+  Issue #3648859: Agency can name the tenant an installation serves. The optional `agency.settings:installation_tenant` setting is validated as a UUID and can be set at Configuration > System > Agency installation tenant with the new restricted `administer agency installation tenant` permission. The `agency.tenant_context` service (`TenantContextInterface`) returns the configured tenant, else the only tenant named by Agency records, else nothing, so tenant-wide tools fail closed when the tenant is ambiguous. Hosts can replace it. Commercial Contacts adds an optional `ContactEditLinkResolverInterface` seam (`agency_commercial_contacts.contact_edit_link`; the default returns no link). Agency Contact Phone Review adds CSV and JSON exports of the contact phones needing review, behind the same permission and tenant grant as the report. Exports are logged without their values, and CSV cells that start like a formula are prefixed with an apostrophe.
+
+  For #3648860 the new Agency Data Subject Operations module locates, exports and erases one person's commercial contact data in one tenant. Drush commands `agency:data-subject:locate`, `:export` and `:erase` require the restricted "Perform data-subject operations" permission, an explicit tenant and a named operator. Matching covers current and revision rows by normalized email or E.164 phone. Erasure is a dry run unless executed, redacts current and revision rows and the derived-phone ledger, skips contacts under configured legal hold and refuses when holds cannot be read. Every operation writes a receipt without personal values and appends it to Audit Chain. See `docs/DATA_SUBJECT_OPERATIONS.md` for coverage limits.
+
+### Fixed
+- Private CRM search excludes matches with unmapped record types or unexpected
+  indexed fields before pagination. Drupal.org issue #3637788.
+  CRM reviews and scoped listings can use a mapped stage-entry timestamp so
+  unrelated edits no longer reset the stalled threshold. Drupal.org issue #3637789.
+- Issue #3648688: Contact rollback now locks normalized phone history and refuses changes during authorization. Organization edits derive the normalized number for new or changed input and preserve the recorded value when the number is unchanged.
+- Commercial conversion preparation failed on MariaDB before 11.1, which names
+  the isolation variable `tx_isolation`. It now reads the right variable. CI
+  runs the full functional matrix on MariaDB 10.11 with Drupal 11.4, and the
+  README states the supported database engines. Drupal.org issue #3648695.
+- Issue #3648855: Contact phones store an E.164 number only when the number can be read. Telephone 2 stored whatever its parser returned, so a value such as "123" became "+1123", and a stored phone that could not be read gained a false number on any later save and left the review list. One `PhoneNormalizer` service (`agency_commercial.phone_normalizer`) now decides what is readable for input checks, contact saves, the E.164 backfill and organization commerce writes: the number must parse in the phone region and have a possible length. The phone region is read at save time instead of being cached in the field definition, so a changed setting applies to the next save. `agency_commercial.phone:default_region` and the settings form accept only regions with a telephone calling code; update 11001 clears a stored region without one. Error messages give an example from the phone region, then the site's country, then the United States.
+
+### Docs
+- The development guide and one migration test module no longer name Drupal 10.x or 11.3. Agency already requires Drupal 11.4 or later; that floor is unchanged.
+
+### Documentation
+- Proposed a field visibility matrix and interface checks for relationship profiles in #3637786. Existing audience permissions are unchanged.
+- Documented database requirements for migration authority and contact source
+  claims, including SQLite refusals and the scope of MariaDB and SQLite phone
+  storage tests. Drupal.org issue #3648695.
+
+### Tests
+- Six migration kernel tests now skip with a row locking requirement on
+  unsupported database drivers. Contact phone storage tests remain enabled.
+  Drupal.org issue #3648695.
+
 ## [1.0.0-alpha34] - 2026-12-18
 
 ### Fixed
