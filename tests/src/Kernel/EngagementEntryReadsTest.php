@@ -152,7 +152,7 @@ final class EngagementEntryReadsTest extends KernelTestBase {
     $page = $reader->page(31, 0, 100, $day, $last);
     self::assertTrue($page['more']);
     self::assertSame($ids, array_column($page['entries'], 'id'));
-    self::assertSame(100, $calls);
+    self::assertSame(100, (int) $calls);
     $tail = $reader->page(31, end($ids), 100, $day, $last);
     self::assertFalse($tail['more']);
     self::assertSame([$extra], array_column($tail['entries'], 'id'));

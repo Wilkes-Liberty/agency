@@ -124,7 +124,8 @@ final class TimeEntryReads {
       if ($date !== NULL) {
         $query->fields('e', [$date])->condition($date, [$start, $end], 'BETWEEN');
       }
-      $rows = $query->forUpdate()->execute()->fetchAll();
+      $query->forUpdate();
+      $rows = $query->execute()->fetchAll();
       $results = $snapshots = [];
       foreach (array_slice($rows, 0, $limit) as $row) {
         $entry = (int) $row->$id;
@@ -154,6 +155,14 @@ final class TimeEntryReads {
 
   /**
    * Serializes current authority and completes the owned read scope explicitly.
+   *
+   * @param \Closure(int): T $read
+   *   Reads the authorized actor's records.
+   *
+   * @return T
+   *   The completed result.
+   *
+   * @template T of array
    */
   private function within(\Closure $read): array {
     if ($this->database->driver() === 'mysql') {
