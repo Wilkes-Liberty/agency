@@ -391,3 +391,16 @@ recent timer activity. Each engagement's entries and draft edits have independen
 cursors. Filtering entries by recorded date preserves the contributor's totals
 across all dates. Stopped timers remain visible to their owner after assignment
 withdrawal, with recovery availability reflecting current assignment authority.
+
+## Contributor pages
+
+Use `TimeEntryReads::page()` to select current entries for one contributor
+and engagement. Map `entry_date` to a base column containing ISO calendar
+dates. Pass both inclusive dates for a one to seven day window, or omit
+both for an unfiltered page. Filter dates before applying the limit.
+
+Request 1 to 100 rows. When `more` is true, pass the last returned entry
+ID as the next cursor with the same engagement and dates. The extra row
+is never projected. Assignment and row checks run inside the read boundary.
+An invalid period or a changed record fails the page. Existing callers of
+`listing()` continue to receive only the entry array.

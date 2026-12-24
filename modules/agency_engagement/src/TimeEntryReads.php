@@ -25,6 +25,7 @@ final class TimeEntryReads {
    *   Installed revisioned storage.
    * @param array $mapping
    *   Entity type and base-table engagement, contributor and voided columns.
+   *   Dated pages also require an entry_date column in YYYY-MM-DD format.
    * @param \Closure $serialize
    *   Acquires the shared writer lock until root transaction completion.
    * @param \Closure $authorize
@@ -43,7 +44,11 @@ final class TimeEntryReads {
     private readonly \Closure $contributor,
     private readonly \Closure $project,
   ) {
-    foreach (['type', 'engagement', 'contributor', 'voided'] as $key) {
+    $keys = ['type', 'engagement', 'contributor', 'voided'];
+    if (array_key_exists('entry_date', $mapping)) {
+      $keys[] = 'entry_date';
+    }
+    foreach ($keys as $key) {
       if (!is_string($mapping[$key] ?? NULL)
         || !preg_match('/^[a-z][a-z0-9_]{0,62}$/D', $mapping[$key])) {
         throw new \InvalidArgumentException('Invalid private time read mapping.');
@@ -83,30 +88,68 @@ final class TimeEntryReads {
    * Lists current non-voided own entries within one assigned engagement.
    */
   public function listing(int $engagement, int $after = 0, int $limit = 50): array {
+    return $this->page($engagement, $after, $limit)['entries'];
+  }
+
+  /**
+   * Lists up to 100 entries, optionally within one inclusive seven-day window.
+   *
+   * @return array{entries: list<array>, more: bool}
+   *   Use the final entry ID as the cursor when more entries are available.
+   */
+  public function page(int $engagement, int $after = 0, int $limit = 50, ?string $start = NULL, ?string $end = NULL): array {
     if ($engagement < 1 || $after < 0 || $limit < 1 || $limit > 100) {
       throw new \InvalidArgumentException('Invalid bounded private time page.');
     }
-    return $this->within(function (int $actor) use ($engagement, $after, $limit): array {
+    $date = NULL;
+    if ($start !== NULL || $end !== NULL) {
+      $date = $this->mapping['entry_date'] ?? NULL;
+      $utc = new \DateTimeZone('UTC');
+      if ($date === NULL || $start === NULL || $end === NULL
+        || !$this->validDate($start) || !$this->validDate($end)
+        || $start > $end
+        || (new \DateTimeImmutable($start, $utc))->diff(new \DateTimeImmutable($end, $utc))->days > 6) {
+        throw new \InvalidArgumentException('Invalid private time date window.');
+      }
+    }
+    return $this->within(function (int $actor) use ($engagement, $after, $limit, $start, $end, $date): array {
       ($this->contributor)($engagement);
       $definition = $this->entities->getDefinition($this->mapping['type']);
       $id = $definition->getKey('id');
-      $ids = $this->database->select($definition->getBaseTable(), 'e')->fields('e', [$id])
+      $query = $this->database->select($definition->getBaseTable(), 'e')->fields('e', [$id])
         ->condition($this->mapping['engagement'], $engagement)
         ->condition($this->mapping['contributor'], $actor)
         ->condition($this->mapping['voided'], 0)
-        ->condition($id, $after, '>')->orderBy($id)->range(0, $limit)->execute()->fetchCol();
+        ->condition($id, $after, '>')->orderBy($id)->range(0, $limit + 1);
+      if ($date !== NULL) {
+        $query->fields('e', [$date])->condition($date, [$start, $end], 'BETWEEN');
+      }
+      $rows = $query->forUpdate()->execute()->fetchAll();
       $results = $snapshots = [];
-      foreach ($ids as $entry) {
-        $record = $this->current((int) $entry, $actor, $engagement, TRUE);
+      foreach (array_slice($rows, 0, $limit) as $row) {
+        $entry = (int) $row->$id;
+        $record = $this->current($entry, $actor, $engagement, TRUE);
         $snapshots[$entry] = $this->snapshot($record);
+        if ($date !== NULL && ($snapshots[$entry][1][$date] !== $row->$date
+          || !$this->validDate($row->$date) || $row->$date < $start || $row->$date > $end)) {
+          throw new AccessDeniedHttpException();
+        }
         $results[] = ($this->project)($record);
       }
       foreach ($snapshots as $entry => $snapshot) {
-        $this->unchanged((int) $entry, $actor, $snapshot, $engagement, TRUE);
+        $this->unchanged($entry, $actor, $snapshot, $engagement, TRUE);
       }
       ($this->contributor)($engagement);
-      return $results;
+      return ['entries' => $results, 'more' => count($rows) > $limit];
     });
+  }
+
+  /**
+   * Rejects malformed or normalized dates before comparing calendar bounds.
+   */
+  private function validDate(string $value): bool {
+    return preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $value, $parts)
+      && checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1]);
   }
 
   /**

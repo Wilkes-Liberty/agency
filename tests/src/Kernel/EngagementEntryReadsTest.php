@@ -125,6 +125,73 @@ final class EngagementEntryReadsTest extends KernelTestBase {
   }
 
   /**
+   * Daily and weekly pages filter before pagination and hide the lookahead.
+   */
+  public function testDatedEntryPages(): void {
+    $reader = $this->reader(['entry_date' => 'name']);
+    $day = '2028-02-29';
+    $last = '2028-03-06';
+    foreach ([
+      ['name' => '2028-02-28'],
+      ['name' => '2028-03-07'],
+      ['user_id' => 8],
+      ['engagement' => 32],
+      ['voided' => TRUE],
+    ] as $excluded) {
+      $this->entry($excluded + ['name' => $day]);
+    }
+    $ids = [];
+    for ($i = 0; $i < 100; $i++) {
+      $ids[] = (int) $this->entry(['name' => $day])->id();
+    }
+    $extra = (int) $this->entry(['name' => $last])->id();
+    $calls = 0;
+    $this->duringProjection = function () use (&$calls): void {
+      $calls++;
+    };
+    $page = $reader->page(31, 0, 100, $day, $last);
+    self::assertTrue($page['more']);
+    self::assertSame($ids, array_column($page['entries'], 'id'));
+    self::assertSame(100, $calls);
+    $tail = $reader->page(31, end($ids), 100, $day, $last);
+    self::assertFalse($tail['more']);
+    self::assertSame([$extra], array_column($tail['entries'], 'id'));
+    self::assertSame(['entries' => [], 'more' => FALSE], $reader->page(31, end($ids), 100, $day, $day));
+    foreach ([
+      [NULL, $day],
+      [$day, NULL],
+      [$last, $day],
+      [$day, '2028-03-07'],
+      ['2028-02-30', $last],
+      ['2028-2-29', $last],
+    ] as [$from, $through]) {
+      try {
+        $reader->page(31, 0, 100, $from, $through);
+        self::fail('Invalid date window was accepted.');
+      }
+      catch (\InvalidArgumentException) {
+        self::assertSame(101, $calls);
+      }
+    }
+    $this->expectException(\InvalidArgumentException::class);
+    $this->reader()->page(31, 0, 100, $day, $last);
+  }
+
+  /**
+   * Moving a later selected entry within the week invalidates the whole page.
+   */
+  public function testDatedEntryMovement(): void {
+    $this->entry(['name' => '2028-02-29']);
+    $id = (int) $this->entry(['name' => '2028-03-01'])->id();
+    $database = $this->container->get('database');
+    $this->duringProjection = function () use ($database, $id): void {
+      $database->update('entity_test_rev')->fields(['name' => '2028-03-02'])->condition('id', $id)->execute();
+    };
+    $this->expectException(AccessDeniedHttpException::class);
+    $this->reader(['entry_date' => 'name'])->page(31, 0, 100, '2028-02-29', '2028-03-06');
+  }
+
+  /**
    * Warm entities cannot retain an old contributor after a persisted change.
    */
   public function testTimeReadPersistedOwner(): void {
@@ -345,11 +412,16 @@ final class EngagementEntryReadsTest extends KernelTestBase {
   /**
    * Uses current synthetic authority and an installed revisioned mapping.
    */
-  private function reader(): TimeEntryReads {
+  private function reader(array $mapping = []): TimeEntryReads {
     return new TimeEntryReads(
       $this->container->get('database'),
       $this->container->get('entity_type.manager'),
-      ['type' => 'entity_test_rev', 'engagement' => 'engagement', 'contributor' => 'user_id', 'voided' => 'voided'],
+      $mapping + [
+        'type' => 'entity_test_rev',
+        'engagement' => 'engagement',
+        'contributor' => 'user_id',
+        'voided' => 'voided',
+      ],
       function (): void {
         self::assertTrue($this->container->get('database')->inTransaction());
       },
