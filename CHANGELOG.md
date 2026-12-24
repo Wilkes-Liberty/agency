@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha38] - 2026-12-23
+
+### Added
+- Contributors can read daily and weekly time entries with owner checks and a continuation indicator.
+
 ## [1.0.0-alpha37] - 2026-12-23
 
 ### Added
