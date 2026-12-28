@@ -105,10 +105,13 @@ jobs:
         run: |
           set -euo pipefail
           # The bracketed digits keep this pattern from matching itself.
+          # npm manifests are excluded so JavaScript package ranges are not
+          # treated as Drupal core constraints.
           pattern='\bDrupal 1[0]\b|(?<!§)(?<![0-9.])1[0]\.6\b|\^1[0]\b|\^1[0]\.|PHPUnit [9]\b|Drupal 11\.[0-3]\b'
           if git grep -nIP "$pattern" -- . \
             ':!CHANGELOG.md' ':!changelog.corrections' ':!changelog.d' \
-            ':!docs/RELEASE_NOTES_*'; then
+            ':!docs/RELEASE_NOTES_*' \
+            ':!**/package.json' ':!**/package-lock.json'; then
             echo '::error::Retired Drupal core claim found. Agency supports Drupal 11.4 and later.'
             exit 1
           fi

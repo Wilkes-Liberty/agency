@@ -10,7 +10,7 @@ use Drupal\Core\Routing\RouteMatchInterface;
 /**
  * Implements hook_help().
  */
-function agency_triage_help($route_name, RouteMatchInterface $route_match) {
+function agency_triage_help(string $route_name, RouteMatchInterface $route_match): string {
   if ($route_name !== 'help.page.agency_triage'
     && $route_match->getRouteName() !== 'help.page.agency_triage') {
     return '';

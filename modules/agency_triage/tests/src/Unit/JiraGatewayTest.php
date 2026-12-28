@@ -243,6 +243,8 @@ final class JiraGatewayTest extends UnitTestCase {
    *
    * @param array<int, array<string, mixed>> $history
    *   Guzzle request history, filled by reference.
+   * @param-out array<int, array<string, mixed>> $history
+   *   Recorded requests after the handler runs.
    * @param array<int, \GuzzleHttp\Psr7\Response|\Throwable> $responses
    *   Queued Jira responses or transport faults.
    * @param array<string, mixed> $overrides

@@ -403,8 +403,10 @@ final class JiraGateway implements JiraGatewayInterface {
     $body = '';
     while (!$stream->eof() && strlen($body) <= self::BODY_LIMIT) {
       $chunk = $stream->read(min(8192, self::BODY_LIMIT + 1 - strlen($body)));
-      if ($chunk === '' && !$stream->eof()) {
-        return NULL;
+      // An empty read is treated as the end of the body. A stuck stream
+      // that never signals EOF would otherwise loop without progress.
+      if ($chunk === '') {
+        break;
       }
       $body .= $chunk;
     }
