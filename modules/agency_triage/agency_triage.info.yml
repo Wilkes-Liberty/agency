@@ -1,0 +1,7 @@
+name: Agency Triage
+type: module
+description: 'Read-only support-desk queue. Enabling it writes nothing to Jira.'
+core_version_requirement: ^11.4
+package: Agency
+dependencies:
+  - agency:agency

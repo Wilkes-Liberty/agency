@@ -19,6 +19,7 @@ its [service contract](DISCOVERY_CONTRACT.md) through explicit adapters.
 | `modules/agency_agreement` | Agreement storage; deny-by-default; no write action, copiers or authority |
 | `modules/agency_host` | Generic Discovery host adapter |
 | `modules/agency_migrate` | Identity-preserving copy, lineage and authority |
+| `modules/agency_triage` | Read-only support-desk queue island and Jira GET proxy |
 | `ontology/` | Draft object, link and action contract |
 | `tests/src/Functional` | Installed-host package verification |
 | `tests/src/Kernel`, `tests/fixtures` | Domain authorization, rollback and independent database writers |

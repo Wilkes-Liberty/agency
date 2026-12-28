@@ -39,6 +39,15 @@ unoverridden
 Validatable
 worktree
 worktrees
+triage
+Jira
+TanStack
+Vite
+gzip
+servicedeskapi
+refetch
+jsdom
+axe
 
 # Test, storage and CI identifiers.
 SQLSTATE

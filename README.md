@@ -41,6 +41,8 @@ storage owners are preserved.
   agreements and grants no engagement or roster authority. Ontology
   transitions remain empty; this registration does not invent a write
   action.
+- `agency_triage` mounts a read-only support-desk queue for coordinators.
+  Enabling it writes nothing to Jira and does not open the Security queue.
 - `agency_migrate` copies host records into Agency types with lineage, shadow
   reconciliation and operational authority. Host adapters supply copier plugins
   and verified writer exclusion. Qualified nonempty rollback is available for
@@ -255,7 +257,7 @@ them before enabling the module.
 
 | Module | Also require | Notes |
 | --- | --- | --- |
-| `agency`, `agency_staff`, `agency_workforce` and its submodules, `agency_recruiting`, `agency_campaign`, `agency_expense`, `agency_agreement`, `agency_proposal`, `agency_engagement`, `agency_intake`, `agency_migrate` | Nothing further | `agency_migrate` needs MySQL, MariaDB or PostgreSQL; see [Database support](#database-support). |
+| `agency`, `agency_staff`, `agency_workforce` and its submodules, `agency_recruiting`, `agency_campaign`, `agency_expense`, `agency_agreement`, `agency_proposal`, `agency_engagement`, `agency_intake`, `agency_migrate`, `agency_triage` | Nothing further | `agency_migrate` needs MySQL, MariaDB or PostgreSQL; see [Database support](#database-support). `agency_triage` needs a host-supplied Jira credential; see the [triage module note](modules/agency_triage/README.md). |
 | `agency_commercial` | Nothing further | Contact phone input checks use `giggsey/libphonenumber-for-php` 9, installed with Telephone 2. Inquiry drafts read Webform submissions when `drupal/webform` 6.3 is present. |
 | `agency_commercial_contacts` | `drupal/telephone:^2.0`, `drupal/address:^2.0` | Also enables `agency_organization` and `agency_migrate`. |
 | `agency_contact_phone_review` | As `agency_commercial_contacts` | |

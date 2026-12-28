@@ -1,0 +1,53 @@
+agency_triage.dashboard:
+  path: '/admin/agency/triage'
+  defaults:
+    _controller: '\Drupal\agency_triage\Controller\TriageDashboardController::page'
+    _title: 'Support triage'
+  methods: [GET]
+  requirements:
+    _permission: 'view agency triage support queue'
+  options:
+    _auth: [cookie]
+    _admin_route: TRUE
+    no_cache: TRUE
+
+agency_triage.api_queue:
+  path: '/admin/agency/triage/api/{workspace}/queue'
+  defaults:
+    _controller: '\Drupal\agency_triage\Controller\TriageProxyController::queue'
+    _format: 'json'
+  methods: [GET]
+  requirements:
+    _permission: 'view agency triage support queue'
+    workspace: '[a-z][a-z0-9_-]{0,31}'
+  options:
+    _auth: [cookie]
+    no_cache: TRUE
+
+agency_triage.api_request:
+  path: '/admin/agency/triage/api/{workspace}/request/{issue}'
+  defaults:
+    _controller: '\Drupal\agency_triage\Controller\TriageProxyController::request'
+    _format: 'json'
+  methods: [GET]
+  requirements:
+    _permission: 'view agency triage support queue'
+    workspace: '[a-z][a-z0-9_-]{0,31}'
+    issue: '[A-Z][A-Z0-9]+-[0-9]+'
+  options:
+    _auth: [cookie]
+    no_cache: TRUE
+
+agency_triage.api_sla:
+  path: '/admin/agency/triage/api/{workspace}/sla/{issue}'
+  defaults:
+    _controller: '\Drupal\agency_triage\Controller\TriageProxyController::sla'
+    _format: 'json'
+  methods: [GET]
+  requirements:
+    _permission: 'view agency triage support queue'
+    workspace: '[a-z][a-z0-9_-]{0,31}'
+    issue: '[A-Z][A-Z0-9]+-[0-9]+'
+  options:
+    _auth: [cookie]
+    no_cache: TRUE

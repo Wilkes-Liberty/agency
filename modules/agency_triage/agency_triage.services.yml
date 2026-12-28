@@ -1,0 +1,13 @@
+services:
+  logger.channel.agency_triage:
+    parent: logger.channel_base
+    arguments: ['agency_triage']
+  agency_triage.jira:
+    class: Drupal\agency_triage\Jira\JiraGateway
+    arguments:
+      - '@http_client'
+      - '@settings'
+      - '@config.factory'
+      - '@logger.channel.agency_triage'
+      - '@?key.repository'
+  Drupal\agency_triage\Jira\JiraGatewayInterface: '@agency_triage.jira'

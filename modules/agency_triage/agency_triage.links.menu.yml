@@ -1,0 +1,6 @@
+agency_triage.dashboard:
+  title: Support triage
+  description: Read the configured support-desk queue.
+  route_name: agency_triage.dashboard
+  parent: system.admin
+  weight: 10

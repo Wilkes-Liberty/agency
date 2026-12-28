@@ -1,0 +1,11 @@
+dashboard:
+  version: 1.x
+  css:
+    theme:
+      dist/triage.css: {}
+  js:
+    dist/triage.js:
+      preprocess: false
+      minified: true
+  dependencies:
+    - core/drupal

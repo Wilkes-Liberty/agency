@@ -1,0 +1,4 @@
+view agency triage support queue:
+  title: 'View the Agency support triage queue'
+  description: 'Read one configured support-desk queue. Not the Security queue.'
+  restrict access: true

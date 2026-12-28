@@ -1,0 +1,8 @@
+workspace_id: default
+email: ''
+api_token_key: ''
+workspaces:
+  default:
+    base_url: ''
+    service_desk_id: ''
+    queue_id: ''

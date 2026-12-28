@@ -1,0 +1,225 @@
+.agency-triage {
+  --agency-triage-fg: inherit;
+  --agency-triage-muted: color-mix(in srgb, currentColor 65%, transparent);
+  --agency-triage-line: color-mix(in srgb, currentColor 22%, transparent);
+  --agency-triage-fill: color-mix(in srgb, currentColor 6%, transparent);
+  --agency-triage-focus: currentColor;
+  color: var(--agency-triage-fg);
+  font: inherit;
+  max-width: 100%;
+}
+
+.agency-triage__shell {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.agency-triage__header h1 {
+  margin: 0 0 0.35rem;
+  font-size: 1.5rem;
+}
+
+.agency-triage__header p {
+  margin: 0;
+  color: var(--agency-triage-muted);
+}
+
+.agency-triage__toolbar {
+  margin-top: 0.75rem;
+}
+
+.agency-triage__toolbar label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-width: 24rem;
+}
+
+.agency-triage__toolbar input {
+  font: inherit;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--agency-triage-line);
+  background: transparent;
+  color: inherit;
+  width: 100%;
+}
+
+.agency-triage__live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+.agency-triage__status {
+  padding: 1rem;
+  border: 1px solid var(--agency-triage-line);
+}
+
+.agency-triage__layout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-start;
+}
+
+.agency-triage__table-wrap {
+  flex: 1 1 22rem;
+  min-width: 0;
+  overflow: auto;
+}
+
+.agency-triage__table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.agency-triage__table caption {
+  text-align: left;
+  font-weight: 700;
+  margin-bottom: 0.5rem;
+}
+
+.agency-triage__table th,
+.agency-triage__table td {
+  text-align: start;
+  vertical-align: top;
+  padding: 0.5rem 0.6rem;
+  border-bottom: 1px solid var(--agency-triage-line);
+}
+
+.agency-triage__table th {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.agency-triage__sort {
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.agency-triage__sort-state {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+
+.agency-triage__row {
+  cursor: pointer;
+}
+
+.agency-triage__row:hover,
+.agency-triage__row:focus,
+.agency-triage__row--open {
+  background: var(--agency-triage-fill);
+}
+
+.agency-triage__row:focus {
+  outline: 2px solid var(--agency-triage-focus);
+  outline-offset: -2px;
+}
+
+.agency-triage__panel {
+  flex: 1 1 18rem;
+  max-width: 32rem;
+  min-width: min(100%, 18rem);
+  border: 1px solid var(--agency-triage-line);
+  padding: 1rem;
+  background: inherit;
+}
+
+.agency-triage__panel-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.agency-triage__panel-head h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.agency-triage__close,
+.agency-triage button {
+  font: inherit;
+  color: inherit;
+}
+
+.agency-triage__close {
+  background: transparent;
+  border: 1px solid var(--agency-triage-line);
+  padding: 0.35rem 0.6rem;
+  cursor: pointer;
+}
+
+.agency-triage__detail {
+  display: grid;
+  grid-template-columns: minmax(7rem, 30%) 1fr;
+  gap: 0.45rem 0.75rem;
+  margin: 1rem 0 0;
+}
+
+.agency-triage__detail dt {
+  font-weight: 700;
+}
+
+.agency-triage__detail dd {
+  margin: 0;
+}
+
+.agency-triage__description {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.agency-triage__sla {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.agency-triage__sla--breached {
+  font-weight: 700;
+}
+
+.agency-triage__sla-ok {
+  font-size: 0.7rem;
+}
+
+.agency-triage :focus-visible {
+  outline: 2px solid var(--agency-triage-focus);
+  outline-offset: 2px;
+}
+
+@media (max-width: 40rem) {
+  .agency-triage__detail {
+    grid-template-columns: 1fr;
+  }
+
+  .agency-triage__panel {
+    max-width: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agency-triage *,
+  .agency-triage *::before,
+  .agency-triage *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
