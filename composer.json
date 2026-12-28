@@ -31,8 +31,16 @@
     },
     "require-dev": {
         "drupal/address": "^2.0",
+        "drupal/config_ignore": "^3.4",
+        "drupal/consumers": "^1.24",
+        "drupal/entity": "^1.8",
+        "drupal/externalauth": "2.0.15",
+        "drupal/openid_connect": "3.0.0-alpha11",
+        "drupal/simple_oauth": "^6.1",
+        "drupal/smtp": "^1.4",
         "drupal/telephone": "^2.0",
-        "drupal/webform": "^6.3"
+        "drupal/webform": "^6.3",
+        "firebase/php-jwt": "^6 || ^7"
     },
     "require": {
         "php": ">=8.3",
