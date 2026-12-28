@@ -97,9 +97,16 @@ which tests conflicting key reuse instead of receipt replay.
 ## Install the candidate into a test host
 
 Create a Drupal recommended-project test site using the supported minor you intend to
-verify. From its root, register your Agency checkout as a Composer path repository:
+verify. Current recommended-project releases still pin `masterminds/html5` 2.12.0,
+and Composer refuses that version while its security advisories remain published.
+Until Drupal core-recommended allows 2.13.1, keep the recommended constraints and
+install the patched parser with `.github/scripts/prepare-drupal-ci-host.sh` and
+the matching core constraint, such as `~11.4.0` or `~11.5.0`. GitHub CI runs the
+same preparation. From the host root, register your Agency checkout as a Composer
+path repository:
 
 ```sh
+bash /absolute/path/to/agency/.github/scripts/prepare-drupal-ci-host.sh '~11.4.0'
 composer config repositories.agency --json \
   '{"type":"path","url":"/absolute/path/to/agency","options":{"symlink":true,"versions":{"drupal/agency":"1.x-dev"}}}'
 composer require 'drupal/agency:1.x-dev' --with-all-dependencies

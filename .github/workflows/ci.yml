@@ -127,6 +127,7 @@ jobs:
           }
           retry scaffold
           cd drupal
+          bash ../module/.github/scripts/prepare-drupal-ci-host.sh '~11.4.0'
           composer config --no-plugins allow-plugins.composer/installers true
           composer config --no-plugins allow-plugins.drupal/core-composer-scaffold true
           composer config --no-plugins allow-plugins.drupal/core-project-message true
@@ -207,6 +208,7 @@ jobs:
           }
           retry scaffold
           cd drupal
+          bash ../module/.github/scripts/prepare-drupal-ci-host.sh '11.x-dev'
           composer config --no-plugins allow-plugins.composer/installers true
           composer config --no-plugins allow-plugins.drupal/core-composer-scaffold true
           composer config --no-plugins allow-plugins.drupal/core-project-message true
@@ -343,6 +345,7 @@ jobs:
         run: |
           composer create-project 'drupal/recommended-project:~11.4.0' drupal --no-interaction --no-install --no-progress
           cd drupal
+          bash ../module/.github/scripts/prepare-drupal-ci-host.sh '~11.4.0'
           composer config --no-plugins allow-plugins.composer/installers true
           composer config --no-plugins allow-plugins.drupal/core-composer-scaffold true
           composer config --no-plugins allow-plugins.drupal/core-project-message true
@@ -547,6 +550,7 @@ jobs:
         run: |
           composer create-project "drupal/recommended-project:${CORE_CONSTRAINT}" drupal --no-interaction --no-install --no-progress
           cd drupal
+          bash ../module/.github/scripts/prepare-drupal-ci-host.sh "${CORE_CONSTRAINT}"
           composer config --no-plugins allow-plugins.composer/installers true
           composer config --no-plugins allow-plugins.drupal/core-composer-scaffold true
           composer config --no-plugins allow-plugins.drupal/core-project-message true
