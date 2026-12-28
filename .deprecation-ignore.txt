@@ -1,0 +1,22 @@
+# Webform 6.3 includes legacy entity hooks, annotations and plugin managers.
+%^Autoloading hooks in the file \(modules/contrib/webform/includes/webform\.tokens\.inc\) is deprecated %
+%^(?:Checking for|Getting) the original property is deprecated in drupal:11\.2\.0 %
+%^Not supporting attribute discovery in Drupal\\webform\\Plugin\\Webform(?:Element|Handler|SourceEntity|Variant)Manager is deprecated %
+%^The "Drupal\\webform\\Plugin\\(?:Action\\Webform\w+Action::execute|Webform\w+::get(?:Grouped|Sorted)Definitions)\(\)" method will require %
+%^Using @Action annotation for plugin with ID webform_\w+_action is deprecated %
+%^Using @EntityReferenceSelection annotation for plugin with ID default:webform is deprecated %
+%^Using @EntityType annotation for plugin with ID (?:webform|webform_options|webform_submission|encryption_profile) is deprecated %
+# Address and Telephone.
+%^Since symfony/validator 7\.4: Support for evaluating options in the base Constraint class is deprecated\. Initialize properties in the constructor of Drupal\\address\\%
+%^Using @Constraint annotation for plugin with ID (?:AddressFormat|Country) is deprecated %
+%^Using @FieldType annotation for plugin with ID (?:address|address_country|address_zone|webform) is deprecated %
+%^address_module_implements_alter without a #\[LegacyModuleImplementsAlter\] attribute is deprecated %
+%^(?:address|telephone|webform)_requirements without a #\[LegacyRequirementsHook\] attribute is deprecated %
+# The two lost-transaction fixtures deliberately commit another owner's root.
+%^Committing transactions via Drupal\\Core\\Database\\Transaction\\TransactionManagerBase::commitAll\(\) is deprecated in drupal:11\.5\.0 %
+# Audit Chain 1.14.2 commits on scope exit during evidence delivery.
+# Remove once our minimum version contains explicit transaction completion.
+%^Database commit by letting a Transaction object go out of scope is deprecated in drupal:11\.5\.0 %
+# Drush 13 and Consolidation Annotated Command return types.
+%^Method "ArrayObject::append\(\)" might add "void" as a native return type declaration in the future\. Do the same in child class "Consolidation\\AnnotatedCommand\\AnnotationData" %
+%^Method "Consolidation\\AnnotatedCommand\\State\\SavableState::currentState\(\)" might add "State" as a native return type declaration in the future\. Do the same in implementation "Drush\\Commands\\DrushCommands" %

@@ -68,6 +68,7 @@ final class RosterInstallTest extends RosterKernelTestBase {
    */
   public function testEarlierCoordinateGrantMovesToReadableName(): void {
     $this->container->get('config.factory')->getEditable('user.role.example_roster_legacy')->setData([
+      'uuid' => $this->container->get('uuid')->generate(),
       'langcode' => 'en',
       'status' => TRUE,
       'dependencies' => [],

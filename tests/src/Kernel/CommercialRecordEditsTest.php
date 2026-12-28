@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\agency\Kernel;
 
+use Drupal\agency\Storage\TransactionScope;
 use Drupal\agency_commercial\RecordEdits;
 use Drupal\Core\Database\Database;
 use Drupal\Core\Entity\ContentEntityInterface;
@@ -249,7 +250,7 @@ final class CommercialRecordEditsTest extends KernelTestBase {
     $this->assertSame('Nested', $this->storage()->load($source->id())->label());
     $savepoint->rollBack();
     unset($savepoint);
-    unset($root);
+    TransactionScope::commit($root);
     $this->assertSame('Original', $this->storage()->load($source->id())->label());
     $this->assertSame((int) $source->getRevisionId(), (int) $this->storage()->load($source->id())->getRevisionId());
     $this->assertSame(0, $this->evidenceCount());

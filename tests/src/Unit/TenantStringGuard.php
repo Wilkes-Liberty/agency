@@ -174,7 +174,11 @@ final class TenantStringGuard {
     $iterator = new \RecursiveIteratorIterator(
       new \RecursiveCallbackFilterIterator(
         new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS),
-        function (\SplFileInfo $current): bool {
+        function (\SplFileInfo $current) use ($root): bool {
+          // GitLab builds a full Drupal site alongside the package under test.
+          if ($current->getPathname() === $root . '/web' && is_file($root . '/web/core/lib/Drupal.php')) {
+            return FALSE;
+          }
           $name = $current->getFilename();
           if (str_starts_with($name, '.')) {
             return FALSE;

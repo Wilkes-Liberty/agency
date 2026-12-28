@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\agency\Kernel\Migrate;
 
+use Drupal\agency\Storage\TransactionScope;
 use Drupal\agency_commercial\ActivityRecords;
 use Drupal\agency_commercial\ActivityReceipts;
 use Drupal\agency_commercial\ContactMigration\ContactPreflight;
@@ -447,7 +448,7 @@ final class NativeActivityRecordsTest extends MigrateKernelTestBase {
     (new ActivityReceiptCopy($database, static function (): void {}, static function (): void {}))->restore([
       ['request_key' => $key, 'input_hash' => $hash, 'activity_id' => (int) $legacy->id()],
     ], $projection);
-    unset($transaction);
+    TransactionScope::commit($transaction);
     $replay = $activities->append($input, $request);
     $this->assertSame($legacy->uuid(), $replay->uuid());
     $this->assertTrue($replay->get('owner_uid')->isEmpty());

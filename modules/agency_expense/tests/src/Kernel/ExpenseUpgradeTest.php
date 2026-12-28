@@ -24,6 +24,7 @@ final class ExpenseUpgradeTest extends ExpenseKernelTestBase {
   public function testEarlierGrantMapsToRecordOnly(): void {
     $config = $this->container->get('config.factory');
     $config->getEditable('user.role.example_expense_legacy')->setData([
+      'uuid' => $this->container->get('uuid')->generate(),
       'langcode' => 'en',
       'status' => TRUE,
       'dependencies' => [],
