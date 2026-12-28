@@ -12,6 +12,8 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Drupal.org runs the standard module suite. GitHub adds
+# strict package validation, dependency-aware PHPStan, tenant isolation, forward compatibility and database coverage.
 jobs:
   standards:
     name: Package and Drupal standards
@@ -27,13 +29,6 @@ jobs:
           coverage: none
       - name: Validate package
         run: composer validate --no-check-publish --strict
-      - name: Install Drupal Coder
-        run: |
-          composer global config --no-plugins allow-plugins.dealerdirect/phpcodesniffer-composer-installer true
-          composer global require drupal/coder:^8.3.24 --no-interaction --no-progress
-          echo "$(composer global config home)/vendor/bin" >> "$GITHUB_PATH"
-      - name: Check coding standards
-        run: phpcs --standard=phpcs.xml.dist .
 
   tenant-strings:
     name: No tenant strings
