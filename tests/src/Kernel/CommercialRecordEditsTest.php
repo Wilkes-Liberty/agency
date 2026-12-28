@@ -249,7 +249,7 @@ final class CommercialRecordEditsTest extends KernelTestBase {
     $this->assertSame('Nested', $this->storage()->load($source->id())->label());
     $savepoint->rollBack();
     unset($savepoint);
-    unset($root);
+    $root->commitOrRelease();
     $this->assertSame('Original', $this->storage()->load($source->id())->label());
     $this->assertSame((int) $source->getRevisionId(), (int) $this->storage()->load($source->id())->getRevisionId());
     $this->assertSame(0, $this->evidenceCount());

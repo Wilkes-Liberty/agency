@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\agency_commercial_contacts;
 
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\agency_commercial\ContactMigration\PhoneNormalizer;
 use Drupal\agency_commercial\ContactMigration\PhoneRegion;
 use Drupal\Component\Datetime\TimeInterface;
@@ -141,6 +142,7 @@ final class PhoneDerivation {
             'e164' => $e164,
             'derived' => $this->time->getRequestTime(),
           ])->execute();
+          TransactionBoundary::commit($transaction);
         }
         else {
           $transaction->rollBack();

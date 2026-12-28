@@ -40,6 +40,7 @@
         "drupal/smtp": "^1.4",
         "drupal/telephone": "^2.0",
         "drupal/webform": "^6.3",
+        "drush/drush": "^13",
         "firebase/php-jwt": "^6 || ^7"
     },
     "require": {

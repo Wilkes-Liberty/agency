@@ -70,7 +70,7 @@ final class IntakeQuarantineReceiptsTest extends KernelTestBase {
     $receipt->set('intake_state', 'released')->set('intake_quarantined_at', NULL);
     $this->store()->classify($receipt, FALSE, FALSE);
     $receipt->save();
-    unset($transaction);
+    $transaction->commitOrRelease();
     $this->assertSame('quarantined', $this->fresh($receipt)->get('intake_state')->value);
     $this->assertSame((int) $timestamp, (int) $this->fresh($receipt)->get('intake_quarantined_at')->value);
   }
@@ -88,7 +88,7 @@ final class IntakeQuarantineReceiptsTest extends KernelTestBase {
     $receipt->set('in_draft', FALSE);
     $this->store()->classify($receipt, TRUE, TRUE);
     $receipt->save();
-    unset($transaction);
+    $transaction->commitOrRelease();
     $this->assertSame('quarantined', $this->fresh($receipt)->get('intake_state')->value);
   }
 
@@ -239,7 +239,7 @@ final class IntakeQuarantineReceiptsTest extends KernelTestBase {
       $receipt->set('in_draft', $draft);
       $this->store()->classify($receipt, TRUE, TRUE);
       $receipt->save();
-      unset($transaction);
+      $transaction->commitOrRelease();
     }
     $this->assertSame($state, $this->fresh($receipt)->get('intake_state')->value);
     $this->assertSame(123, (int) $this->fresh($receipt)->get('intake_quarantined_at')->value);

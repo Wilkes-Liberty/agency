@@ -485,7 +485,7 @@ final class CredentialActionTest extends CredentialKernelTestBase {
     $db = $this->container->get('database');
     $transaction = $db->startTransaction();
     $this->assertSame('verified', $reads->currentVerification(self::PERSON, $this->kind, TRUE)['state']);
-    unset($transaction);
+    $transaction->commitOrRelease();
     // A second connection needs a server database. SQLite lanes stop here.
     if (!in_array($db->driver(), ['mysql', 'pgsql'], TRUE)) {
       return;
@@ -518,7 +518,7 @@ final class CredentialActionTest extends CredentialKernelTestBase {
       $this->assertSame('rejected', $reads->currentVerification(self::PERSON, $this->kind, TRUE)['state']);
     }
     finally {
-      unset($transaction);
+      $transaction->commitOrRelease();
       Database::closeConnection('default', 'credential_reject_race');
       Database::removeConnection('credential_reject_race');
     }

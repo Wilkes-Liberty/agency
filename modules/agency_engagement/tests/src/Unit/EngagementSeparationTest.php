@@ -6,6 +6,7 @@ namespace Drupal\Tests\agency_engagement\Unit;
 
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Yaml\Yaml;
 
 /**
  * Engagement PHP must not reference Discovery, workforce or later slices.
@@ -63,8 +64,23 @@ final class EngagementSeparationTest extends TestCase {
       }
     }
     $this->assertGreaterThan(0, $scanned);
+    // Only the personal time page and its timer may expose engagement UI.
+    $routes = Yaml::parseFile($root . '/agency_engagement.routing.yml');
+    $this->assertSame([
+      'agency_engagement.personal_time',
+      'agency_engagement.personal_timer',
+    ], array_keys($routes));
+    foreach (['personal_time' => 'GET', 'personal_timer' => 'POST'] as $name => $method) {
+      $route = $routes['agency_engagement.' . $name];
+      $this->assertSame([$method], $route['methods']);
+      $this->assertSame(['cookie'], $route['options']['_auth']);
+      $this->assertTrue($route['options']['no_cache']);
+      $this->assertSame(
+        '\Drupal\agency_engagement\Controller\PersonalTimeController::' . ($method === 'GET' ? 'access' : 'timerAccess'),
+        $route['requirements']['_custom_access'],
+      );
+    }
     foreach ([
-      'agency_engagement.routing.yml',
       'agency_engagement.permissions.yml',
       'agency_engagement.links.menu.yml',
       'agency_engagement.links.task.yml',
@@ -73,7 +89,19 @@ final class EngagementSeparationTest extends TestCase {
       $this->assertFileDoesNotExist($root . '/' . $ui_file);
     }
     $this->assertDirectoryDoesNotExist($root . '/config');
-    $this->assertDirectoryDoesNotExist($root . '/src/Entity');
+    // Keep the persistence boundary limited to engagement and time records.
+    $this->assertEqualsCanonicalizing([
+      'Assignment.php',
+      'Engagement.php',
+      'Statement.php',
+      'TimeAmendment.php',
+      'TimeEdit.php',
+      'TimeEntry.php',
+      'TimeInvoice.php',
+      'TimeRecord.php',
+      'TimeSession.php',
+      'TimeSubmission.php',
+    ], array_map('basename', glob($root . '/src/Entity/*.php')));
   }
 
 }

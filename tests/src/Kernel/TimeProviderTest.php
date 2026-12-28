@@ -1502,7 +1502,7 @@ final class TimeProviderTest extends KernelTestBase {
     self::assertFalse($expense->holdsActiveAssignment($people['reviewer'], $contributor));
     $unwired = new EngagementAssignmentAuthority($this->container->get('current_user'), $binding);
     self::assertFalse($unwired->reviewsEngagement($people['reviewer'], $contributor));
-    unset($transaction);
+    $transaction->commitOrRelease();
 
     // A revocation committed by another connection is seen by the locked
     // read even after this transaction took a snapshot.
@@ -1527,7 +1527,7 @@ final class TimeProviderTest extends KernelTestBase {
       }
     }
     finally {
-      unset($transaction);
+      $transaction->commitOrRelease();
       if ($other_connection !== NULL) {
         Database::closeConnection('default', 'assignment_revoke_race');
         Database::removeConnection('assignment_revoke_race');

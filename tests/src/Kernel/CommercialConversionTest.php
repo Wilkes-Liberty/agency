@@ -241,7 +241,7 @@ final class CommercialConversionTest extends KernelTestBase {
     $this->assertSame('won', $this->cached('entity_test_rev', $source->id())->get('stage')->value);
     $savepoint->rollBack();
     unset($savepoint);
-    unset($root);
+    $root->commitOrRelease();
     $this->assertSame('sow', $this->cached('entity_test_rev', $source->id())->get('stage')->value);
     $this->assertTrue($this->cached('entity_test', $contact->id())->get('client_user')->isEmpty());
     $this->assertSame(0, $this->rows('conversion_accounts'));

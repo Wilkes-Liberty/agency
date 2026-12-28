@@ -447,7 +447,7 @@ final class NativeActivityRecordsTest extends MigrateKernelTestBase {
     (new ActivityReceiptCopy($database, static function (): void {}, static function (): void {}))->restore([
       ['request_key' => $key, 'input_hash' => $hash, 'activity_id' => (int) $legacy->id()],
     ], $projection);
-    unset($transaction);
+    $transaction->commitOrRelease();
     $replay = $activities->append($input, $request);
     $this->assertSame($legacy->uuid(), $replay->uuid());
     $this->assertTrue($replay->get('owner_uid')->isEmpty());

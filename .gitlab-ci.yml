@@ -13,6 +13,8 @@ include:
       - '/includes/include.drupalci.workflows.yml'
 
 variables:
+  # Keep project deprecations fatal while dependencies migrate their APIs.
+  DRUPAL_DEPRECATION_FILTER_CONFIG: '{"projectIgnoreFile":"$CI_PROJECT_DIR/.deprecation-ignore.txt"}'
   _GITLAB_TEMPLATES_REPO: project/gitlab_templates
   _GITLAB_TEMPLATES_REF: main
   # The package supports Drupal 11.4 and later. Surface and automatically run
@@ -27,3 +29,9 @@ variables:
   _PHPUNIT_TESTGROUPS: 'agency'
   # GPL boilerplate uses the FSF's placeholder names.
   _CSPELL_IGNORE_PATHS: 'COPYING'
+
+# Trigger-based fault injection requires an application database. MySQL
+# refuses CREATE TRIGGER in the template's default system schema.
+phpunit:
+  variables:
+    MYSQL_DATABASE: agency_test
