@@ -61,7 +61,7 @@ final class ContactPhoneCommands extends DrushCommands {
         ]));
       }
     } while (($sandbox['#finished'] ?? 1) < 1);
-    $this->logger()->success((string) $summary);
+    $this->logger()->notice((string) $summary);
     return self::EXIT_SUCCESS;
   }
 
