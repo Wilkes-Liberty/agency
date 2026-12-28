@@ -39,13 +39,14 @@ variables:
       set -euo pipefail
       real="$(command -v composer)"
       mkdir -p "$CI_PROJECT_DIR/.agency-composer-bin"
-      cat > "$CI_PROJECT_DIR/.agency-composer-bin/composer" <<EOF
-      #!/usr/bin/env bash
-      export AGENCY_REAL_COMPOSER="$real"
-      exec bash "$CI_PROJECT_DIR/.github/scripts/drupal-ci-composer.sh" "\$@"
-      EOF
+      {
+        printf '%s\n' '#!/usr/bin/env bash'
+        printf 'export AGENCY_REAL_COMPOSER=%q\n' "$real"
+        printf 'exec bash %q "$@"\n' "$CI_PROJECT_DIR/.github/scripts/drupal-ci-composer.sh"
+      } > "$CI_PROJECT_DIR/.agency-composer-bin/composer"
       chmod +x "$CI_PROJECT_DIR/.agency-composer-bin/composer"
       export PATH="$CI_PROJECT_DIR/.agency-composer-bin:$PATH"
+      command -v composer | grep -F "$CI_PROJECT_DIR/.agency-composer-bin/composer"
 
 # Trigger-based fault injection requires an application database. MySQL
 # refuses CREATE TRIGGER in the template's default system schema.
