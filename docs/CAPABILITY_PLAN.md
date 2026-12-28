@@ -37,6 +37,7 @@ this plan or by installing the base module.
 | `agency_portal` | Audience-specific participant and client workspace composition. | Hidden experimental scaffold; no domain implementation |
 | `agency_jsonapi` | Explicitly reviewed entity resources for clients that need JSON:API. | Hidden experimental scaffold; no domain implementation |
 | `agency_graphql` | Optional typed projections over authorized Agency domain reads. | Hidden experimental scaffold; no domain implementation |
+| `agency_triage` | Read-only Jira Service Management support-queue view for coordinators. | Slice 1 implemented: one workspace-keyed queue, Drupal GET proxy, React island. Security queue, drafts and webhooks remain later |
 
 Scaffolds contain metadata and a scope document only. They are deliberately hidden
 and experimental. They install no schema, routes, permissions, tools, configuration

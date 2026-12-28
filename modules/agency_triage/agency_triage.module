@@ -1,0 +1,20 @@
+<?php
+
+/**
+ * @file
+ * Help text for the read-only support triage dashboard.
+ */
+
+use Drupal\Core\Routing\RouteMatchInterface;
+
+/**
+ * Implements hook_help().
+ */
+function agency_triage_help(string $route_name, RouteMatchInterface $route_match): string {
+  if ($route_name !== 'help.page.agency_triage'
+    && $route_match->getRouteName() !== 'help.page.agency_triage') {
+    return '';
+  }
+  $text = t('Shows one configured support-desk queue. Read-only; no drafts.');
+  return '<p>' . $text . '</p>';
+}

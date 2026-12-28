@@ -2,6 +2,9 @@
 /vendor/
 composer.lock
 
+# Frontend island tooling. Built assets in dist/ are committed.
+/modules/agency_triage/frontend/node_modules/
+
 # IDE / editor.
 /.idea/
 /.vscode/

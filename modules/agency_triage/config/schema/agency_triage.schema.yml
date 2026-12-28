@@ -1,0 +1,28 @@
+agency_triage.settings:
+  type: config_object
+  label: 'Agency support triage'
+  mapping:
+    workspace_id:
+      type: string
+      label: 'Default workspace identifier'
+    email:
+      type: string
+      label: 'Shared Jira service-account email'
+    api_token_key:
+      type: string
+      label: 'Optional Key module key ID for the API token'
+    workspaces:
+      type: sequence
+      label: 'Queue configuration keyed by workspace ID'
+      sequence:
+        type: mapping
+        mapping:
+          base_url:
+            type: string
+            label: 'Jira Cloud base URL'
+          service_desk_id:
+            type: string
+            label: 'Jira Service Management service desk ID'
+          queue_id:
+            type: string
+            label: 'Jira Service Management queue ID'
