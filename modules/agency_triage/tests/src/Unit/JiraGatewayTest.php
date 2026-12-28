@@ -241,17 +241,15 @@ final class JiraGatewayTest extends UnitTestCase {
   /**
    * Builds a gateway over queued Jira responses.
    *
-   * @param array<int, array<string, mixed>> $history
+   * @param array<int, mixed>|\ArrayAccess<int, mixed> $history
    *   Guzzle request history, filled by reference.
-   * @param-out array<int, array<string, mixed>> $history
-   *   Recorded requests after the handler runs.
    * @param array<int, \GuzzleHttp\Psr7\Response|\Throwable> $responses
    *   Queued Jira responses or transport faults.
    * @param array<string, mixed> $overrides
    *   Settings overlay.
    */
   private function gateway(
-    array &$history,
+    array|\ArrayAccess &$history,
     array $responses,
     array $overrides = [],
   ): JiraGateway {
