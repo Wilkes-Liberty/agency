@@ -241,7 +241,7 @@ final class JiraGatewayTest extends UnitTestCase {
   /**
    * Builds a gateway over queued Jira responses.
    *
-   * @param array<int, mixed>|\ArrayAccess<int, mixed> $history
+   * @param array<int, array<string, mixed>> $history
    *   Guzzle request history, filled by reference.
    * @param array<int, \GuzzleHttp\Psr7\Response|\Throwable> $responses
    *   Queued Jira responses or transport faults.
@@ -249,11 +249,14 @@ final class JiraGatewayTest extends UnitTestCase {
    *   Settings overlay.
    */
   private function gateway(
-    array|\ArrayAccess &$history,
+    array &$history,
     array $responses,
     array $overrides = [],
   ): JiraGateway {
     $stack = HandlerStack::create(new MockHandler($responses));
+    // Guzzle types this container as array|ArrayAccess, which is invariant
+    // with the recorded-request array the tests read.
+    // @phpstan-ignore parameterByRef.type
     $stack->push(Middleware::history($history));
     $settings = new Settings([
       'agency_triage' => $overrides + [
