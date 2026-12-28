@@ -14,3 +14,6 @@
 %^(?:address|telephone|webform)_requirements without a #\[LegacyRequirementsHook\] attribute is deprecated %
 # The two lost-transaction fixtures deliberately commit another owner's root.
 %^Committing transactions via Drupal\\Core\\Database\\Transaction\\TransactionManagerBase::commitAll\(\) is deprecated in drupal:11\.5\.0 %
+# Audit Chain 1.14.2 commits on scope exit during evidence delivery.
+# Remove once our minimum version contains explicit transaction completion.
+%^Database commit by letting a Transaction object go out of scope is deprecated in drupal:11\.5\.0 %

@@ -5,6 +5,7 @@
  * Expense records use the Entity API; intents and evidence are local.
  */
 
+use Drupal\agency\Storage\TransactionBoundary;
 use Drupal\agency_expense\Entity\Expense;
 
 /**
@@ -230,5 +231,5 @@ function _agency_expense_status_to_list($definition): void {
     $transaction->rollBack();
     throw $exception;
   }
-  unset($transaction);
+  TransactionBoundary::commit($transaction);
 }

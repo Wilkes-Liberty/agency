@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\agency\Kernel;
 
+use Drupal\agency\Storage\TransactionScope;
 use Drupal\agency_commercial\OpportunityConversion;
 use Drupal\Core\Database\Database;
 use Drupal\Core\Entity\ContentEntityInterface;
@@ -241,7 +242,7 @@ final class CommercialConversionTest extends KernelTestBase {
     $this->assertSame('won', $this->cached('entity_test_rev', $source->id())->get('stage')->value);
     $savepoint->rollBack();
     unset($savepoint);
-    $root->commitOrRelease();
+    TransactionScope::commit($root);
     $this->assertSame('sow', $this->cached('entity_test_rev', $source->id())->get('stage')->value);
     $this->assertTrue($this->cached('entity_test', $contact->id())->get('client_user')->isEmpty());
     $this->assertSame(0, $this->rows('conversion_accounts'));

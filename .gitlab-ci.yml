@@ -35,3 +35,11 @@ variables:
 phpunit:
   variables:
     MYSQL_DATABASE: agency_test
+  before_script:
+    - |
+      if [[ "$_TARGET_DB_TYPE" == "mysql" || "$_TARGET_DB_TYPE" == "mariadb" ]]; then
+        php -r '
+          $db = new PDO("mysql:host=database", getenv("MYSQL_USER"), getenv("MYSQL_PASSWORD"));
+          $db->exec("CREATE DATABASE IF NOT EXISTS agency_test CHARACTER SET utf8mb4");
+        '
+      fi

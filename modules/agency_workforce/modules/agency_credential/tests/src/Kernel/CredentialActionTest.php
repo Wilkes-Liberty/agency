@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\agency_credential\Kernel;
 
+use Drupal\agency\Storage\TransactionScope;
 use Drupal\agency_credential\Entity\Credential;
 use Drupal\Core\Database\Database;
 use Drupal\Core\Entity\RevisionableStorageInterface;
@@ -485,7 +486,7 @@ final class CredentialActionTest extends CredentialKernelTestBase {
     $db = $this->container->get('database');
     $transaction = $db->startTransaction();
     $this->assertSame('verified', $reads->currentVerification(self::PERSON, $this->kind, TRUE)['state']);
-    $transaction->commitOrRelease();
+    TransactionScope::commit($transaction);
     // A second connection needs a server database. SQLite lanes stop here.
     if (!in_array($db->driver(), ['mysql', 'pgsql'], TRUE)) {
       return;
@@ -518,7 +519,7 @@ final class CredentialActionTest extends CredentialKernelTestBase {
       $this->assertSame('rejected', $reads->currentVerification(self::PERSON, $this->kind, TRUE)['state']);
     }
     finally {
-      $transaction->commitOrRelease();
+      TransactionScope::commit($transaction);
       Database::closeConnection('default', 'credential_reject_race');
       Database::removeConnection('credential_reject_race');
     }
