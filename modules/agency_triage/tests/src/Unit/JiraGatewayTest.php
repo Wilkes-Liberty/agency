@@ -171,6 +171,9 @@ final class JiraGatewayTest extends UnitTestCase {
   public function testRequestSuccess(): void {
     $history = [];
     $gateway = $this->gateway($history, [
+      $this->json(200, $this->queuePayload([
+        $this->issue('EX-1', 'Printer jam', 'Open'),
+      ])),
       $this->json(200, [
         'issueKey' => 'EX-1',
         'currentStatus' => ['status' => 'Waiting for support'],
@@ -202,6 +205,9 @@ final class JiraGatewayTest extends UnitTestCase {
   public function testSlaBreached(): void {
     $history = [];
     $gateway = $this->gateway($history, [
+      $this->json(200, $this->queuePayload([
+        $this->issue('EX-1', 'Printer jam', 'Open'),
+      ])),
       $this->json(200, $this->slaPayload(TRUE, -60000, '-1m')),
     ]);
     $result = $gateway->sla('default', 'EX-1');
@@ -211,12 +217,92 @@ final class JiraGatewayTest extends UnitTestCase {
   }
 
   /**
+   * An issue outside the queue is not found and is never requested.
+   */
+  public function testIssueOutsideQueueIsNotFound(): void {
+    foreach (['request', 'sla'] as $method) {
+      $history = [];
+      $gateway = $this->gateway($history, [
+        $this->json(200, $this->queuePayload([
+          $this->issue('EX-1', 'Printer jam', 'Open'),
+        ])),
+      ]);
+      // Another queue on the same desk, then another desk.
+      $result = $gateway->{$method}('default', $method === 'sla' ? 'SEC-1' : 'EX-9');
+      $this->assertSame(JiraResult::NOT_FOUND, $result->kind, $method);
+      $this->assertSame(404, $result->status);
+      $this->assertCount(1, $history);
+      $this->assertStringContainsString(
+        '/servicedesk/1/queue/10/issue',
+        (string) $history[0]['request']->getUri(),
+      );
+    }
+  }
+
+  /**
+   * An issue on a later queue page is still served.
+   */
+  public function testIssueOnLaterQueuePageIsServed(): void {
+    $history = [];
+    $first = $this->queuePayload([$this->issue('EX-1', 'First', 'Open')]);
+    $first['isLastPage'] = FALSE;
+    $gateway = $this->gateway($history, [
+      $this->json(200, $first),
+      $this->json(200, $this->queuePayload([
+        $this->issue('EX-60', 'Later', 'Open'),
+      ])),
+      $this->json(200, $this->slaPayload(FALSE, 120000, '2m')),
+    ]);
+    $result = $gateway->sla('default', 'EX-60');
+    $this->assertSame(JiraResult::OK, $result->kind);
+    $this->assertCount(3, $history);
+  }
+
+  /**
+   * A failed queue read refuses the issue instead of skipping the check.
+   */
+  public function testUnknownQueueMembershipFailsClosed(): void {
+    $kinds = [
+      403 => JiraResult::DENIED,
+      429 => JiraResult::RATE_LIMITED,
+      500 => JiraResult::UNAVAILABLE,
+    ];
+    foreach (['request', 'sla'] as $method) {
+      foreach ($kinds as $status => $kind) {
+        $history = [];
+        $gateway = $this->gateway($history, [new Response($status)]);
+        $result = $gateway->{$method}('default', 'EX-1');
+        $this->assertSame($kind, $result->kind, $method . ' ' . $status);
+        $this->assertCount(1, $history);
+      }
+    }
+  }
+
+  /**
+   * A detail response for a different issue is refused.
+   */
+  public function testMovedIssueIsNotFound(): void {
+    $history = [];
+    $gateway = $this->gateway($history, [
+      $this->json(200, $this->queuePayload([
+        $this->issue('EX-1', 'Printer jam', 'Open'),
+      ])),
+      $this->json(200, ['issueKey' => 'SEC-7']),
+    ]);
+    $result = $gateway->request('default', 'EX-1');
+    $this->assertSame(JiraResult::NOT_FOUND, $result->kind);
+  }
+
+  /**
    * The gateway never uses a write method against Jira.
    */
   public function testGatewayNeverWritesToJira(): void {
     $history = [];
     $gateway = $this->gateway($history, [
       $this->json(200, $this->queuePayload([])),
+      $this->json(200, $this->queuePayload([
+        $this->issue('EX-2', 'Badge reader', 'Open'),
+      ])),
       $this->json(200, [
         'issueKey' => 'EX-2',
         'currentStatus' => ['status' => 'Open'],
@@ -227,12 +313,15 @@ final class JiraGatewayTest extends UnitTestCase {
           ['fieldId' => 'summary', 'value' => 'Badge reader'],
         ],
       ]),
+      $this->json(200, $this->queuePayload([
+        $this->issue('EX-2', 'Badge reader', 'Open'),
+      ])),
       $this->json(200, $this->slaPayload(FALSE, 120000, '2m')),
     ]);
     $gateway->queue('default');
     $gateway->request('default', 'EX-2');
     $gateway->sla('default', 'EX-2');
-    $this->assertNotSame([], $history);
+    $this->assertCount(5, $history);
     foreach ($history as $item) {
       $this->assertSame('GET', $item['request']->getMethod());
     }
