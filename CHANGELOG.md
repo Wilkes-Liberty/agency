@@ -6,6 +6,28 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0-alpha39] - 2026-12-29
+
+### Added
+- Added a read-only support triage dashboard (`agency_triage`) that shows one
+  workspace-keyed Jira Service Management queue on `/admin/agency/triage`.
+
+### Changed
+- Removed duplicate checks from GitHub Actions. Drupal.org runs the shared Drupal checks.
+
+### Fixed
+- Drupal.org CI no longer stops in the Composer jobs on an unset template variable (#3648858).
+- Install the optional host dependencies for tests of the full application.
+  GitHub CI and Drupal.org CI also install patched host libraries when Composer
+  refuses the versions pinned by Drupal core-recommended.
+- Phone storage CI installs patched masterminds/html5 2.14.0 under Drupal
+  core-recommended 11.4, without ignoring Composer security advisories.
+
+### Security
+- Agency Triage request and SLA reads now return 404 for an issue that the
+  configured support queue does not list. A failed queue read also refuses the
+  issue.
+
 ## [1.0.0-alpha38] - 2026-12-23
 
 ### Added
