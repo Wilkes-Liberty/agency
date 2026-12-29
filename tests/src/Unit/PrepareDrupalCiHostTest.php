@@ -186,7 +186,6 @@ final class PrepareDrupalCiHostTest extends TestCase {
     $root = dirname(__DIR__, 3);
     $script = $root . '/.github/scripts/prepare-drupal-ci-host.sh';
     $command = 'bash ' . escapeshellarg($script) . ' ' . escapeshellarg($mode);
-    $stderr = '';
     $pipes = [];
     $process = proc_open($command, [
       0 => ['pipe', 'r'],
