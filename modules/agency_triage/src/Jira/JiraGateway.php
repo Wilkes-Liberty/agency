@@ -52,35 +52,12 @@ final class JiraGateway implements JiraGatewayInterface {
     if ($connection instanceof JiraResult) {
       return $connection;
     }
-    $issues = [];
-    $start = 0;
-    $hasMore = FALSE;
-    do {
-      $path = sprintf(
-        '/rest/servicedeskapi/servicedesk/%s/queue/%s/issue',
-        rawurlencode($connection['serviceDeskId']),
-        rawurlencode($connection['queueId']),
-      );
-      $result = $this->get($connection, $path, [
-        'start' => (string) $start,
-        'limit' => (string) self::QUEUE_PAGE,
-      ], 'queue');
-      if ($result->kind !== JiraResult::OK) {
-        return $result;
-      }
-      $page = $this->issueRows($result->payload);
-      foreach ($page as $row) {
-        if (count($issues) >= self::QUEUE_MAX) {
-          $hasMore = TRUE;
-          break 2;
-        }
-        $issues[] = $row;
-      }
-      $isLast = ($result->payload['isLastPage'] ?? FALSE) === TRUE;
-      $start += self::QUEUE_PAGE;
-    } while (!$isLast && $page !== []);
+    $queue = $this->readQueue($connection);
+    if ($queue instanceof JiraResult) {
+      return $queue;
+    }
 
-    $withSla = $this->attachSlaSummaries($connection, $issues);
+    $withSla = $this->attachSlaSummaries($connection, $queue['issues']);
     if ($withSla instanceof JiraResult) {
       return $withSla;
     }
@@ -90,7 +67,7 @@ final class JiraGateway implements JiraGatewayInterface {
       'deskId' => $connection['serviceDeskId'],
       'queueId' => $connection['queueId'],
       'issues' => $withSla,
-      'hasMore' => $hasMore,
+      'hasMore' => $queue['hasMore'],
     ]);
   }
 
@@ -105,10 +82,19 @@ final class JiraGateway implements JiraGatewayInterface {
     if (!$this->validIssueKey($issue)) {
       return JiraResult::notFound();
     }
+    $refusal = $this->queueRefusal($connection, $issue);
+    if ($refusal !== NULL) {
+      return $refusal;
+    }
     $path = '/rest/servicedeskapi/request/' . rawurlencode($issue);
     $result = $this->get($connection, $path, [], 'request');
     if ($result->kind !== JiraResult::OK) {
       return $result;
+    }
+    // Jira answers a moved issue's old key with the issue at its new key,
+    // which the queue check above did not cover.
+    if (($result->payload['issueKey'] ?? NULL) !== $issue) {
+      return JiraResult::notFound();
     }
     $normalized = $this->normalizeRequest($result->payload, $issue);
     if ($normalized === NULL) {
@@ -128,6 +114,10 @@ final class JiraGateway implements JiraGatewayInterface {
     if (!$this->validIssueKey($issue)) {
       return JiraResult::notFound();
     }
+    $refusal = $this->queueRefusal($connection, $issue);
+    if ($refusal !== NULL) {
+      return $refusal;
+    }
     $path = '/rest/servicedeskapi/request/' . rawurlencode($issue) . '/sla';
     $result = $this->get($connection, $path, [], 'sla');
     if ($result->kind !== JiraResult::OK) {
@@ -137,6 +127,77 @@ final class JiraGateway implements JiraGatewayInterface {
       'key' => $issue,
       'sla' => $this->summarizeSla($result->payload),
     ]);
+  }
+
+  /**
+   * Reads the configured queue, up to the island's render budget.
+   *
+   * @param array<string, string> $connection
+   *   Resolved workspace connection.
+   * @param string|null $until
+   *   Issue key that ends the read once found, or NULL to read every page.
+   *
+   * @return array<string, mixed>|\Drupal\agency_triage\Jira\JiraResult
+   *   The 'issues' rows and a 'hasMore' flag, or a failure from Jira.
+   */
+  private function readQueue(
+    array $connection,
+    ?string $until = NULL,
+  ): array|JiraResult {
+    $path = sprintf(
+      '/rest/servicedeskapi/servicedesk/%s/queue/%s/issue',
+      rawurlencode($connection['serviceDeskId']),
+      rawurlencode($connection['queueId']),
+    );
+    $issues = [];
+    $start = 0;
+    do {
+      $result = $this->get($connection, $path, [
+        'start' => (string) $start,
+        'limit' => (string) self::QUEUE_PAGE,
+      ], 'queue');
+      if ($result->kind !== JiraResult::OK) {
+        return $result;
+      }
+      $page = $this->issueRows($result->payload);
+      foreach ($page as $row) {
+        if (count($issues) >= self::QUEUE_MAX) {
+          return ['issues' => $issues, 'hasMore' => TRUE];
+        }
+        $issues[] = $row;
+        if ($until !== NULL && $row['key'] === $until) {
+          return ['issues' => $issues, 'hasMore' => FALSE];
+        }
+      }
+      $isLast = ($result->payload['isLastPage'] ?? FALSE) === TRUE;
+      $start += self::QUEUE_PAGE;
+    } while (!$isLast && $page !== []);
+    return ['issues' => $issues, 'hasMore' => FALSE];
+  }
+
+  /**
+   * Refuses an issue that the configured queue does not list.
+   *
+   * The service account can read more than this queue, so an issue key alone
+   * does not show that the coordinator may see the issue. The check covers the
+   * same rows as the dashboard.
+   *
+   * @param array<string, string> $connection
+   *   Resolved workspace connection.
+   * @param string $issue
+   *   Requested issue key.
+   *
+   * @return \Drupal\agency_triage\Jira\JiraResult|null
+   *   Not found, the failure that prevented the check, or NULL when listed.
+   */
+  private function queueRefusal(array $connection, string $issue): ?JiraResult {
+    $queue = $this->readQueue($connection, $issue);
+    if ($queue instanceof JiraResult) {
+      return $queue;
+    }
+    return in_array($issue, array_column($queue['issues'], 'key'), TRUE)
+      ? NULL
+      : JiraResult::notFound();
   }
 
   /**

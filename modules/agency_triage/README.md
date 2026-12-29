@@ -23,6 +23,12 @@ The permission is restricted and covers this support queue only. The
 Security queue is a later slice with its own permission. User 1 still needs
 the grant unless a host role already has it.
 
+Request and SLA routes first read the configured queue and return 404 for an
+issue it does not list. The check covers the first 200 queue rows, the same
+rows the dashboard shows. If the queue cannot be read, the route returns that
+error and does not request the issue. Limit the Jira service account to the
+intended service desk as well.
+
 All proxy routes are GET. There are no comment, transition or draft routes.
 
 ## Workspace identifier
