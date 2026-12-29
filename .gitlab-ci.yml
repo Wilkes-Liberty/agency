@@ -36,7 +36,9 @@ variables:
 .composer-base:
   before_script:
     - |
-      set -euo pipefail
+      # No "-u": this shell also runs the template's script, which reads unset
+      # variables.
+      set -eo pipefail
       real="$(command -v composer)"
       mkdir -p "$CI_PROJECT_DIR/.agency-composer-bin"
       {
