@@ -50,6 +50,16 @@ includes the same test. A collected test is not proof of execution: read
 the job result and confirm `testSeededFixtureFails` and
 `testPublishedPackagePasses` both ran without skips.
 
+Disposable recommended-project hosts must alias `masterminds/html5` 2.14.0 as
+2.12.0 and must not ignore Composer advisories. Confirm that locally with:
+
+```sh
+phpunit tests/src/Unit/PrepareDrupalCiHostTest.php
+```
+
+GitHub CI runs this as a dedicated PHP 8.3 job. Phone storage, PHPStan and
+supported-core lanes then assert the resolved lock recorded 2.14.0.
+
 ## Database requirements and test coverage
 
 The [functional matrix](../.github/workflows/ci.yml) targets MySQL 8.0,
@@ -99,12 +109,14 @@ which tests conflicting key reuse instead of receipt replay.
 Create a Drupal recommended-project test site using the supported minor you intend to
 verify. Current recommended-project releases still pin `masterminds/html5` 2.12.0,
 and Composer refuses that version while its security advisories remain published.
-Until Drupal core-recommended allows 2.13.1 or later, keep the recommended constraints and
-install the patched parser with `.github/scripts/prepare-drupal-ci-host.sh` and
-the matching core constraint, such as `~11.4.0` or `~11.5.0`. GitHub CI runs the
-same preparation after `composer create-project --no-install`. Drupal.org CI
-runs it from the Composer wrapper before the template `composer install`. From
-the host root, register your Agency checkout as a Composer path repository:
+Until Drupal core-recommended raises that pin, keep the recommended constraints and
+alias patched 2.14.0 as 2.12.0 with `.github/scripts/prepare-drupal-ci-host.sh` and
+the matching core constraint, such as `~11.4.0` or `~11.5.0`. Stay on 2.14.0: 2.15
+regresses Drupal `Html::load()` on complete documents. GitHub CI runs the
+same preparation after `composer create-project --no-install`, then asserts the
+lock recorded 2.14.0. Drupal.org CI runs it from the Composer wrapper before the
+template `composer install`. From the host root, register your Agency checkout
+as a Composer path repository:
 
 ```sh
 bash /absolute/path/to/agency/.github/scripts/prepare-drupal-ci-host.sh '~11.4.0'
