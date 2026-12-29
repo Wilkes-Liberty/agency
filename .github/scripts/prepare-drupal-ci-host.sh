@@ -4,15 +4,36 @@
 # Composer refuses packages with published security advisories. Current Drupal
 # core-recommended releases still pin masterminds/html5 ~2.12.0, and 2.12.0 is
 # covered by those advisories. Keep the recommended constraint set, drop that
-# metapackage, and allow patched html5 2.13.1 or later. Other recommended
+# metapackage, and alias patched html5 2.14.0 as 2.12.0. Stay on 2.14.0: 2.15
+# regresses Drupal Html::load() on complete documents. Other recommended
 # tilde constraints can still take patch-level security releases.
 #
 # GitHub CI runs this after composer create-project --no-install, with a
 # lockfile and an explicit core constraint. Drupal.org CI expands composer.json
-# without a lockfile; pass --from-composer-json in that case.
+# without a lockfile; pass --from-composer-json in that case. After Composer
+# resolves the host, --assert-installed confirms the lock recorded 2.14.0.
 set -euo pipefail
 
-mode="${1:?Drupal core constraint or --from-composer-json required}"
+mode="${1:?Drupal core constraint, --from-composer-json, or --assert-installed required}"
+
+if [[ "$mode" == "--assert-installed" ]]; then
+  php -r '
+    $lock = json_decode(file_get_contents("composer.lock"), TRUE, 512, JSON_THROW_ON_ERROR);
+    $installed = NULL;
+    foreach (array_merge($lock["packages"] ?? [], $lock["packages-dev"] ?? []) as $package) {
+      if (($package["name"] ?? "") === "masterminds/html5") {
+        $installed = $package["version"] ?? NULL;
+        break;
+      }
+    }
+    if ($installed !== "2.14.0") {
+      $found = $installed === NULL ? "none" : $installed;
+      fwrite(STDERR, "CI host must install masterminds/html5 2.14.0, found {$found}.\n");
+      exit(1);
+    }
+  '
+  exit 0
+fi
 
 php -r '
   $mode = $argv[1];
@@ -104,7 +125,7 @@ php -r '
       $root["require"][$name] = $locked[$name];
     }
   }
-  $root["require"]["masterminds/html5"] = "^2.13.1";
+  $root["require"]["masterminds/html5"] = "2.14.0 as 2.12.0";
   file_put_contents(
     "composer.json",
     json_encode($root, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n"
