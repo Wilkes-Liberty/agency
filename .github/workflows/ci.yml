@@ -19,10 +19,10 @@ jobs:
     name: Agency triage island
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
@@ -41,10 +41,10 @@ jobs:
     name: Package and Drupal standards
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: '8.3'
           tools: composer:v2
@@ -56,10 +56,10 @@ jobs:
     name: No tenant strings
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: '8.3'
           extensions: yaml
@@ -86,7 +86,7 @@ jobs:
             if (!in_array("testSeededFixtureFails", $names, TRUE)) { exit(1); }
             if (!in_array("testPublishedPackagePasses", $names, TRUE)) { exit(1); }
           '
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: agency-tenant-strings
@@ -98,10 +98,10 @@ jobs:
     # html5 2.12.x or html5 2.15, which regresses Drupal Html::load().
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: '8.3'
           coverage: none
@@ -130,7 +130,7 @@ jobs:
             if (!in_array("testAssertInstalledAcceptsPatchedHtml5", $names, TRUE)) { exit(1); }
             if (!in_array("testPhoneStorageJobAssertsPatchedHtml5", $names, TRUE)) { exit(1); }
           '
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: agency-ci-host-html5
@@ -142,7 +142,7 @@ jobs:
     # core or PHPUnit generation again. Released history stays as written.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Refuse retired core support claims
@@ -166,11 +166,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           path: module
           persist-credentials: false
-      - uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: '8.3'
           extensions: gd
@@ -248,11 +248,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           path: module
           persist-credentials: false
-      - uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: '8.4'
           extensions: gd
@@ -375,7 +375,7 @@ jobs:
           - { driver: mariadb, label: 'MariaDB', telephone: '^2.0' }
           - { driver: sqlite, label: 'SQLite / Telephone 2.0.x-dev', telephone: '2.0.x-dev' }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           path: module
           persist-credentials: false
@@ -404,7 +404,7 @@ jobs:
           FLUSH PRIVILEGES;
           SQL
           mariadb --protocol=TCP -h 127.0.0.1 -uagency_test -ptest_only agency_test -e 'SELECT 1'
-      - uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: '8.3'
           extensions: gd, pdo_mysql, pdo_sqlite
@@ -528,7 +528,7 @@ jobs:
           # distribution's MariaDB, including the row locking proofs.
           - { minor: '11.4', core: '~11.4.0', php: '8.3', driver: mysql, server: mariadb, suffix: ' / MariaDB' }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           path: module
           persist-credentials: false
@@ -610,7 +610,7 @@ jobs:
             echo "::error::Unknown database driver ${DRIVER}"
             exit 1
           fi
-      - uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: ${{ matrix.php }}
           extensions: gd, pdo_mysql, pdo_pgsql
@@ -2709,7 +2709,7 @@ jobs:
           if [ -f drupal/server.pid ]; then
             kill "$(cat drupal/server.pid)" || true
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: agency-core-${{ matrix.minor }}-${{ matrix.server || matrix.driver }}
